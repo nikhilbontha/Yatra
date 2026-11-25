@@ -17,7 +17,7 @@ import {
   StayType,
   NoteCategory,
 } from '@/types/trip';
-import { X, Upload, AlertTriangle, ShieldCheck, Plus, Check, FileText, Image as ImageIcon, Trash2, CheckCircle2 } from 'lucide-react';
+import { X, Upload, AlertTriangle, ShieldCheck, Plus, Check, FileText, Image as ImageIcon, Trash2, CheckCircle2, Compass, Calendar, MapPin, Tag, Building2, Clock } from 'lucide-react';
 import { formatRupee } from '@/lib/calculations';
 import { getCategoryDisplayLabel, formatDateShort } from '@/components/views/BudgetView';
 
@@ -105,6 +105,9 @@ export const TripSettingsModal: React.FC<{
       : ''
   );
   const [title, setTitle] = useState(trip.title);
+  const [origin, setOrigin] = useState(trip.origin || '');
+  const [destination, setDestination] = useState(trip.destination || '');
+  const [status, setStatus] = useState<import('@/types/trip').TripLifecycleStatus>(trip.status || 'planning');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,6 +118,9 @@ export const TripSettingsModal: React.FC<{
 
     onSave({
       title,
+      origin,
+      destination,
+      status,
       totalBudget: budgetNum,
       emergencyReserve: reserveNum,
       openingCash: cashNum,
@@ -136,6 +142,43 @@ export const TripSettingsModal: React.FC<{
             className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
             required
           />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-bold text-[#374151] mb-1">Origin</label>
+            <input
+              type="text"
+              value={origin}
+              onChange={e => setOrigin(e.target.value)}
+              placeholder="e.g. Hyderabad"
+              className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-[#374151] mb-1">Destination</label>
+            <input
+              type="text"
+              value={destination}
+              onChange={e => setDestination(e.target.value)}
+              placeholder="e.g. Khammam"
+              className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-[#374151] mb-1">Trip Status</label>
+          <select
+            value={status}
+            onChange={e => setStatus(e.target.value as import('@/types/trip').TripLifecycleStatus)}
+            className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3 py-2 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+          >
+            <option value="planning">Planning (In preparation)</option>
+            <option value="upcoming">Upcoming (Booked & Ready)</option>
+            <option value="active">Active (Currently Traveling)</option>
+            <option value="completed">Completed / Archived</option>
+          </select>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -969,7 +1012,7 @@ export const TicketModal: React.FC<{
   );
 };
 
-// 4. Day Edit Modal
+// 4. Day Edit Modal (Redesigned with authentic sacred aesthetic and completion status)
 export const DayEditModal: React.FC<{
   day: ItineraryDay;
   onSave: (updated: Partial<ItineraryDay>) => void;
@@ -980,6 +1023,7 @@ export const DayEditModal: React.FC<{
   const [themeType, setThemeType] = useState<DayThemeType>(day.themeType);
   const [location, setLocation] = useState(day.location || '');
   const [details, setDetails] = useState(day.details || '');
+  const [isCompleted, setIsCompleted] = useState<boolean>(day.status === 'Completed' || (day as any).isCompleted);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -990,6 +1034,7 @@ export const DayEditModal: React.FC<{
       themeType,
       location: location.trim(),
       details: details.trim(),
+      status: isCompleted ? 'Completed' : 'Planned',
       updatedAt: new Date().toISOString(),
     });
     onClose();
@@ -997,78 +1042,152 @@ export const DayEditModal: React.FC<{
 
   return (
     <ModalWrapper title={`Edit Day ${day.dayNumber} Plan`} onClose={onClose}>
-      <form onSubmit={handleSubmit} className="space-y-3.5">
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Day Header Pill & Date Info */}
+        <div className="flex items-center justify-between p-3 rounded-2xl bg-amber-50/70 border border-amber-200/80">
+          <div className="flex items-center gap-2">
+            <span className="w-8 h-8 rounded-full bg-[#0B3528] text-amber-300 font-black text-xs flex items-center justify-center shadow-xs">
+              D{day.dayNumber}
+            </span>
+            <div>
+              <p className="text-xs font-black text-gray-900">Day {day.dayNumber} Pilgrimage Stop</p>
+              <p className="text-[11px] font-semibold text-amber-800">
+                {day.date ? `📅 ${day.date}` : 'Scheduled Yatra Day'}
+              </p>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300/80">
+            {themeType}
+          </span>
+        </div>
+
+        {/* Day Title */}
         <div>
-          <label className="block text-xs font-bold text-[#374151] mb-1">Day Title</label>
+          <label className="block text-xs font-bold text-gray-800 mb-1 flex items-center gap-1.5">
+            <Compass className="w-3.5 h-3.5 text-[#0B3528]" />
+            <span>Day Title & Route Summary</span>
+          </label>
           <input
             type="text"
             value={title}
             onChange={e => setTitle(e.target.value)}
-            className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+            placeholder="e.g. Hyderabad → Shirdi or Rameswaram Darshan"
+            className="w-full bg-[#FFFDF8] border border-amber-200/80 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-gray-900 font-semibold focus:outline-none focus:ring-2 focus:ring-[#0B3528]/40 focus:border-[#0B3528] transition-all"
             required
           />
         </div>
 
+        {/* Theme and Location Grid */}
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-bold text-[#374151] mb-1">Theme</label>
+            <label className="block text-xs font-bold text-gray-800 mb-1 flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5 text-[#0B3528]" />
+              <span>Pilgrimage Theme</span>
+            </label>
             <select
               value={themeType}
               onChange={e => setThemeType(e.target.value as DayThemeType)}
-              className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3 py-2 text-xs text-[#111827]"
+              className="w-full bg-[#FFFDF8] border border-amber-200/80 rounded-xl px-3 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#0B3528]/40 focus:border-[#0B3528]"
             >
-              <option value="Temple">Temple / Darshan</option>
-              <option value="Sightseeing">Sightseeing</option>
-              <option value="Transport">Transport</option>
-              <option value="Personal">Personal</option>
+              <option value="Temple">🛕 Temple / Darshan</option>
+              <option value="Sightseeing">🌄 Sightseeing & Heritage</option>
+              <option value="Transport">🚆 Transit / Travel</option>
+              <option value="Personal">🧘 Rest & Personal</option>
             </select>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#374151] mb-1">Location</label>
+            <label className="block text-xs font-bold text-gray-800 mb-1 flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-amber-700" />
+              <span>Location / Base</span>
+            </label>
             <input
               type="text"
               value={location}
               onChange={e => setLocation(e.target.value)}
-              className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3.5 py-2 text-xs text-[#111827]"
+              placeholder="e.g. Shirdi or Madurai"
+              className="w-full bg-[#FFFDF8] border border-amber-200/80 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#0B3528]/40 focus:border-[#0B3528]"
             />
           </div>
         </div>
 
+        {/* Subtitle / Key Highlights */}
         <div>
-          <label className="block text-xs font-bold text-[#374151] mb-1">Subtitle</label>
+          <label className="block text-xs font-bold text-gray-800 mb-1 flex items-center gap-1.5">
+            <Tag className="w-3.5 h-3.5 text-amber-700" />
+            <span>Subtitle / Highlights</span>
+          </label>
           <input
             type="text"
             value={subtitle}
             onChange={e => setSubtitle(e.target.value)}
-            className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3.5 py-2 text-xs text-[#111827]"
+            placeholder="e.g. Sai Baba Darshan, Local Sacred Sites & Evening Aarti"
+            className="w-full bg-[#FFFDF8] border border-amber-200/80 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#0B3528]/40 focus:border-[#0B3528]"
           />
         </div>
 
+        {/* Schedule & Notes Details */}
         <div>
-          <label className="block text-xs font-bold text-[#374151] mb-1">Details & Schedule</label>
+          <label className="block text-xs font-bold text-gray-800 mb-1 flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-[#0B3528]" />
+            <span>Details & Schedule Highlights</span>
+          </label>
           <textarea
             value={details}
             onChange={e => setDetails(e.target.value)}
             rows={3}
-            className="w-full bg-white border border-[#e5ebe7] rounded-xl p-3 text-xs text-[#111827]"
+            placeholder="Add planned times, darshan slots, prasad arrangements, or travel reminders..."
+            className="w-full bg-[#FFFDF8] border border-amber-200/80 rounded-xl p-3 text-xs font-medium text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#0B3528]/40 focus:border-[#0B3528] resize-none"
           />
         </div>
 
+        {/* Day Completion Toggle Card */}
+        <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F8FAF9] border border-[#d8e6df]">
+          <div className="flex items-center gap-2.5">
+            <div className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+              isCompleted ? 'bg-emerald-600 text-white' : 'bg-gray-200 text-gray-500'
+            }`}>
+              <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-gray-900">Mark Day as Completed</p>
+              <p className="text-[11px] text-gray-500">
+                {isCompleted ? 'Day is ticked as done ✓' : 'Trip day is currently pending'}
+              </p>
+            </div>
+          </div>
 
-        <div className="pt-3 border-t border-[#e5ebe7] flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setIsCompleted(!isCompleted)}
+            className={`w-12 h-6 flex items-center rounded-full p-1 transition-colors duration-200 ease-in-out cursor-pointer ${
+              isCompleted ? 'bg-emerald-600' : 'bg-gray-300'
+            }`}
+            aria-label="Toggle completion status"
+          >
+            <div
+              className={`bg-white w-4 h-4 rounded-full shadow-md transform transition-transform duration-200 ease-in-out ${
+                isCompleted ? 'translate-x-6' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="pt-3 border-t border-amber-100 flex justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-semibold bg-white border border-[#e5ebe7] text-[#6b7280]"
+            className="px-4 py-2 rounded-xl text-xs font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 active:scale-95 transition-all"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="px-4 py-2 rounded-xl text-xs font-bold bg-[#0f4c3a] text-white hover:bg-[#16654f] transition-all touch-press"
+            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-bold bg-[#0B3528] text-white hover:bg-[#124b3b] shadow-xs active:scale-95 transition-all"
           >
-            Save Day
+            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+            <span>Save Day Plan</span>
           </button>
         </div>
       </form>
@@ -1822,6 +1941,334 @@ export const ConflictModal: React.FC<{
               Accept Cloud Version
             </button>
           </div>
+        </div>
+      </div>
+    </ModalWrapper>
+  );
+};
+
+// 10. Create Trip Modal
+export const CreateTripModal: React.FC<{
+  onSave: (params: import('@/lib/db').CreateCustomTripParams) => Promise<void>;
+  onClose: () => void;
+}> = ({ onSave, onClose }) => {
+  const [title, setTitle] = useState('');
+  const [origin, setOrigin] = useState('');
+  const [destination, setDestination] = useState('');
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const [startDate, setStartDate] = useState(todayStr);
+  const nextWeekStr = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const [endDate, setEndDate] = useState(nextWeekStr);
+  const [totalBudget, setTotalBudget] = useState('');
+  const [openingCash, setOpeningCash] = useState('');
+  const [emergencyReserve, setEmergencyReserve] = useState('');
+  const [travelStyle, setTravelStyle] = useState('Solo, budget-friendly pilgrimage');
+  const [notes, setNotes] = useState('');
+  const [status, setStatus] = useState<import('@/types/trip').TripLifecycleStatus>('planning');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!title.trim()) {
+      setError('Trip title is required.');
+      return;
+    }
+    if (!origin.trim() || !destination.trim()) {
+      setError('Origin and destination are required.');
+      return;
+    }
+    if (endDate < startDate) {
+      setError('End date must be on or after start date.');
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+      await onSave({
+        title: title.trim(),
+        origin: origin.trim(),
+        destination: destination.trim(),
+        startDate,
+        endDate,
+        totalBudget: totalBudget ? Number(totalBudget) : 0,
+        openingCash: openingCash ? Number(openingCash) : 0,
+        emergencyReserve: emergencyReserve ? Number(emergencyReserve) : 0,
+        travelStyle,
+        notes: notes.trim(),
+        status,
+      });
+      onClose();
+    } catch (err: any) {
+      setError(err.message || 'Failed to create trip');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <ModalWrapper title="Create New Sacred Yatra" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        {error && (
+          <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+            {error}
+          </div>
+        )}
+
+        <div>
+          <label className="block text-xs font-bold text-[#374151] mb-1">Trip Name *</label>
+          <input
+            type="text"
+            value={title}
+            onChange={e => setTitle(e.target.value)}
+            placeholder="e.g. 2026 Tamil Nadu Temple Yatra"
+            className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+            required
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-bold text-[#374151] mb-1">Origin *</label>
+            <input
+              type="text"
+              value={origin}
+              onChange={e => setOrigin(e.target.value)}
+              placeholder="e.g. Chennai"
+              className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-[#374151] mb-1">Destination *</label>
+            <input
+              type="text"
+              value={destination}
+              onChange={e => setDestination(e.target.value)}
+              placeholder="e.g. Rameswaram"
+              className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+              required
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-bold text-[#374151] mb-1">Start Date *</label>
+            <input
+              type="date"
+              value={startDate}
+              onChange={e => setStartDate(e.target.value)}
+              className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-[#374151] mb-1">End Date *</label>
+            <input
+              type="date"
+              value={endDate}
+              min={startDate}
+              onChange={e => setEndDate(e.target.value)}
+              className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+              required
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <div>
+            <label className="block text-[11px] font-bold text-[#374151] mb-1">Budget (₹)</label>
+            <input
+              type="number"
+              min="0"
+              step="500"
+              value={totalBudget}
+              onChange={e => setTotalBudget(e.target.value)}
+              placeholder="0"
+              className="w-full bg-white border border-[#e5ebe7] rounded-xl px-2.5 py-2 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-[#374151] mb-1">Cash (₹)</label>
+            <input
+              type="number"
+              min="0"
+              step="500"
+              value={openingCash}
+              onChange={e => setOpeningCash(e.target.value)}
+              placeholder="0"
+              className="w-full bg-white border border-[#e5ebe7] rounded-xl px-2.5 py-2 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-[#374151] mb-1">Reserve (₹)</label>
+            <input
+              type="number"
+              min="0"
+              step="500"
+              value={emergencyReserve}
+              onChange={e => setEmergencyReserve(e.target.value)}
+              placeholder="0"
+              className="w-full bg-white border border-[#e5ebe7] rounded-xl px-2.5 py-2 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-bold text-[#374151] mb-1">Status</label>
+            <select
+              value={status}
+              onChange={e => setStatus(e.target.value as import('@/types/trip').TripLifecycleStatus)}
+              className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3 py-2 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+            >
+              <option value="planning">Planning (In preparation)</option>
+              <option value="upcoming">Upcoming (Booked & Ready)</option>
+              <option value="active">Active (Currently Traveling)</option>
+              <option value="completed">Completed / Archived</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-[#374151] mb-1">Travel Style</label>
+            <input
+              type="text"
+              value={travelStyle}
+              onChange={e => setTravelStyle(e.target.value)}
+              placeholder="e.g. Solo budget pilgrimage"
+              className="w-full bg-white border border-[#e5ebe7] rounded-xl px-3 py-2 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-[#374151] mb-1">Notes & Spiritual Intentions</label>
+          <textarea
+            value={notes}
+            onChange={e => setNotes(e.target.value)}
+            rows={2}
+            placeholder="Key temples, darshan timings, or notes..."
+            className="w-full bg-white border border-[#e5ebe7] rounded-xl p-2.5 text-xs sm:text-sm text-[#111827] focus:border-[#0f4c3a]"
+          />
+        </div>
+
+        <div className="flex gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 py-2.5 rounded-xl border border-[#e5ebe7] text-xs font-bold text-gray-700 hover:bg-gray-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="flex-1 py-2.5 rounded-xl bg-[#0f4c3a] text-white text-xs font-bold hover:bg-[#16654f] transition-all disabled:opacity-50"
+          >
+            {isSubmitting ? 'Creating...' : 'Create Trip & Generate Days'}
+          </button>
+        </div>
+      </form>
+    </ModalWrapper>
+  );
+};
+
+// 11. Trip Switcher Modal
+export const TripSwitcherModal: React.FC<{
+  trips: Trip[];
+  activeTripId: string;
+  onSelectTrip: (tripId: string) => void;
+  onCreateNewTrip: () => void;
+  onOpenMyTripsView?: () => void;
+  onClose: () => void;
+}> = ({
+  trips,
+  activeTripId,
+  onSelectTrip,
+  onCreateNewTrip,
+  onOpenMyTripsView,
+  onClose,
+}) => {
+  return (
+    <ModalWrapper title="Switch Active Pilgrimage Yatra" onClose={onClose}>
+      <div className="space-y-3">
+        <p className="text-xs text-[#6b7280]">
+          Select an existing trip to switch the application context, or start planning a new journey.
+        </p>
+
+        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+          {trips.map(t => {
+            const isSelected = t.id === activeTripId;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  onSelectTrip(t.id);
+                  onClose();
+                }}
+                className={`w-full text-left p-3 rounded-2xl border transition-all cursor-pointer touch-manipulation flex items-center justify-between gap-3 ${
+                  isSelected
+                    ? 'border-[#0f4c3a] bg-emerald-50/70 shadow-xs'
+                    : 'border-[#e5ebe7] bg-white hover:border-[#0f4c3a]/50 hover:bg-gray-50'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-sm">🛕</span>
+                    <span className="text-xs sm:text-sm font-extrabold text-[#111827] truncate">
+                      {t.title}
+                    </span>
+                    {isSelected && (
+                      <span className="px-1.5 py-0.5 rounded-md text-[9px] font-black bg-[#0f4c3a] text-white uppercase">
+                        Current
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[#6b7280] mt-0.5">
+                    {t.origin || 'Start'} → {t.destination || 'End'} · {t.startDate} to {t.endDate}
+                  </p>
+                </div>
+
+                <div className="shrink-0 flex items-center gap-2">
+                  {isSelected ? (
+                    <CheckCircle2 className="w-5 h-5 text-[#0f4c3a]" />
+                  ) : (
+                    <span className="text-xs font-bold text-[#0f4c3a] hover:underline">Select</span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="pt-2 border-t border-[#e5ebe7] flex flex-col sm:flex-row gap-2">
+          {onOpenMyTripsView && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenMyTripsView();
+                onClose();
+              }}
+              className="flex-1 py-2.5 rounded-xl border border-[#d4a359] text-xs font-bold text-[#b47b18] hover:bg-amber-50/50 transition-all flex items-center justify-center gap-1.5"
+            >
+              <Compass className="w-4 h-4" />
+              <span>Manage All Trips</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              onCreateNewTrip();
+              onClose();
+            }}
+            className="flex-1 py-2.5 rounded-xl bg-[#0f4c3a] text-white text-xs font-bold hover:bg-[#16654f] transition-all flex items-center justify-center gap-1.5 shadow-xs"
+          >
+            <Plus className="w-4 h-4" />
+            <span>+ Create New Trip</span>
+          </button>
         </div>
       </div>
     </ModalWrapper>

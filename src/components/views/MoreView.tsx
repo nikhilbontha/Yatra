@@ -16,6 +16,7 @@ import { ChecklistsView } from '@/components/views/ChecklistsView';
 import { NotesView } from '@/components/views/NotesView';
 import { SettingsCloudView } from '@/components/views/SettingsCloudView';
 import { AccommodationView } from '@/components/views/AccommodationView';
+import { MyTripsView } from '@/components/views/MyTripsView';
 import { CloudRowCounts } from '@/lib/sync';
 import {
   Compass,
@@ -25,10 +26,17 @@ import {
   BedDouble,
   ShieldCheck,
   Train,
+  Layers,
 } from 'lucide-react';
 
 interface MoreViewProps {
   trip: Trip;
+  allTrips?: Trip[];
+  activeTripId?: string;
+  onSelectTrip?: (tripId: string) => void;
+  onCreateTrip?: () => void;
+  onEditTrip?: (trip: Trip) => void;
+  onDeleteTrip?: (tripId: string) => void;
   days?: ItineraryDay[];
   places: Place[];
   accommodations: AccommodationStay[];
@@ -53,6 +61,7 @@ interface MoreViewProps {
   onDeleteChecklistItem?: (id: string) => Promise<void> | void;
   onExportBackup?: () => void;
   onRestoreBackup?: (file: File) => void;
+  onImportBharatOne?: (file: File) => void;
   onSaveCloudSettings?: (url: string, key: string, email?: string, password?: string, mode?: 'sign_in' | 'sign_up') => Promise<void>;
   onCloudSignOut?: () => Promise<void>;
   cloudUser?: any;
@@ -69,10 +78,20 @@ interface MoreViewProps {
   onSavePlace?: (place: Partial<Place>) => Promise<void> | void;
   onDeletePlace?: (id: string) => Promise<void> | void;
   onCleanDataReset?: () => void;
+  onBack?: () => void;
+  onOpenTripSwitcher?: () => void;
 }
 
 export const MoreView: React.FC<MoreViewProps> = ({
   trip,
+  allTrips = [],
+  activeTripId,
+  onSelectTrip,
+  onCreateTrip,
+  onEditTrip,
+  onDeleteTrip,
+  onBack,
+  onOpenTripSwitcher,
   days,
   places,
   accommodations,
@@ -97,6 +116,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
   onDeleteChecklistItem,
   onExportBackup,
   onRestoreBackup,
+  onImportBharatOne,
   onSaveCloudSettings,
   onCloudSignOut,
   cloudUser,
@@ -115,6 +135,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
   onCleanDataReset,
 }) => {
   const subTabs = [
+    { id: 'trips' as MoreSubTab, label: 'My Sacred Trips', icon: Layers, count: allTrips.length },
     { id: 'places' as MoreSubTab, label: 'Places & Temples', icon: Compass, count: places.length },
     { id: 'checklists' as MoreSubTab, label: 'Checklists', icon: CheckSquare, count: checklists.length },
     { id: 'notes' as MoreSubTab, label: 'Notes & Journal', icon: FileText, count: notes.length },
@@ -159,6 +180,18 @@ export const MoreView: React.FC<MoreViewProps> = ({
         })}
       </div>
 
+      {/* SUB-VIEW 0: MY SACRED TRIPS & SWITCHER */}
+      {activeSubTab === 'trips' && (
+        <MyTripsView
+          trips={allTrips}
+          activeTripId={activeTripId || trip.id}
+          onSelectTrip={onSelectTrip || (() => {})}
+          onCreateTrip={onCreateTrip || (() => {})}
+          onEditTrip={onEditTrip || (() => {})}
+          onDeleteTrip={onDeleteTrip}
+        />
+      )}
+
       {/* SUB-VIEW 1: PLACES & TEMPLES (All 12 Screens from Image 1) */}
       {activeSubTab === 'places' && (
         <PlacesView
@@ -171,6 +204,8 @@ export const MoreView: React.FC<MoreViewProps> = ({
           onEditPlace={onSavePlace}
           onDeletePlace={onDeletePlace}
           onSelectDayIndex={onSelectDayIndex}
+          onBack={onBack}
+          onOpenTripSwitcher={onOpenTripSwitcher}
         />
       )}
 
@@ -185,6 +220,8 @@ export const MoreView: React.FC<MoreViewProps> = ({
           onToggleChecklistItem={onToggleChecklistItem}
           onDeleteChecklistItem={onDeleteChecklistItem}
           onSelectDayIndex={onSelectDayIndex}
+          onBack={onBack}
+          onOpenTripSwitcher={onOpenTripSwitcher}
         />
       )}
 
@@ -202,6 +239,8 @@ export const MoreView: React.FC<MoreViewProps> = ({
           }}
           onDeleteNote={onDeleteNote}
           onSelectDayIndex={onSelectDayIndex}
+          onBack={onBack}
+          onOpenTripSwitcher={onOpenTripSwitcher}
         />
       )}
 
@@ -222,6 +261,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
           onSync={onSync}
           onExportBackup={onExportBackup}
           onRestoreBackup={onRestoreBackup}
+          onImportBharatOne={onImportBharatOne}
           onSaveCloudSettings={onSaveCloudSettings}
           onCloudSignOut={onCloudSignOut}
           onResetData={onResetData}

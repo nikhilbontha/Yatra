@@ -120,6 +120,8 @@ export type NoteCategory =
   | 'Reflection'
   | 'Contact';
 
+export type TripLifecycleStatus = 'planning' | 'preparing' | 'upcoming' | 'active' | 'completed' | 'archived';
+
 export interface Trip {
   id: string;
   userId?: string;
@@ -133,7 +135,13 @@ export interface Trip {
   openingCash: number;
   totalUpiAmount?: number;
   notes?: string;
+  description?: string;
+  tags?: string[];
+  memoriesCount?: number;
+  placesCount?: number;
   isActive: boolean;
+  status?: TripLifecycleStatus;
+  coverImage?: string;
   createdAt: string;
   updatedAt: string;
   targetDuration?: string;

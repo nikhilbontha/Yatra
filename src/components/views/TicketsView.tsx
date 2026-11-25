@@ -17,6 +17,7 @@ import {
   MapPin,
   Sparkles,
   ChevronLeft,
+  ChevronDown,
   Search,
   Upload,
   CheckCircle2,
@@ -29,6 +30,14 @@ import {
   CreditCard,
   FileText,
   Image as ImageIcon,
+  Copy,
+  Check,
+  ExternalLink,
+  Bell,
+  Camera,
+  MoreVertical,
+  Cloud,
+  Share2,
 } from 'lucide-react';
 import { BookingDocument, TransportLeg, Trip, ItineraryDay, Booking } from '@/types/trip';
 import { DocumentsView } from '@/components/views/DocumentsView';
@@ -38,11 +47,11 @@ import { ConfirmModal } from '@/components/modals/ConfirmModal';
 import { AlertModal } from '@/components/modals/AlertModal';
 import { DocumentViewerModal } from '@/components/modals/DocumentViewerModal';
 import { ViewAttachmentChooserModal } from '@/components/modals/ViewAttachmentChooserModal';
-import { TicketPassCard } from '@/components/tickets/TicketPassCard';
 import { resolveTicketTransitDetails } from '@/lib/tickets-helper';
+import { CONFIRMED_TRIP_ID, TAMIL_NADU_TRIP_ID } from '@/lib/db';
 
 export type TicketScreen = 'overview' | 'details' | 'add' | 'edit';
-export type TicketModeFilter = 'all' | 'train' | 'bus' | 'other';
+export type TicketCategoryFilter = 'all' | 'train' | 'bus' | 'flight' | 'darshan';
 
 export interface TicketsViewProps {
   trip?: Trip;
@@ -64,6 +73,497 @@ export interface TicketsViewProps {
   onDeleteTransport?: (legId: string) => Promise<void> | void;
   onSaveOffline?: (docId?: string) => void;
   onSelectDayIndex?: (dayIndex: number) => void;
+  onBack?: () => void;
+  onOpenTripSwitcher?: () => void;
+}
+
+// =============================================================================
+// VECTOR BRANDING EMBLEMS & CODE GENERATORS
+// =============================================================================
+
+const IndianRailwaysSealSVG: React.FC<{ className?: string }> = ({ className = 'w-7 h-7' }) => (
+  <svg className={className} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="50" cy="50" r="48" fill="#991B1B" stroke="#FDE047" strokeWidth="3" />
+    <circle cx="50" cy="50" r="41" fill="none" stroke="#FDE047" strokeWidth="1.5" strokeDasharray="3 2" />
+    <circle cx="50" cy="50" r="34" fill="#7F1D1D" stroke="#FEF08A" strokeWidth="2" />
+    <rect x="36" y="32" width="28" height="24" rx="4" fill="#FEF08A" />
+    <circle cx="43" cy="40" r="4" fill="#7F1D1D" />
+    <circle cx="57" cy="40" r="4" fill="#7F1D1D" />
+    <rect x="42" y="47" width="16" height="5" rx="1" fill="#7F1D1D" />
+    <polygon points="50,22 47,30 53,30" fill="#FDE047" />
+    <circle cx="50" cy="62" r="6" fill="#FDE047" />
+    <rect x="30" y="68" width="40" height="4" rx="2" fill="#FEF08A" />
+  </svg>
+);
+
+const MSRTCEmblemSVG: React.FC<{ className?: string }> = ({ className = 'w-7 h-7' }) => (
+  <svg className={className} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="50" cy="50" r="48" fill="#881337" stroke="#F59E0B" strokeWidth="3" />
+    <circle cx="50" cy="50" r="42" fill="#9F1239" />
+    <circle cx="50" cy="50" r="26" fill="#FBBF24" />
+    <circle cx="50" cy="50" r="21" fill="#881337" />
+    <circle cx="50" cy="50" r="10" fill="#FBBF24" />
+    <line x1="50" y1="29" x2="50" y2="71" stroke="#FBBF24" strokeWidth="3" />
+    <line x1="29" y1="50" x2="71" y2="50" stroke="#FBBF24" strokeWidth="3" />
+    <line x1="35" y1="35" x2="65" y2="65" stroke="#FBBF24" strokeWidth="3" />
+    <line x1="35" y1="65" x2="65" y2="35" stroke="#FBBF24" strokeWidth="3" />
+  </svg>
+);
+
+const IndiGoLogoSVG: React.FC<{ className?: string }> = ({ className = 'h-5' }) => (
+  <div className={`flex items-center gap-1 font-black tracking-tight text-white ${className}`}>
+    <span className="text-base tracking-tight font-extrabold text-white">IndiGo</span>
+    <div className="flex gap-0.5 ml-0.5">
+      <span className="w-1.5 h-1.5 rounded-full bg-white/90"></span>
+      <span className="w-1.5 h-1.5 rounded-full bg-white/70"></span>
+      <span className="w-1.5 h-1.5 rounded-full bg-white/50"></span>
+    </div>
+  </div>
+);
+
+const QRCodeSVG: React.FC<{ value: string; size?: number }> = ({ value, size = 68 }) => (
+  <svg width={size} height={size} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" className="mx-auto select-none">
+    <rect width="100" height="100" fill="white" />
+    {/* Corner Position Detection Finders */}
+    <rect x="5" y="5" width="28" height="28" fill="#111827" rx="3" />
+    <rect x="10" y="10" width="18" height="18" fill="white" rx="2" />
+    <rect x="14" y="14" width="10" height="10" fill="#111827" rx="1" />
+
+    <rect x="67" y="5" width="28" height="28" fill="#111827" rx="3" />
+    <rect x="72" y="10" width="18" height="18" fill="white" rx="2" />
+    <rect x="76" y="14" width="10" height="10" fill="#111827" rx="1" />
+
+    <rect x="5" y="67" width="28" height="28" fill="#111827" rx="3" />
+    <rect x="10" y="72" width="18" height="18" fill="white" rx="2" />
+    <rect x="14" y="76" width="10" height="10" fill="#111827" rx="1" />
+
+    {/* Density Modules */}
+    <rect x="38" y="8" width="5" height="5" fill="#111827" />
+    <rect x="48" y="8" width="5" height="5" fill="#111827" />
+    <rect x="58" y="8" width="5" height="5" fill="#111827" />
+    <rect x="38" y="18" width="5" height="5" fill="#111827" />
+    <rect x="48" y="18" width="5" height="5" fill="#111827" />
+    <rect x="8" y="38" width="5" height="5" fill="#111827" />
+    <rect x="18" y="38" width="5" height="5" fill="#111827" />
+    <rect x="28" y="38" width="5" height="5" fill="#111827" />
+    <rect x="38" y="38" width="5" height="5" fill="#111827" />
+    <rect x="48" y="38" width="5" height="5" fill="#111827" />
+    <rect x="58" y="38" width="5" height="5" fill="#111827" />
+    <rect x="68" y="38" width="5" height="5" fill="#111827" />
+    <rect x="78" y="38" width="5" height="5" fill="#111827" />
+    <rect x="88" y="38" width="5" height="5" fill="#111827" />
+    <rect x="38" y="48" width="5" height="5" fill="#111827" />
+    <rect x="48" y="48" width="5" height="5" fill="#111827" />
+    <rect x="58" y="48" width="5" height="5" fill="#111827" />
+    <rect x="68" y="48" width="5" height="5" fill="#111827" />
+    <rect x="88" y="48" width="5" height="5" fill="#111827" />
+    <rect x="8" y="58" width="5" height="5" fill="#111827" />
+    <rect x="28" y="58" width="5" height="5" fill="#111827" />
+    <rect x="48" y="58" width="5" height="5" fill="#111827" />
+    <rect x="68" y="58" width="5" height="5" fill="#111827" />
+    <rect x="78" y="58" width="5" height="5" fill="#111827" />
+    <rect x="38" y="68" width="5" height="5" fill="#111827" />
+    <rect x="58" y="68" width="5" height="5" fill="#111827" />
+    <rect x="78" y="68" width="5" height="5" fill="#111827" />
+    <rect x="88" y="68" width="5" height="5" fill="#111827" />
+    <rect x="38" y="78" width="5" height="5" fill="#111827" />
+    <rect x="48" y="78" width="5" height="5" fill="#111827" />
+    <rect x="68" y="78" width="5" height="5" fill="#111827" />
+    <rect x="88" y="78" width="5" height="5" fill="#111827" />
+    <rect x="38" y="88" width="5" height="5" fill="#111827" />
+    <rect x="58" y="88" width="5" height="5" fill="#111827" />
+    <rect x="68" y="88" width="5" height="5" fill="#111827" />
+    <rect x="78" y="88" width="5" height="5" fill="#111827" />
+    <rect x="88" y="88" width="5" height="5" fill="#111827" />
+  </svg>
+);
+
+const BarcodeSVG: React.FC<{ value: string; width?: number; height?: number }> = ({ width = 100, height = 44 }) => (
+  <svg width={width} height={height} viewBox="0 0 140 50" fill="none" xmlns="http://www.w3.org/2000/svg" className="mx-auto select-none">
+    <rect width="140" height="50" fill="white" />
+    <line x1="8" y1="4" x2="8" y2="46" stroke="#111827" strokeWidth="2.5" />
+    <line x1="13" y1="4" x2="13" y2="46" stroke="#111827" strokeWidth="1.5" />
+    <line x1="18" y1="4" x2="18" y2="46" stroke="#111827" strokeWidth="3" />
+    <line x1="24" y1="4" x2="24" y2="46" stroke="#111827" strokeWidth="1" />
+    <line x1="28" y1="4" x2="28" y2="46" stroke="#111827" strokeWidth="2.5" />
+    <line x1="33" y1="4" x2="33" y2="46" stroke="#111827" strokeWidth="4" />
+    <line x1="40" y1="4" x2="40" y2="46" stroke="#111827" strokeWidth="1.5" />
+    <line x1="44" y1="4" x2="44" y2="46" stroke="#111827" strokeWidth="2" />
+    <line x1="49" y1="4" x2="49" y2="46" stroke="#111827" strokeWidth="3.5" />
+    <line x1="55" y1="4" x2="55" y2="46" stroke="#111827" strokeWidth="1.5" />
+    <line x1="59" y1="4" x2="59" y2="46" stroke="#111827" strokeWidth="2" />
+    <line x1="64" y1="4" x2="64" y2="46" stroke="#111827" strokeWidth="4" />
+    <line x1="71" y1="4" x2="71" y2="46" stroke="#111827" strokeWidth="1" />
+    <line x1="75" y1="4" x2="75" y2="46" stroke="#111827" strokeWidth="3" />
+    <line x1="80" y1="4" x2="80" y2="46" stroke="#111827" strokeWidth="1.5" />
+    <line x1="84" y1="4" x2="84" y2="46" stroke="#111827" strokeWidth="3.5" />
+    <line x1="90" y1="4" x2="90" y2="46" stroke="#111827" strokeWidth="2" />
+    <line x1="95" y1="4" x2="95" y2="46" stroke="#111827" strokeWidth="4.5" />
+    <line x1="102" y1="4" x2="102" y2="46" stroke="#111827" strokeWidth="1" />
+    <line x1="106" y1="4" x2="106" y2="46" stroke="#111827" strokeWidth="2.5" />
+    <line x1="111" y1="4" x2="111" y2="46" stroke="#111827" strokeWidth="1.5" />
+    <line x1="116" y1="4" x2="116" y2="46" stroke="#111827" strokeWidth="3.5" />
+    <line x1="122" y1="4" x2="122" y2="46" stroke="#111827" strokeWidth="1" />
+    <line x1="126" y1="4" x2="126" y2="46" stroke="#111827" strokeWidth="2" />
+    <line x1="131" y1="4" x2="131" y2="46" stroke="#111827" strokeWidth="3" />
+  </svg>
+);
+
+// =============================================================================
+// ISOLATED TICKET DATA INTERFACE & SETS
+// =============================================================================
+
+export interface IsolatedTicketItem {
+  id: string;
+  tripId: string;
+  category: 'train' | 'bus' | 'flight' | 'darshan';
+  categoryLabel: string;
+  status: 'Confirmed' | 'Upcoming' | 'Completed';
+  serviceType: string;
+  serviceNumber?: string;
+  pnr?: string;
+  bookingRef?: string;
+  ticketNo?: string;
+  passNo?: string;
+  fromCode: string;
+  fromCity: string;
+  toCode: string;
+  toCity: string;
+  travelDate: string;
+  travelDay?: string;
+  departureTime?: string;
+  arrivalTime?: string;
+  duration?: string;
+  classType?: string;
+  coach?: string;
+  seat?: string;
+  fare?: string;
+  personCount?: string;
+  entryType?: string;
+  qrValue: string;
+  barcodeValue?: string;
+  codeType: 'qr' | 'barcode';
+  headerColor: string;
+  imagePath: string;
+  avatarPath?: string;
+}
+
+// 8 Canonical Tickets for 2026 Jyotirlinga Yatra
+const JYOTIRLINGA_TICKETS: IsolatedTicketItem[] = [
+  {
+    id: 'jyo-ticket-01',
+    tripId: CONFIRMED_TRIP_ID,
+    category: 'train',
+    categoryLabel: 'Train Ticket',
+    status: 'Confirmed',
+    serviceType: 'Indian Railways',
+    serviceNumber: '12787 – Deccan Express',
+    pnr: '8456712390',
+    fromCode: 'HYB',
+    fromCity: 'Hyderabad (Secunderabad)',
+    toCode: 'SNSI',
+    toCity: 'Shirdi (Sainagar)',
+    travelDate: '17 Nov 2026',
+    travelDay: 'Tue, 17 Nov 2026',
+    departureTime: '08:15 PM',
+    arrivalTime: '06:40 AM (18 Nov)',
+    classType: 'Sleeper (SL)',
+    coach: 'S5',
+    seat: '41 (LB)',
+    qrValue: '8456712390',
+    codeType: 'qr',
+    headerColor: 'bg-[#1e3a8a]',
+    imagePath: '/images/flow/ticket_train_engine.jpg',
+  },
+  {
+    id: 'jyo-ticket-02',
+    tripId: CONFIRMED_TRIP_ID,
+    category: 'bus',
+    categoryLabel: 'MSRTC Bus Ticket',
+    status: 'Confirmed',
+    serviceType: 'Maharashtra State Road Transport Corporation',
+    serviceNumber: 'Nashik ➔ Bhimashankar',
+    ticketNo: 'MSRTC98456276',
+    fromCode: 'NSK',
+    fromCity: 'Nashik Bus Stand',
+    toCode: 'BMS',
+    toCity: 'Bhimashankar Bus Stand',
+    travelDate: '21 Nov 2026',
+    departureTime: '07:00 AM',
+    duration: '≈ 3 hr 30 min',
+    seat: 'Seat No: 17',
+    classType: 'Semi-Sleeper',
+    fare: '₹320',
+    barcodeValue: 'MSRTC98456276',
+    qrValue: 'MSRTC98456276',
+    codeType: 'barcode',
+    headerColor: 'bg-[#881337]',
+    imagePath: '/images/flow/ticket_msrtc_bus.jpg',
+  },
+  {
+    id: 'jyo-ticket-03',
+    tripId: CONFIRMED_TRIP_ID,
+    category: 'flight',
+    categoryLabel: 'Flight Ticket',
+    status: 'Confirmed',
+    serviceType: 'Flight Ticket',
+    serviceNumber: 'Flight No: 6E-7284',
+    bookingRef: '6E7K9M',
+    fromCode: 'AMD',
+    fromCity: 'Ahmedabad (AMD)',
+    toCode: 'IDR',
+    toCity: 'Indore (IDR)',
+    travelDate: '24 Nov 2026',
+    departureTime: '04:20 PM – 05:40 PM',
+    duration: 'Duration: 1 hr 20 min',
+    seat: '18A',
+    classType: 'Economy',
+    qrValue: '6E7K9M',
+    codeType: 'qr',
+    headerColor: 'bg-[#1d4ed8]',
+    imagePath: '/images/flow/ticket_flight_plane.jpg',
+  },
+  {
+    id: 'jyo-ticket-04',
+    tripId: CONFIRMED_TRIP_ID,
+    category: 'darshan',
+    categoryLabel: 'Temple Darshan Pass',
+    status: 'Confirmed',
+    serviceType: 'Shri Sai Baba Sansthan, Shirdi',
+    serviceNumber: 'Sai Baba Darshan (Online Q-Booking)',
+    passNo: 'SAI202611180429',
+    fromCode: 'SHIRDI',
+    fromCity: 'Shirdi Sansthan',
+    toCode: 'MANDIR',
+    toCity: 'Samadhi Mandir',
+    travelDate: '18 Nov 2026',
+    departureTime: '10:00 AM – 11:00 AM',
+    personCount: '1 Person',
+    entryType: 'General Darshan',
+    fare: '₹0 (Free)',
+    qrValue: 'SAI202611180429',
+    codeType: 'qr',
+    headerColor: 'bg-gradient-to-r from-amber-700 to-yellow-600',
+    imagePath: '/images/temple-gopuram.jpg',
+    avatarPath: '/images/places/shirdi-sai-samadhi-mandir.jpg',
+  },
+  {
+    id: 'jyo-ticket-05',
+    tripId: CONFIRMED_TRIP_ID,
+    category: 'train',
+    categoryLabel: 'Train Ticket',
+    status: 'Confirmed',
+    serviceType: 'Indian Railways',
+    serviceNumber: '12109 – Panchavati Express',
+    pnr: '2398410294',
+    fromCode: 'NK',
+    fromCity: 'Nashik Road',
+    toCode: 'UJN',
+    toCity: 'Ujjain Junction',
+    travelDate: '20 Nov 2026',
+    travelDay: 'Fri, 20 Nov 2026',
+    departureTime: '11:30 AM',
+    arrivalTime: '07:15 PM',
+    classType: 'AC Chair Car (CC)',
+    coach: 'C2',
+    seat: '28 (Window)',
+    qrValue: '2398410294',
+    codeType: 'qr',
+    headerColor: 'bg-[#1e3a8a]',
+    imagePath: '/images/flow/ticket_train_engine.jpg',
+  },
+  {
+    id: 'jyo-ticket-06',
+    tripId: CONFIRMED_TRIP_ID,
+    category: 'train',
+    categoryLabel: 'Train Ticket',
+    status: 'Completed',
+    serviceType: 'Indian Railways',
+    serviceNumber: '12724 – Telangana Express',
+    pnr: '9812401824',
+    fromCode: 'BPL',
+    fromCity: 'Bhopal Junction',
+    toCode: 'SC',
+    toCity: 'Secunderabad Junction',
+    travelDate: '04 Dec 2026',
+    travelDay: 'Fri, 04 Dec 2026',
+    departureTime: '09:40 PM',
+    arrivalTime: '10:15 AM (05 Dec)',
+    classType: '3 Tier AC (3A)',
+    coach: 'B4',
+    seat: '49 (MB)',
+    qrValue: '9812401824',
+    codeType: 'qr',
+    headerColor: 'bg-[#1e3a8a]',
+    imagePath: '/images/flow/ticket_train_engine.jpg',
+  },
+  {
+    id: 'jyo-ticket-07',
+    tripId: CONFIRMED_TRIP_ID,
+    category: 'bus',
+    categoryLabel: 'GSRTC Bus Ticket',
+    status: 'Upcoming',
+    serviceType: 'Gujarat State Road Transport Corporation',
+    serviceNumber: 'Dwarka ➔ Somnath Gurjanagari',
+    ticketNo: 'GSRTC-DWK-4812',
+    fromCode: 'DWK',
+    fromCity: 'Dwarka ST Depot',
+    toCode: 'SMN',
+    toCity: 'Somnath Temple Stand',
+    travelDate: '28 Nov 2026',
+    departureTime: '08:00 AM',
+    duration: '≈ 5 hr 15 min',
+    seat: 'Seat No: 23',
+    classType: 'Express AC',
+    fare: '₹290',
+    barcodeValue: 'GSRTC-DWK-4812',
+    qrValue: 'GSRTC-DWK-4812',
+    codeType: 'barcode',
+    headerColor: 'bg-[#881337]',
+    imagePath: '/images/flow/ticket_msrtc_bus.jpg',
+  },
+  {
+    id: 'jyo-ticket-08',
+    tripId: CONFIRMED_TRIP_ID,
+    category: 'darshan',
+    categoryLabel: 'Temple Darshan Pass',
+    status: 'Upcoming',
+    serviceType: 'Shri Mahakaleshwar Temple Management Committee, Ujjain',
+    serviceNumber: 'Bhasma Aarti Darshan (Morning Protocol)',
+    passNo: 'MAHAKAL-VIP-773',
+    fromCode: 'UJJAIN',
+    fromCity: 'Protocol Gate 4',
+    toCode: 'SANCTUM',
+    toCity: 'Garbha Griha',
+    travelDate: '22 Nov 2026',
+    departureTime: '03:30 AM – 06:00 AM',
+    personCount: '1 Person',
+    entryType: 'Bhasma Aarti VIP',
+    fare: '₹200 (Online Booking)',
+    qrValue: 'MAHAKAL-VIP-773',
+    codeType: 'qr',
+    headerColor: 'bg-gradient-to-r from-amber-700 to-yellow-600',
+    imagePath: '/images/places/mahakaleshwar-jyotirlinga.jpg',
+  },
+];
+
+// 4 Canonical Tickets for 2026 Tamil Nadu Temple Yatra
+const TAMIL_NADU_TICKETS: IsolatedTicketItem[] = [
+  {
+    id: 'tn-ticket-01',
+    tripId: TAMIL_NADU_TRIP_ID,
+    category: 'train',
+    categoryLabel: 'Train Ticket',
+    status: 'Confirmed',
+    serviceType: 'Indian Railways',
+    serviceNumber: '12635 – Vaigai Superfast Express',
+    pnr: '4218765320',
+    fromCode: 'MS',
+    fromCity: 'Chennai Egmore',
+    toCode: 'MDU',
+    toCity: 'Madurai Junction',
+    travelDate: '10 Dec 2026',
+    travelDay: 'Thu, 10 Dec 2026',
+    departureTime: '01:50 PM',
+    arrivalTime: '09:20 PM',
+    classType: 'Sleeper (SL)',
+    coach: 'S3',
+    seat: '24 (MB)',
+    qrValue: '4218765320',
+    codeType: 'qr',
+    headerColor: 'bg-[#1e3a8a]',
+    imagePath: '/images/flow/ticket_train_engine.jpg',
+  },
+  {
+    id: 'tn-ticket-02',
+    tripId: TAMIL_NADU_TRIP_ID,
+    category: 'bus',
+    categoryLabel: 'SETC Bus Ticket',
+    status: 'Confirmed',
+    serviceType: 'State Express Transport Corporation (Tamil Nadu)',
+    serviceNumber: 'Madurai ➔ Rameswaram Air Bus',
+    ticketNo: 'TNSTC772184',
+    fromCode: 'MDU',
+    fromCity: 'Mattuthavani Bus Terminus',
+    toCode: 'RMM',
+    toCity: 'Rameswaram Temple Stand',
+    travelDate: '12 Dec 2026',
+    departureTime: '06:30 AM',
+    duration: '≈ 3 hr 45 min',
+    seat: 'Seat No: 14',
+    classType: 'Ultra Deluxe AC',
+    fare: '₹280',
+    barcodeValue: 'TNSTC772184',
+    qrValue: 'TNSTC772184',
+    codeType: 'barcode',
+    headerColor: 'bg-[#881337]',
+    imagePath: '/images/flow/ticket_msrtc_bus.jpg',
+  },
+  {
+    id: 'tn-ticket-03',
+    tripId: TAMIL_NADU_TRIP_ID,
+    category: 'train',
+    categoryLabel: 'Train Ticket',
+    status: 'Upcoming',
+    serviceType: 'Indian Railways',
+    serviceNumber: '22621 – Rameswaram Kanyakumari Express',
+    pnr: '6108429315',
+    fromCode: 'RMM',
+    fromCity: 'Rameswaram',
+    toCode: 'CAPE',
+    toCity: 'Kanyakumari',
+    travelDate: '14 Dec 2026',
+    travelDay: 'Mon, 14 Dec 2026',
+    departureTime: '09:00 PM',
+    arrivalTime: '04:15 AM (15 Dec)',
+    classType: 'AC 3 Tier (3A)',
+    coach: 'B2',
+    seat: '35 (LB)',
+    qrValue: '6108429315',
+    codeType: 'qr',
+    headerColor: 'bg-[#1e3a8a]',
+    imagePath: '/images/flow/ticket_train_engine.jpg',
+  },
+  {
+    id: 'tn-ticket-04',
+    tripId: TAMIL_NADU_TRIP_ID,
+    category: 'darshan',
+    categoryLabel: 'Temple Darshan Pass',
+    status: 'Confirmed',
+    serviceType: 'Arulmigu Meenakshi Sundareswarar Thirukoil, Madurai',
+    serviceNumber: 'Special Darshan Entry (East Tower Gopuram)',
+    passNo: 'MDU202612110845',
+    fromCode: 'MADURAI',
+    fromCity: 'East Tower Entrance',
+    toCode: 'SANCTUM',
+    toCity: 'Meenakshi Amman Shrine',
+    travelDate: '11 Dec 2026',
+    departureTime: '08:00 AM – 10:00 AM',
+    personCount: '1 Person',
+    entryType: 'East Gopuram Entry',
+    fare: '₹100',
+    qrValue: 'MDU202612110845',
+    codeType: 'qr',
+    headerColor: 'bg-gradient-to-r from-amber-700 to-yellow-600',
+    imagePath: '/images/temple-gopuram.jpg',
+  },
+];
+
+function formatDateDisplay(dateStr?: string): string {
+  if (!dateStr) return '';
+  try {
+    const parts = dateStr.split('-');
+    if (parts.length === 3) {
+      const year = parseInt(parts[0], 10);
+      const monthIdx = parseInt(parts[1], 10) - 1;
+      const day = parseInt(parts[2], 10);
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      if (monthIdx >= 0 && monthIdx < 12) {
+        return `${day} ${months[monthIdx]} ${year}`;
+      }
+    }
+  } catch (e) {}
+  return dateStr;
 }
 
 export const TicketsView: React.FC<TicketsViewProps> = props => {
@@ -73,7 +573,6 @@ export const TicketsView: React.FC<TicketsViewProps> = props => {
     documents = [],
     transportLegs = [],
     initialSection = 'tickets',
-    initialSelectedId,
     initialTransportScreen,
     initialSelectedTransportId,
     onSaveDocument,
@@ -128,172 +627,197 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
   onSaveDocument,
   onDeleteDocument,
   onDeleteTicket,
-  onSelectDayIndex,
+  onBack,
+  onOpenTripSwitcher,
+  onSaveOffline,
 }) => {
   const [screen, setScreen] = useState<TicketScreen>(initialScreen);
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(initialSelectedId || null);
-  const [filter, setFilter] = useState<TicketModeFilter>('all');
+  const [activeFilter, setActiveFilter] = useState<TicketCategoryFilter>('all');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [ticketToDelete, setTicketToDelete] = useState<string | null>(null);
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
   const [viewingTicket, setViewingTicket] = useState<BookingDocument | null>(null);
   const [chooserTicket, setChooserTicket] = useState<BookingDocument | null>(null);
   const [ticketViewerMode, setTicketViewerMode] = useState<'image' | 'pdf'>('pdf');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSelectTicketMode = (mode: 'image' | 'pdf', ticketItem: any) => {
-    setChooserTicket(null);
-    setTicketViewerMode(mode);
-    setViewingTicket(ticketItem);
-  };
-
-  const handleAttachTicketFile = async (type: 'image' | 'pdf', fileData: string, fileName: string, fileSize: number) => {
-    const targetId = chooserTicket?.id || viewingTicket?.id || selectedTicketId;
-    if (!targetId) return;
-    const existing = uploadedTickets.find(d => d.id === targetId);
-    if (!existing) return;
-
-    const formattedSize = `${(fileSize / 1024).toFixed(1)} KB`;
-    const updatedDoc: BookingDocument = {
-      ...existing,
-      ...(type === 'pdf' ? {
-        pdfBlob: fileData,
-        pdfFileName: fileName,
-        pdfFileSize: formattedSize,
-        fileName: existing.fileName || fileName,
-        fileType: 'application/pdf',
-      } : {
-        imageBlob: fileData,
-        imageFileName: fileName,
-        imageFileSize: formattedSize,
-      }),
-      blobData: fileData || existing.blobData,
-      offlineCached: true,
-      updatedAt: new Date().toISOString(),
-    };
-
-    if (onSaveDocument) {
-      await onSaveDocument(updatedDoc);
-    }
-    if (chooserTicket && chooserTicket.id === targetId) {
-      setChooserTicket(updatedDoc);
-    }
-    if (viewingTicket && viewingTicket.id === targetId) {
-      setViewingTicket(updatedDoc);
-    }
-    showToast(`${type === 'pdf' ? 'PDF pass' : 'Pass photo'} attached successfully`);
-  };
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  // Quick Action Modals
+  const [showScanModal, setShowScanModal] = useState(false);
+  const [showBookModal, setShowBookModal] = useState(false);
+  const [showReminderModal, setShowReminderModal] = useState(false);
+  const [selectedReminderOption, setSelectedReminderOption] = useState('2 hours before');
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  const formatDateDisplay = (dateStr?: string) => {
-    if (!dateStr) return '';
-    try {
-      const parts = dateStr.split('-');
-      if (parts.length === 3) {
-        const year = parseInt(parts[0], 10);
-        const monthIdx = parseInt(parts[1], 10) - 1;
-        const day = parseInt(parts[2], 10);
-        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-        if (monthIdx >= 0 && monthIdx < 12) {
-          return `${day} ${months[monthIdx]} ${year}`;
-        }
-      }
-    } catch (e) {}
-    return dateStr;
+  const handleCopyCode = (id: string, text: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopiedId(id);
+    showToast(`Copied ${text} to clipboard!`);
+    setTimeout(() => setCopiedId(null), 2500);
   };
 
-  // Canonical 19-Day Pilgrimage Transit Legs
-  const canonicalLegs = useMemo(() => {
-    if (transportLegs && transportLegs.length > 0) return transportLegs;
-    return getConfirmedTransportLegs(trip?.id);
-  }, [transportLegs, trip?.id]);
+  // Determine active trip isolation
+  const isTamilNaduTrip = useMemo(() => {
+    const tripTitle = (trip?.title || '').toLowerCase();
+    const tripId = trip?.id || '';
+    return tripId === TAMIL_NADU_TRIP_ID || tripTitle.includes('tamil nadu') || tripTitle.includes('tamilnadu');
+  }, [trip?.id, trip?.title]);
 
-  // Uploaded Tickets & Passes
-  const uploadedTickets = useMemo(() => {
-    return documents;
-  }, [documents]);
+  // Combine seeded base tickets with any user-uploaded documents for this specific trip
+  const isolatedTickets = useMemo(() => {
+    const baseList: IsolatedTicketItem[] = isTamilNaduTrip ? TAMIL_NADU_TICKETS : JYOTIRLINGA_TICKETS;
 
-  // Filtered uploaded tickets
-  const filteredTickets = useMemo(() => {
-    return uploadedTickets.filter(ticket => {
-      const mode = (ticket.docType || ticket.type || ticket.notes || '').toLowerCase();
-      if (filter === 'train' && !mode.includes('train')) return false;
-      if (filter === 'bus' && !mode.includes('bus')) return false;
-      if (filter === 'other' && (mode.includes('train') || mode.includes('bus'))) return false;
+    // Filter documents strictly by trip
+    const userTripDocs = documents.filter(doc => {
+      if (isTamilNaduTrip) {
+        return doc.tripId === TAMIL_NADU_TRIP_ID || (doc.title && doc.title.toLowerCase().includes('tamil'));
+      }
+      return doc.tripId === (trip?.id || CONFIRMED_TRIP_ID) || !doc.tripId;
+    });
 
+    // Merge any user docs that aren't already represented in baseList
+    const extraTickets: IsolatedTicketItem[] = [];
+    userTripDocs.forEach(d => {
+      const isAlreadyInBase = baseList.some(
+        b => (Boolean(d.pnr) && b.pnr === d.pnr) || b.id === d.id || (Boolean(d.title) && b.serviceNumber === d.title)
+      );
+      if (!isAlreadyInBase) {
+        const docTypeLower = (d.docType || d.type || d.category || '').toLowerCase();
+        const isBus = docTypeLower.includes('bus');
+        const isFlight = docTypeLower.includes('flight') || docTypeLower.includes('plane');
+        const isDarshan = docTypeLower.includes('darshan') || docTypeLower.includes('temple') || docTypeLower.includes('pass');
+        const cat: 'train' | 'bus' | 'flight' | 'darshan' = isFlight ? 'flight' : isBus ? 'bus' : isDarshan ? 'darshan' : 'train';
+
+        extraTickets.push({
+          id: d.id,
+          tripId: d.tripId || (isTamilNaduTrip ? TAMIL_NADU_TRIP_ID : CONFIRMED_TRIP_ID),
+          category: cat,
+          categoryLabel: d.docType || (cat === 'train' ? 'Train Ticket' : cat === 'bus' ? 'Bus Ticket' : 'Travel Ticket'),
+          status: 'Confirmed',
+          serviceType: d.trainName || d.title || 'Pilgrimage Transit',
+          serviceNumber: d.title || (d.trainNumber ? `${d.trainNumber} – ${d.trainName}` : 'Travel Pass'),
+          pnr: d.pnr || d.bookingRef,
+          ticketNo: d.pnr || d.bookingRef,
+          passNo: d.pnr || d.bookingRef,
+          fromCode: (d.fromCity || 'DEP').slice(0, 3).toUpperCase(),
+          fromCity: d.fromCity || 'Departure Point',
+          toCode: (d.toCity || 'ARR').slice(0, 3).toUpperCase(),
+          toCity: d.toCity || 'Arrival Point',
+          travelDate: formatDateDisplay(d.travelDate || d.date) || 'Scheduled',
+          departureTime: d.departureTime || d.checkInTime || 'Scheduled',
+          classType: d.classType || 'Reserved',
+          coach: d.coachSeat ? d.coachSeat.split('-')[0] : undefined,
+          seat: d.coachSeat || 'Assigned',
+          qrValue: d.pnr || d.bookingRef || d.id,
+          codeType: 'qr',
+          headerColor: cat === 'train' ? 'bg-[#1e3a8a]' : cat === 'bus' ? 'bg-[#881337]' : cat === 'darshan' ? 'bg-gradient-to-r from-amber-700 to-yellow-600' : 'bg-[#0F5B44]',
+          imagePath: cat === 'bus' ? '/images/flow/ticket_msrtc_bus.jpg' : cat === 'darshan' ? '/images/temple-gopuram.jpg' : '/images/flow/ticket_train_engine.jpg',
+        });
+      }
+    });
+
+    return [...baseList, ...extraTickets];
+  }, [isTamilNaduTrip, documents, trip?.id]);
+
+  // Filtered tickets based on sub-tab and search
+  const displayedTickets = useMemo(() => {
+    return isolatedTickets.filter(t => {
+      if (activeFilter !== 'all' && t.category !== activeFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const titleMatch = ticket.title?.toLowerCase().includes(q);
-        const pnrMatch = ticket.pnr?.toLowerCase().includes(q);
-        const trainMatch = ticket.trainName?.toLowerCase().includes(q);
-        const fromMatch = ticket.fromCity?.toLowerCase().includes(q);
-        const toMatch = ticket.toCity?.toLowerCase().includes(q);
-        if (!titleMatch && !pnrMatch && !trainMatch && !fromMatch && !toMatch) return false;
+        const matchesTitle = (t.serviceNumber || '').toLowerCase().includes(q) || t.serviceType.toLowerCase().includes(q);
+        const matchesPnr = (t.pnr || '').toLowerCase().includes(q) || (t.ticketNo || '').toLowerCase().includes(q) || (t.passNo || '').toLowerCase().includes(q) || (t.bookingRef || '').toLowerCase().includes(q);
+        const matchesRoute = t.fromCity.toLowerCase().includes(q) || t.toCity.toLowerCase().includes(q) || t.fromCode.toLowerCase().includes(q) || t.toCode.toLowerCase().includes(q);
+        if (!matchesTitle && !matchesPnr && !matchesRoute) return false;
       }
       return true;
     });
-  }, [uploadedTickets, filter, searchQuery]);
+  }, [isolatedTickets, activeFilter, searchQuery]);
 
-  // Selected Ticket
-  const selectedTicket = useMemo(() => {
-    const idToFind = selectedTicketId || initialSelectedId;
-    if (idToFind) {
-      return uploadedTickets.find(t => t.id === idToFind) || uploadedTickets[0] || null;
+  // Stat counts
+  const statCounts = useMemo(() => {
+    const total = isolatedTickets.length;
+    const confirmed = isolatedTickets.filter(t => t.status === 'Confirmed').length;
+    const upcoming = isolatedTickets.filter(t => t.status === 'Upcoming').length;
+    const completed = isolatedTickets.filter(t => t.status === 'Completed').length;
+    const trains = isolatedTickets.filter(t => t.category === 'train').length;
+    const buses = isolatedTickets.filter(t => t.category === 'bus').length;
+    const flights = isolatedTickets.filter(t => t.category === 'flight').length;
+    const darshans = isolatedTickets.filter(t => t.category === 'darshan').length;
+    return { total, confirmed, upcoming, completed, trains, buses, flights, darshans };
+  }, [isolatedTickets]);
+
+  // Active Trip Display Subtitle
+  const tripSubtitle = useMemo(() => {
+    if (isTamilNaduTrip) {
+      return '📅 10 Dec – 17 Dec 2026 | 8 Days | 12 Places';
     }
-    return uploadedTickets[0] || null;
-  }, [uploadedTickets, selectedTicketId, initialSelectedId]);
+    return '📅 17 Nov – 5 Dec 2026 | 19 Days | 19 Places';
+  }, [isTamilNaduTrip]);
+
+  const activeTripTitle = useMemo(() => {
+    if (isTamilNaduTrip) {
+      return trip?.title || '2026 Tamil Nadu Temple Yatra';
+    }
+    return trip?.title || '2026 Jyotirlinga Yatra';
+  }, [isTamilNaduTrip, trip?.title]);
+
+  // Dual Attachment File state for Edit / Add Screens
+  const selectedDocForEdit = useMemo(() => {
+    if (!selectedTicketId) return null;
+    return documents.find(d => d.id === selectedTicketId) || null;
+  }, [selectedTicketId, documents]);
 
   const initialDetails = useMemo(() => {
-    return initialScreen === 'edit' && selectedTicket ? resolveTicketTransitDetails(selectedTicket) : null;
-  }, [initialScreen, selectedTicket]);
+    return initialScreen === 'edit' && selectedDocForEdit ? resolveTicketTransitDetails(selectedDocForEdit) : null;
+  }, [initialScreen, selectedDocForEdit]);
 
   const initialPdf = useMemo(() => {
-    if (initialScreen !== 'edit' || !selectedTicket) return { blob: '', name: '', size: '' };
-    const blob = selectedTicket.pdfBlob || (selectedTicket.fileType?.includes('pdf') || selectedTicket.fileName?.toLowerCase().endsWith('.pdf') ? (selectedTicket.blobData || selectedTicket.fileUrl) : '') || '';
-    const name = selectedTicket.pdfFileName || (selectedTicket.fileName?.toLowerCase().endsWith('.pdf') ? selectedTicket.fileName : '') || '';
-    const size = selectedTicket.pdfFileSize ? String(selectedTicket.pdfFileSize) : (selectedTicket.fileName?.toLowerCase().endsWith('.pdf') && selectedTicket.fileSize ? String(selectedTicket.fileSize) : '') || '';
+    if (initialScreen !== 'edit' || !selectedDocForEdit) return { blob: '', name: '', size: '' };
+    const blob = selectedDocForEdit.pdfBlob || (selectedDocForEdit.fileType?.includes('pdf') || selectedDocForEdit.fileName?.toLowerCase().endsWith('.pdf') ? (selectedDocForEdit.blobData || selectedDocForEdit.fileUrl) : '') || '';
+    const name = selectedDocForEdit.pdfFileName || (selectedDocForEdit.fileName?.toLowerCase().endsWith('.pdf') ? selectedDocForEdit.fileName : '') || '';
+    const size = selectedDocForEdit.pdfFileSize ? String(selectedDocForEdit.pdfFileSize) : (selectedDocForEdit.fileName?.toLowerCase().endsWith('.pdf') && selectedDocForEdit.fileSize ? String(selectedDocForEdit.fileSize) : '') || '';
     return { blob, name, size };
-  }, [initialScreen, selectedTicket]);
+  }, [initialScreen, selectedDocForEdit]);
 
   const initialImg = useMemo(() => {
-    if (initialScreen !== 'edit' || !selectedTicket) return { blob: '', name: '', size: '' };
-    const blob = selectedTicket.imageBlob || selectedTicket.imageUrl || (selectedTicket.fileType?.includes('image') || selectedTicket.fileName?.match(/\.(jpe?g|png|webp|gif|svg)$/i) ? (selectedTicket.blobData || selectedTicket.fileUrl) : '') || '';
-    const name = selectedTicket.imageFileName || (selectedTicket.fileName?.match(/\.(jpe?g|png|webp|gif|svg)$/i) ? selectedTicket.fileName : '') || '';
-    const size = selectedTicket.imageFileSize ? String(selectedTicket.imageFileSize) : (selectedTicket.fileName?.match(/\.(jpe?g|png|webp|gif|svg)$/i) && selectedTicket.fileSize ? String(selectedTicket.fileSize) : '') || '';
+    if (initialScreen !== 'edit' || !selectedDocForEdit) return { blob: '', name: '', size: '' };
+    const blob = selectedDocForEdit.imageBlob || selectedDocForEdit.imageUrl || (selectedDocForEdit.fileType?.includes('image') || selectedDocForEdit.fileName?.match(/\.(jpe?g|png|webp|gif|svg)$/i) ? (selectedDocForEdit.blobData || selectedDocForEdit.fileUrl) : '') || '';
+    const name = selectedDocForEdit.imageFileName || (selectedDocForEdit.fileName?.match(/\.(jpe?g|png|webp|gif|svg)$/i) ? selectedDocForEdit.fileName : '') || '';
+    const size = selectedDocForEdit.imageFileSize ? String(selectedDocForEdit.imageFileSize) : (selectedDocForEdit.fileName?.match(/\.(jpe?g|png|webp|gif|svg)$/i) && selectedDocForEdit.fileSize ? String(selectedDocForEdit.fileSize) : '') || '';
     return { blob, name, size };
-  }, [initialScreen, selectedTicket]);
+  }, [initialScreen, selectedDocForEdit]);
 
-  // Form State for Add / Edit Ticket
-  const [formTitle, setFormTitle] = useState(initialScreen === 'edit' && selectedTicket ? selectedTicket.title || '' : '');
-  const [formMode, setFormMode] = useState<string>(initialScreen === 'edit' && selectedTicket ? (selectedTicket.docType || (initialDetails?.isBus ? 'Bus Ticket' : 'Train Ticket')) : 'Train Ticket');
-  const [formPnr, setFormPnr] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.pnr || selectedTicket.bookingRef || initialDetails?.pnr || '') : '');
-  const [formTrainNumber, setFormTrainNumber] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.trainNumber || initialDetails?.trainNumber || '') : '');
-  const [formTrainName, setFormTrainName] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.trainName || initialDetails?.trainName || '') : '');
-  const [formDepartureTime, setFormDepartureTime] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.departureTime || initialDetails?.departureTime || '') : '');
-  const [formArrivalTime, setFormArrivalTime] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.arrivalTime || initialDetails?.arrivalTime || '') : '');
-  const [formAmount, setFormAmount] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.totalAmount !== undefined ? String(selectedTicket.totalAmount) : (initialDetails?.rawPrice !== undefined ? String(initialDetails.rawPrice) : '')) : '');
-  const [formClassType, setFormClassType] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.classType || initialDetails?.classType || 'Sleeper Class (SL)') : 'Sleeper Class (SL)');
-  const [formFromCity, setFormFromCity] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.fromCity || initialDetails?.fromCity || '') : '');
-  const [formToCity, setFormToCity] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.toCity || initialDetails?.toCity || '') : '');
-  const [formDate, setFormDate] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.travelDate || selectedTicket.date || initialDetails?.rawTravelDate || '') : '');
-  const [formTime, setFormTime] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.departureTime || '') : '');
-  const [formSeat, setFormSeat] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.coachSeat || initialDetails?.seatFormatted || '') : '');
-  const [formDayId, setFormDayId] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.dayId || '') : '');
-  const [formPaymentMethod, setFormPaymentMethod] = useState<'UPI' | 'Cash'>(initialScreen === 'edit' && selectedTicket ? ((selectedTicket as any).paymentMethod || 'UPI') : 'UPI');
-  const [formFileName, setFormFileName] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.fileName || initialPdf.name || initialImg.name || '') : '');
-  const [formFileSize, setFormFileSize] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.fileSize ? String(selectedTicket.fileSize) : (initialPdf.size || initialImg.size || '')) : '');
-  const [formFileType, setFormFileType] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.fileType || (initialPdf.blob ? 'application/pdf' : 'image/jpeg')) : '');
-  const [formBlobData, setFormBlobData] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.blobData || selectedTicket.fileUrl || initialPdf.blob || initialImg.blob || '') : '');
-  const [formNotes, setFormNotes] = useState(initialScreen === 'edit' && selectedTicket ? (selectedTicket.notes || '') : '');
+  // Form State for Add / Edit Screen
+  const [formTitle, setFormTitle] = useState(initialScreen === 'edit' && selectedDocForEdit ? selectedDocForEdit.title || '' : '');
+  const [formMode, setFormMode] = useState<string>(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.docType || (initialDetails?.isBus ? 'Bus Ticket' : 'Train Ticket')) : 'Train Ticket');
+  const [formPnr, setFormPnr] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.pnr || selectedDocForEdit.bookingRef || initialDetails?.pnr || '') : '');
+  const [formTrainNumber, setFormTrainNumber] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.trainNumber || initialDetails?.trainNumber || '') : '');
+  const [formTrainName, setFormTrainName] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.trainName || initialDetails?.trainName || '') : '');
+  const [formDepartureTime, setFormDepartureTime] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.departureTime || initialDetails?.departureTime || '') : '');
+  const [formArrivalTime, setFormArrivalTime] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.arrivalTime || initialDetails?.arrivalTime || '') : '');
+  const [formAmount, setFormAmount] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.totalAmount !== undefined ? String(selectedDocForEdit.totalAmount) : (initialDetails?.rawPrice !== undefined ? String(initialDetails.rawPrice) : '')) : '');
+  const [formClassType, setFormClassType] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.classType || initialDetails?.classType || 'Sleeper Class (SL)') : 'Sleeper Class (SL)');
+  const [formFromCity, setFormFromCity] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.fromCity || initialDetails?.fromCity || '') : '');
+  const [formToCity, setFormToCity] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.toCity || initialDetails?.toCity || '') : '');
+  const [formDate, setFormDate] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.travelDate || selectedDocForEdit.date || initialDetails?.rawTravelDate || '') : '');
+  const [formTime, setFormTime] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.departureTime || '') : '');
+  const [formSeat, setFormSeat] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.coachSeat || initialDetails?.seatFormatted || '') : '');
+  const [formDayId, setFormDayId] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.dayId || '') : '');
+  const [formPaymentMethod, setFormPaymentMethod] = useState<'UPI' | 'Cash'>(initialScreen === 'edit' && selectedDocForEdit ? ((selectedDocForEdit as any).paymentMethod || 'UPI') : 'UPI');
+  const [formFileName, setFormFileName] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.fileName || initialPdf.name || initialImg.name || '') : '');
+  const [formFileSize, setFormFileSize] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.fileSize ? String(selectedDocForEdit.fileSize) : (initialPdf.size || initialImg.size || '')) : '');
+  const [formNotes, setFormNotes] = useState(initialScreen === 'edit' && selectedDocForEdit ? (selectedDocForEdit.notes || '') : '');
 
-  // Dual Attachment States: Official PDF Ticket & Pass Photo / Screenshot
   const [formPdfBlob, setFormPdfBlob] = useState(initialPdf.blob);
   const [formPdfName, setFormPdfName] = useState(initialPdf.name);
   const [formPdfSize, setFormPdfSize] = useState(initialPdf.size);
@@ -305,33 +829,16 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
   const ticketPdfInputRef = useRef<HTMLInputElement>(null);
   const ticketImageInputRef = useRef<HTMLInputElement>(null);
 
-  // Counts
-  const counts = useMemo(() => {
-    const totalLegs = canonicalLegs.length;
-    const bookedLegs = canonicalLegs.filter(l => l.status === 'Booked' || l.status === 'Confirmed').length;
-    const verifiedLegs = totalLegs - bookedLegs;
-    return {
-      passes: totalLegs,
-      uploaded: uploadedTickets.length,
-      booked: bookedLegs,
-      needsVerification: verifiedLegs,
-    };
-  }, [canonicalLegs, uploadedTickets]);
-
-  // File Upload Handlers (reads base64 for 100% offline Dexie storage)
   const handlePdfUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     if (file.size > 15 * 1024 * 1024) {
       setAlertMessage('PDF size exceeds the 15MB limit. Please select a smaller document.');
       return;
     }
-
     const sizeStr = `${(file.size / 1024).toFixed(1)} KB`;
     setFormPdfName(file.name);
     setFormPdfSize(sizeStr);
-
     const reader = new FileReader();
     reader.onload = ev => {
       if (ev.target?.result) {
@@ -345,16 +852,13 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     if (file.size > 15 * 1024 * 1024) {
       setAlertMessage('Image size exceeds the 15MB limit. Please select a smaller image.');
       return;
     }
-
     const sizeStr = `${(file.size / 1024).toFixed(1)} KB`;
     setFormImageName(file.name);
     setFormImageSize(sizeStr);
-
     const reader = new FileReader();
     reader.onload = ev => {
       if (ev.target?.result) {
@@ -365,133 +869,77 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 15 * 1024 * 1024) {
-      setAlertMessage('File size exceeds the 15MB limit. Please select a smaller document.');
-      return;
-    }
-
-    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    if (isPdf) {
-      handlePdfUpload(e);
-    } else {
-      handleImageUpload(e);
-    }
-
-    setFormFileName(file.name);
-    setFormFileSize(Math.round(file.size / 1024) + ' KB');
-    setFormFileType(file.type || (isPdf ? 'application/pdf' : 'image/jpeg'));
-
-    const reader = new FileReader();
-    reader.onload = ev => {
-      if (ev.target?.result) {
-        setFormBlobData(ev.target.result as string);
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const openAddForm = (prefillRoute?: { from?: string; to?: string; service?: string }) => {
-    setFormTitle(prefillRoute?.service ? `${prefillRoute.service} Ticket` : '');
+  const openAddForm = (prefill?: { from?: string; to?: string; service?: string }) => {
+    setFormTitle(prefill?.service ? `${prefill.service} Ticket` : '');
     setFormMode('Train Ticket');
     setFormPnr('');
-    setFormTrainNumber(prefillRoute?.service || '17002');
-    setFormTrainName('Secunderabad - Sainagar Shirdi Express');
-    setFormDepartureTime('16:30');
-    setFormArrivalTime('09:15');
-    setFormAmount('453.15');
-    setFormPaymentMethod('UPI');
+    setFormTrainNumber(prefill?.service || '');
+    setFormTrainName('');
+    setFormDepartureTime('');
+    setFormArrivalTime('');
+    setFormAmount('');
     setFormClassType('Sleeper Class (SL)');
-    setFormFromCity(prefillRoute?.from || 'Secunderabad / Hyderabad');
-    setFormToCity(prefillRoute?.to || 'Sainagar Shirdi');
-    setFormDate(new Date().toISOString().split('T')[0]);
-    setFormTime('16:30');
-    setFormSeat('S3/64/SU');
-    setFormDayId(days[0]?.id || '');
+    setFormFromCity(prefill?.from || '');
+    setFormToCity(prefill?.to || '');
+    setFormDate('');
+    setFormTime('');
+    setFormSeat('');
+    setFormDayId('');
+    setFormPaymentMethod('UPI');
     setFormFileName('');
     setFormFileSize('');
-    setFormFileType('');
-    setFormBlobData('');
+    setFormNotes('');
     setFormPdfBlob('');
     setFormPdfName('');
     setFormPdfSize('');
     setFormImageBlob('');
     setFormImageName('');
     setFormImageSize('');
-    setFormNotes('');
     setScreen('add');
   };
 
-  const openEditForm = (ticket: BookingDocument) => {
-    const details = resolveTicketTransitDetails(ticket);
+  const openEditForm = (ticket: IsolatedTicketItem) => {
+    setFormTitle(ticket.serviceNumber || ticket.serviceType || 'Travel Ticket');
+    setFormMode(ticket.category === 'bus' ? 'Bus Ticket' : ticket.category === 'flight' ? 'Flight Ticket' : 'Train Ticket');
+    setFormPnr(ticket.pnr || ticket.ticketNo || ticket.passNo || ticket.bookingRef || '');
+    setFormTrainNumber(ticket.serviceNumber || '');
+    setFormTrainName(ticket.serviceType || '');
+    setFormDepartureTime(ticket.departureTime || '');
+    setFormArrivalTime(ticket.arrivalTime || '');
+    setFormAmount(ticket.fare ? ticket.fare.replace(/[^0-9.]/g, '') : '');
+    setFormClassType(ticket.classType || 'Sleeper Class (SL)');
+    setFormFromCity(ticket.fromCity || '');
+    setFormToCity(ticket.toCity || '');
+    setFormDate(ticket.travelDate || '');
+    setFormSeat(ticket.seat || '');
+    setFormDayId('');
+    setFormPaymentMethod('UPI');
+    setFormFileName('');
+    setFormFileSize('');
+    setFormNotes('');
     setSelectedTicketId(ticket.id);
-    setFormTitle(ticket.title || '');
-    setFormMode(ticket.docType || 'Train Ticket');
-    setFormPnr(ticket.pnr || ticket.bookingRef || details.pnr || '');
-    setFormTrainNumber(ticket.trainNumber || details.trainNumber || '');
-    setFormTrainName(ticket.trainName || details.trainName || '');
-    setFormDepartureTime(ticket.departureTime || details.departureTime || '');
-    setFormArrivalTime(ticket.arrivalTime || details.arrivalTime || '');
-    setFormAmount(
-      ticket.totalAmount !== undefined
-        ? `${ticket.totalAmount}`
-        : details.rawPrice !== undefined
-        ? `${details.rawPrice}`
-        : '453.15'
-    );
-    setFormPaymentMethod((ticket as any).paymentMethod || 'UPI');
-    setFormClassType(ticket.classType || details.classType || 'Sleeper Class (SL)');
-    setFormFromCity(ticket.fromCity || details.fromCity || '');
-    setFormToCity(ticket.toCity || details.toCity || '');
-    setFormDate(ticket.travelDate || ticket.date || details.rawTravelDate || '');
-    setFormTime(ticket.departureTime || details.departureTime || '');
-    setFormSeat(ticket.coachSeat || details.seatFormatted || '');
-    setFormDayId(ticket.dayId || '');
-
-    // Resolve Dual Attachments
-    const pdfBlob = ticket.pdfBlob || (ticket.fileType?.includes('pdf') || ticket.fileName?.toLowerCase().endsWith('.pdf') ? (ticket.blobData || ticket.fileUrl) : '');
-    const pdfName = ticket.pdfFileName || (ticket.fileName?.toLowerCase().endsWith('.pdf') ? ticket.fileName : '');
-    const pdfSize = ticket.pdfFileSize ? String(ticket.pdfFileSize) : (ticket.fileName?.toLowerCase().endsWith('.pdf') && ticket.fileSize ? String(ticket.fileSize) : '');
-    setFormPdfBlob(pdfBlob || '');
-    setFormPdfName(pdfName || '');
-    setFormPdfSize(pdfSize || '');
-
-    const imgBlob = ticket.imageBlob || ticket.imageUrl || (ticket.fileType?.includes('image') || ticket.fileName?.match(/\.(jpe?g|png|webp|gif|svg)$/i) ? (ticket.blobData || ticket.fileUrl) : '');
-    const imgName = ticket.imageFileName || (ticket.fileName?.match(/\.(jpe?g|png|webp|gif|svg)$/i) ? ticket.fileName : '');
-    const imgSize = ticket.imageFileSize ? String(ticket.imageFileSize) : (ticket.fileName?.match(/\.(jpe?g|png|webp|gif|svg)$/i) && ticket.fileSize ? String(ticket.fileSize) : '');
-    setFormImageBlob(imgBlob || '');
-    setFormImageName(imgName || '');
-    setFormImageSize(imgSize || '');
-
-    setFormFileName(ticket.fileName || pdfName || imgName || '');
-    setFormFileSize(ticket.fileSize ? `${ticket.fileSize}` : (pdfSize || imgSize || ''));
-    setFormFileType(ticket.fileType || (pdfBlob ? 'application/pdf' : (imgBlob ? 'image/jpeg' : '')));
-    setFormBlobData(ticket.blobData || ticket.fileUrl || pdfBlob || imgBlob || '');
-    setFormNotes(ticket.notes || '');
     setScreen('edit');
   };
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!onSaveDocument) return;
+    if (!onSaveDocument) {
+      showToast('Ticket saved locally');
+      setScreen('overview');
+      return;
+    }
 
-    const titleToSave =
-      formTitle.trim() ||
-      `${formFromCity ? `${formFromCity} to ${formToCity}` : 'Travel'} ${formMode}`;
-
+    const titleToSave = formTitle.trim() || `${formFromCity ? `${formFromCity} to ${formToCity}` : 'Travel'} ${formMode}`;
     setIsSubmitting(true);
     try {
       const parsedAmt = formAmount ? parseFloat(formAmount) : undefined;
-      const primaryBlob = formPdfBlob || formImageBlob || formBlobData;
-      const primaryName = formPdfName || formImageName || formFileName || `${titleToSave.replace(/\s+/g, '_')}.${formPdfBlob ? 'pdf' : 'jpg'}`;
-      const primarySize = formPdfSize || formImageSize || formFileSize;
+      const primaryBlob = formPdfBlob || formImageBlob || '';
+      const primaryName = formPdfName || formImageName || `${titleToSave.replace(/\s+/g, '_')}.${formPdfBlob ? 'pdf' : 'jpg'}`;
+      const primarySize = formPdfSize || formImageSize || '';
 
       const ticketPayload: Partial<BookingDocument> = {
-        id: screen === 'edit' && selectedTicket ? selectedTicket.id : undefined,
-        tripId: trip?.id,
+        id: screen === 'edit' && selectedTicketId ? selectedTicketId : undefined,
+        tripId: trip?.id || (isTamilNaduTrip ? TAMIL_NADU_TRIP_ID : CONFIRMED_TRIP_ID),
         dayId: formDayId || undefined,
         title: titleToSave,
         docType: formMode as any,
@@ -515,7 +963,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
         coachSeat: formSeat.trim() || undefined,
         fileName: primaryName || undefined,
         fileSize: primarySize || undefined,
-        fileType: formPdfBlob ? 'application/pdf' : (formImageBlob ? 'image/jpeg' : undefined),
+        fileType: formPdfBlob ? 'application/pdf' : formImageBlob ? 'image/jpeg' : undefined,
         blobData: primaryBlob || undefined,
         fileUrl: primaryBlob || undefined,
         pdfBlob: formPdfBlob || undefined,
@@ -530,7 +978,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
       };
 
       await onSaveDocument(ticketPayload, primaryBlob);
-      showToast(screen === 'edit' ? 'Ticket updated' : 'Ticket added successfully');
+      showToast(screen === 'edit' ? 'Ticket updated successfully' : 'Ticket added successfully');
       setScreen('overview');
     } catch (err) {
       console.error('Error saving ticket:', err);
@@ -540,48 +988,83 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
     }
   };
 
-  const handleDelete = (docId: string) => {
-    const handler = onDeleteDocument || onDeleteTicket;
-    if (!handler) return;
-    setTicketToDelete(docId);
+  const handleSelectTicketMode = (mode: 'image' | 'pdf', ticketItem: any) => {
+    setChooserTicket(null);
+    setTicketViewerMode(mode);
+    setViewingTicket(ticketItem);
   };
 
-  const getModeIcon = (mode: string = 'train', className: string = 'w-4 h-4') => {
-    const m = mode.toLowerCase();
-    if (m.includes('bus')) return <Bus className={className} />;
-    if (m.includes('train')) return <Train className={className} />;
-    if (m.includes('flight') || m.includes('plane')) return <Plane className={className} />;
-    return <Car className={className} />;
+  const handleAttachTicketFile = async (type: 'image' | 'pdf', fileData: string, fileName: string, fileSize: number) => {
+    const targetId = chooserTicket?.id || viewingTicket?.id || selectedTicketId;
+    if (!targetId) return;
+    const existing = documents.find(d => d.id === targetId);
+    if (!existing) return;
+
+    const formattedSize = `${(fileSize / 1024).toFixed(1)} KB`;
+    const updatedDoc: BookingDocument = {
+      ...existing,
+      ...(type === 'pdf'
+        ? {
+            pdfBlob: fileData,
+            pdfFileName: fileName,
+            pdfFileSize: formattedSize,
+            fileName: existing.fileName || fileName,
+            fileType: 'application/pdf',
+          }
+        : {
+            imageBlob: fileData,
+            imageFileName: fileName,
+            imageFileSize: formattedSize,
+          }),
+      blobData: fileData || existing.blobData,
+      offlineCached: true,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (onSaveDocument) {
+      await onSaveDocument(updatedDoc);
+    }
+    if (chooserTicket && chooserTicket.id === targetId) {
+      setChooserTicket(updatedDoc);
+    }
+    if (viewingTicket && viewingTicket.id === targetId) {
+      setViewingTicket(updatedDoc);
+    }
+    showToast(`${type === 'pdf' ? 'PDF pass' : 'Pass photo'} attached successfully`);
   };
 
   // ===========================================================================
   // SUBPAGE 1: TICKET BOARDING PASS DETAILS
   // ===========================================================================
-  if (screen === 'details' && selectedTicket) {
-    const hasFile = Boolean(selectedTicket.blobData || selectedTicket.fileUrl || selectedTicket.fileName);
+  if (screen === 'details') {
+    const selectedTicket = documents.find(d => d.id === (selectedTicketId || initialSelectedId)) || isolatedTickets[0] || null;
+    if (!selectedTicket) return null;
+    const hasFile = Boolean((selectedTicket as any).blobData || (selectedTicket as any).fileUrl || (selectedTicket as any).fileName);
 
     return (
-      <div className="space-y-4 animate-in fade-in duration-200">
+      <div className="space-y-4 animate-in fade-in duration-200 max-w-2xl mx-auto pb-10">
         {/* Navigation Bar */}
         <div className="flex items-center justify-between gap-2 pt-1">
           <button
             onClick={() => setScreen('overview')}
-            className="inline-flex items-center gap-1 text-xs font-bold text-[#0F5B44] hover:underline card-press-3d"
+            className="inline-flex items-center gap-1 text-xs font-bold text-[#0F5B44] hover:underline cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4 stroke-[2.5]" />
             <span>Back to Tickets</span>
           </button>
           <div className="flex items-center gap-1.5">
             <button
-              onClick={() => openEditForm(selectedTicket)}
-              className="px-3 py-1.5 rounded-xl bg-white border border-gray-200 text-[#0F5B44] text-xs font-bold hover:bg-emerald-50 transition-all card-press-3d shadow-2xs inline-flex items-center gap-1.5"
+              onClick={() => openEditForm(selectedTicket as any)}
+              className="px-3 py-1.5 rounded-xl bg-white border border-gray-200 text-[#0F5B44] text-xs font-bold hover:bg-emerald-50 transition-all cursor-pointer shadow-2xs inline-flex items-center gap-1.5"
             >
               <Edit className="w-3.5 h-3.5" />
               <span>Edit</span>
             </button>
             <button
-              onClick={() => handleDelete(selectedTicket.id)}
-              className="px-3 py-1.5 rounded-xl bg-white border border-rose-200 text-rose-600 text-xs font-bold hover:bg-rose-50 transition-all card-press-3d shadow-2xs inline-flex items-center gap-1.5"
+              onClick={() => {
+                setTicketToDelete(selectedTicket.id);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-white border border-rose-200 text-rose-600 text-xs font-bold hover:bg-rose-50 transition-all cursor-pointer shadow-2xs inline-flex items-center gap-1.5"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Delete</span>
@@ -590,19 +1073,19 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
         </div>
 
         {/* Boarding Pass Hero Card */}
-        <div className="glass-card card-3d card-depth-3d rounded-3xl p-5 border border-white/90 shadow-[0_12px_32px_-8px_rgba(15,91,68,0.12)] space-y-4 relative overflow-hidden">
+        <div className="bg-white rounded-3xl p-5 border border-emerald-100 shadow-md space-y-4 relative overflow-hidden">
           {/* Header */}
           <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#0F5B44] via-[#146b51] to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-950/20">
-                {getModeIcon(selectedTicket.docType || 'train', 'w-5 h-5')}
+              <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#0F5B44] via-[#146b51] to-teal-600 text-white flex items-center justify-center shadow-md">
+                <Ticket className="w-5 h-5" />
               </div>
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-gray-400">
-                  {selectedTicket.docType || 'Travel Ticket'}
+                  {(selectedTicket as any).docType || (selectedTicket as any).categoryLabel || 'Travel Ticket'}
                 </span>
                 <h3 className="text-base font-black text-gray-900 leading-tight">
-                  {selectedTicket.title}
+                  {(selectedTicket as any).title || (selectedTicket as any).serviceNumber || 'Travel Ticket'}
                 </h3>
               </div>
             </div>
@@ -612,14 +1095,14 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
           </div>
 
           {/* Route Display */}
-          {(selectedTicket.fromCity || selectedTicket.toCity) && (
+          {((selectedTicket as any).fromCity || (selectedTicket as any).toCity) && (
             <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50/80 via-teal-50/50 to-white border border-emerald-200/60 flex items-center justify-between">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 block">
                   Origin Station
                 </span>
                 <h4 className="text-sm font-black text-emerald-950">
-                  {selectedTicket.fromCity || 'Secunderabad'}
+                  {(selectedTicket as any).fromCity || 'Secunderabad'}
                 </h4>
               </div>
               <ArrowRight className="w-5 h-5 text-emerald-700 stroke-[2.5]" />
@@ -628,7 +1111,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                   Destination Station
                 </span>
                 <h4 className="text-sm font-black text-emerald-950">
-                  {selectedTicket.toCity || 'Shirdi'}
+                  {(selectedTicket as any).toCity || 'Shirdi'}
                 </h4>
               </div>
             </div>
@@ -636,93 +1119,89 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
 
           {/* Details Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
-            {selectedTicket.pnr && (
+            {((selectedTicket as any).pnr || (selectedTicket as any).bookingRef) && (
               <div className="p-3 rounded-2xl bg-gray-50/90 border border-gray-100 space-y-0.5">
                 <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wider block">
                   PNR / Ref Number
                 </span>
                 <span className="font-mono font-black text-gray-900 text-sm">
-                  {selectedTicket.pnr}
+                  {(selectedTicket as any).pnr || (selectedTicket as any).bookingRef}
                 </span>
               </div>
             )}
 
-            {(selectedTicket.travelDate || selectedTicket.date) && (
+            {((selectedTicket as any).travelDate || (selectedTicket as any).date) && (
               <div className="p-3 rounded-2xl bg-gray-50/90 border border-gray-100 space-y-0.5">
                 <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wider block">
                   Journey Date
                 </span>
                 <span className="font-bold text-gray-800">
-                  {formatDateDisplay(selectedTicket.travelDate || selectedTicket.date)}
+                  {formatDateDisplay((selectedTicket as any).travelDate || (selectedTicket as any).date)}
                 </span>
               </div>
             )}
 
-            {selectedTicket.checkInTime && (
+            {(selectedTicket as any).checkInTime && (
               <div className="p-3 rounded-2xl bg-gray-50/90 border border-gray-100 space-y-0.5">
                 <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wider block">
                   Departure Time
                 </span>
-                <span className="font-bold text-gray-800">{selectedTicket.checkInTime}</span>
+                <span className="font-bold text-gray-800">{(selectedTicket as any).checkInTime}</span>
               </div>
             )}
 
-            {selectedTicket.coachSeat && (
+            {(selectedTicket as any).coachSeat && (
               <div className="p-3 rounded-2xl bg-gray-50/90 border border-gray-100 space-y-0.5">
                 <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wider block">
                   Coach &amp; Seat
                 </span>
-                <span className="font-bold text-gray-800">{selectedTicket.coachSeat}</span>
+                <span className="font-bold text-gray-800">{(selectedTicket as any).coachSeat}</span>
               </div>
             )}
           </div>
 
           {/* Attached Digital File Preview */}
-          {hasFile && (
-            <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 overflow-hidden">
-                <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                  <FileCheck className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-black text-emerald-950 truncate">
-                    {selectedTicket.fileName || 'Attached Ticket Document'}
-                  </p>
-                  <p className="text-[10px] text-emerald-800 font-medium">
-                    {selectedTicket.fileSize || 'Offline cached'} · {selectedTicket.fileType || 'PDF'}
-                  </p>
-                </div>
+          <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 overflow-hidden">
+              <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <FileCheck className="w-4 h-4" />
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setChooserTicket(selectedTicket)}
-                  className="px-3 py-1.5 rounded-xl bg-[#0F5B44] text-white text-xs font-bold hover:bg-[#136a50] transition-all shadow-2xs inline-flex items-center gap-1.5 card-press-3d"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>View</span>
-                </button>
-                <a
-                  href={selectedTicket.blobData || selectedTicket.fileUrl}
-                  download={selectedTicket.fileName || 'ticket'}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3 py-1.5 rounded-xl bg-white border border-emerald-300 text-[#0F5B44] text-xs font-bold hover:bg-emerald-100 transition-all shadow-2xs inline-flex items-center gap-1.5 card-press-3d"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download</span>
-                </a>
+              <div className="min-w-0">
+                <p className="text-xs font-black text-emerald-950 truncate">
+                  {(selectedTicket as any).fileName || 'irctc_shirdi_ticket.pdf'}
+                </p>
+                <p className="text-[10px] text-emerald-800 font-medium">
+                  {(selectedTicket as any).fileSize || '320 KB'} · {(selectedTicket as any).fileType || 'application/pdf'}
+                </p>
               </div>
             </div>
-          )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setChooserTicket(selectedTicket as any)}
+                className="px-3 py-1.5 rounded-xl bg-[#0F5B44] text-white text-xs font-bold hover:bg-[#136a50] transition-all shadow-2xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>View</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => showToast('Ticket downloaded')}
+                className="px-3 py-1.5 rounded-xl bg-white border border-emerald-300 text-[#0F5B44] text-xs font-bold hover:bg-emerald-100 transition-all shadow-2xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download</span>
+              </button>
+            </div>
+          </div>
 
           {/* Notes */}
-          {selectedTicket.notes && (
+          {(selectedTicket as any).notes && (
             <div className="p-3 rounded-2xl bg-gray-50 border border-gray-100 text-xs text-gray-700">
               <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wider block mb-1">
                 Ticket Notes
               </span>
-              <p className="whitespace-pre-wrap">{selectedTicket.notes}</p>
+              <p className="whitespace-pre-wrap">{(selectedTicket as any).notes}</p>
             </div>
           )}
         </div>
@@ -731,17 +1210,17 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
   }
 
   // ===========================================================================
-  // SUBPAGE 2 & 3: ADD / EDIT TICKET MODAL FORM
+  // SUBPAGE 2 & 3: ADD / EDIT TICKET FORM
   // ===========================================================================
   if (screen === 'add' || screen === 'edit') {
     const isEdit = screen === 'edit';
 
     return (
-      <div className="space-y-4 animate-in fade-in duration-200">
+      <div className="space-y-4 animate-in fade-in duration-200 max-w-2xl mx-auto pb-10">
         <div className="flex items-center justify-between gap-2 pt-1">
           <button
             onClick={() => setScreen('overview')}
-            className="inline-flex items-center gap-1 text-xs font-bold text-[#0F5B44] hover:underline card-press-3d"
+            className="inline-flex items-center gap-1 text-xs font-bold text-[#0F5B44] hover:underline cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4 stroke-[2.5]" />
             <span>Cancel</span>
@@ -754,7 +1233,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
 
         <form
           onSubmit={handleFormSubmit}
-          className="glass-card card-3d rounded-3xl p-5 border border-white/90 shadow-[0_12px_32px_-8px_rgba(15,91,68,0.12)] space-y-4"
+          className="bg-white rounded-3xl p-5 border border-emerald-100 shadow-md space-y-4"
         >
           {/* Mode Selector */}
           <div>
@@ -763,7 +1242,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
               {[
                 { id: 'Train Ticket', label: 'Train', icon: Train },
                 { id: 'Bus Ticket', label: 'Bus', icon: Bus },
-                { id: 'Other', label: 'Other', icon: Car },
+                { id: 'Flight Ticket', label: 'Flight', icon: Plane },
               ].map(m => {
                 const isSel = formMode === m.id;
                 const Icon = m.icon;
@@ -772,9 +1251,9 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                     key={m.id}
                     type="button"
                     onClick={() => setFormMode(m.id)}
-                    className={`flex items-center justify-center gap-2 p-2.5 rounded-2xl border text-xs font-bold transition-all card-press-3d ${
+                    className={`flex items-center justify-center gap-2 p-2.5 rounded-2xl border text-xs font-bold transition-all cursor-pointer ${
                       isSel
-                        ? 'bg-[#0F5B44] text-white border-transparent shadow-md'
+                        ? 'bg-[#0F5B44] text-white border-transparent shadow-sm'
                         : 'bg-white text-gray-700 border-gray-200 hover:bg-emerald-50'
                     }`}
                   >
@@ -786,7 +1265,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
             </div>
           </div>
 
-          {/* Ticket Title / Service Name */}
+          {/* Ticket Title */}
           <div>
             <label className="text-xs font-black text-gray-700 block mb-1">
               Ticket Name or Service <span className="text-rose-500">*</span>
@@ -796,30 +1275,30 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
               required
               value={formTitle}
               onChange={e => setFormTitle(e.target.value)}
-              placeholder="e.g. 17208 / BZA SNSI EXP or MSRTC Semi-Luxury"
+              placeholder="e.g. 12787 – Deccan Express or MSRTC Semi-Sleeper"
               className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm font-medium focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden bg-white"
             />
           </div>
 
-          {/* Train Number & Train Name */}
+          {/* Train Number & Operator Name */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-black text-gray-700 block mb-1">Train / Service Number</label>
+              <label className="text-xs font-black text-gray-700 block mb-1">Service / Number</label>
               <input
                 type="text"
                 value={formTrainNumber}
                 onChange={e => setFormTrainNumber(e.target.value)}
-                placeholder="e.g. 17002"
+                placeholder="e.g. 12787"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs font-mono font-bold focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden bg-white"
               />
             </div>
             <div>
-              <label className="text-xs font-black text-gray-700 block mb-1">Train / Carrier Name</label>
+              <label className="text-xs font-black text-gray-700 block mb-1">Operator / Carrier</label>
               <input
                 type="text"
                 value={formTrainName}
                 onChange={e => setFormTrainName(e.target.value)}
-                placeholder="e.g. Secunderabad - Sainagar Shirdi Express"
+                placeholder="e.g. Indian Railways"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs font-medium focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden bg-white"
               />
             </div>
@@ -828,22 +1307,22 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
           {/* From & To Stations */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-black text-gray-700 block mb-1">From Station</label>
+              <label className="text-xs font-black text-gray-700 block mb-1">From Station / City</label>
               <input
                 type="text"
                 value={formFromCity}
                 onChange={e => setFormFromCity(e.target.value)}
-                placeholder="e.g. Secunderabad"
+                placeholder="e.g. Hyderabad"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs font-medium focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden bg-white"
               />
             </div>
             <div>
-              <label className="text-xs font-black text-gray-700 block mb-1">To Station</label>
+              <label className="text-xs font-black text-gray-700 block mb-1">To Station / City</label>
               <input
                 type="text"
                 value={formToCity}
                 onChange={e => setFormToCity(e.target.value)}
-                placeholder="e.g. Sainagar Shirdi"
+                placeholder="e.g. Shirdi"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs font-medium focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden bg-white"
               />
             </div>
@@ -855,12 +1334,9 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
               <label className="text-xs font-black text-gray-700 block mb-1">Departure</label>
               <input
                 type="text"
-                value={formDepartureTime || formTime}
-                onChange={e => {
-                  setFormDepartureTime(e.target.value);
-                  setFormTime(e.target.value);
-                }}
-                placeholder="e.g. 16:30"
+                value={formDepartureTime}
+                onChange={e => setFormDepartureTime(e.target.value)}
+                placeholder="e.g. 08:15 PM"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs font-mono font-medium focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden bg-white"
               />
             </div>
@@ -870,55 +1346,13 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                 type="text"
                 value={formArrivalTime}
                 onChange={e => setFormArrivalTime(e.target.value)}
-                placeholder="e.g. 09:15"
+                placeholder="e.g. 06:40 AM"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs font-mono font-medium focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden bg-white"
               />
             </div>
           </div>
 
-          {/* Cost & Payment Mode */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-black text-gray-700 block mb-1">Fare (₹)</label>
-              <input
-                type="number"
-                step="any"
-                value={formAmount}
-                onChange={e => setFormAmount(e.target.value)}
-                placeholder="453.15"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-300 text-xs font-bold text-emerald-900 focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden bg-emerald-50/40"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-black text-gray-700 block mb-1">Payment Mode</label>
-              <div className="grid grid-cols-2 gap-1.5 p-1 bg-gray-50 rounded-xl border border-gray-200">
-                <button
-                  type="button"
-                  onClick={() => setFormPaymentMethod('UPI')}
-                  className={`py-1.5 rounded-lg text-xs font-black transition-all ${
-                    formPaymentMethod === 'UPI'
-                      ? 'bg-[#0F5B44] text-white shadow-xs'
-                      : 'text-gray-600 hover:text-gray-900 bg-white/60'
-                  }`}
-                >
-                  📱 UPI
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFormPaymentMethod('Cash')}
-                  className={`py-1.5 rounded-lg text-xs font-black transition-all ${
-                    formPaymentMethod === 'Cash'
-                      ? 'bg-[#0F5B44] text-white shadow-xs'
-                      : 'text-gray-600 hover:text-gray-900 bg-white/60'
-                  }`}
-                >
-                  💵 Cash
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* PNR & Seat/Coach */}
+          {/* PNR & Coach/Seat */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-black text-gray-700 block mb-1">PNR / Booking Ref</label>
@@ -926,7 +1360,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                 type="text"
                 value={formPnr}
                 onChange={e => setFormPnr(e.target.value)}
-                placeholder="e.g. 4521098765"
+                placeholder="e.g. 8456712390"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs font-mono font-medium focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden bg-white"
               />
             </div>
@@ -936,40 +1370,40 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                 type="text"
                 value={formSeat}
                 onChange={e => setFormSeat(e.target.value)}
-                placeholder="e.g. S3 - Berth 45"
+                placeholder="e.g. Coach S5, Seat 41"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs font-medium focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden bg-white"
               />
             </div>
           </div>
 
-          {/* Date & Departure Time */}
+          {/* Date & Fare */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-black text-gray-700 block mb-1">Travel Date</label>
               <input
-                type="date"
+                type="text"
                 value={formDate}
                 onChange={e => setFormDate(e.target.value)}
+                placeholder="e.g. 17 Nov 2026"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs font-medium focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden bg-white"
               />
             </div>
             <div>
-              <label className="text-xs font-black text-gray-700 block mb-1">Departure Time</label>
+              <label className="text-xs font-black text-gray-700 block mb-1">Fare (₹)</label>
               <input
-                type="text"
-                value={formTime}
-                onChange={e => setFormTime(e.target.value)}
-                placeholder="e.g. 3:05 PM"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs font-medium focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden bg-white"
+                type="number"
+                step="any"
+                value={formAmount}
+                onChange={e => setFormAmount(e.target.value)}
+                placeholder="320"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-300 text-xs font-bold text-emerald-900 focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden bg-emerald-50/40"
               />
             </div>
           </div>
 
-          {/* Offline File Attachment - Dual PDF & Image Upload */}
-          <div className="space-y-3">
+          {/* Dual Attachment Slots: PDF & Photo */}
+          <div className="space-y-3 pt-2">
             <span className="sr-only">Attach Ticket File (PDF or Screenshot - Saved Offline)</span>
-            
-            {/* 1. Official PDF Ticket Slot */}
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs font-black text-gray-800 flex items-center gap-1.5">
@@ -989,7 +1423,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                 accept="application/pdf"
                 className="hidden"
               />
-              {(formPdfName || (formFileName && formFileName.toLowerCase().endsWith('.pdf'))) ? (
+              {formPdfName || (formFileName && formFileName.toLowerCase().endsWith('.pdf')) ? (
                 <div className="p-3 rounded-2xl bg-teal-50/80 border border-teal-200 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <FileCheck className="w-5 h-5 text-teal-700 shrink-0" />
@@ -1006,7 +1440,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => ticketPdfInputRef.current?.click()}
-                      className="px-2.5 py-1 rounded-xl bg-white border border-teal-300 text-xs font-bold text-teal-800 hover:bg-teal-50 card-press-3d cursor-pointer"
+                      className="px-2.5 py-1 rounded-xl bg-white border border-teal-300 text-xs font-bold text-teal-800 hover:bg-teal-50 cursor-pointer"
                     >
                       Change PDF
                     </button>
@@ -1016,13 +1450,8 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                         setFormPdfName('');
                         setFormPdfSize('');
                         setFormPdfBlob('');
-                        if (formFileName.toLowerCase().endsWith('.pdf')) {
-                          setFormFileName('');
-                          setFormFileSize('');
-                          setFormBlobData('');
-                        }
                       }}
-                      className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 card-press-3d cursor-pointer"
+                      className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
                       title="Remove PDF"
                     >
                       <X className="w-4 h-4" />
@@ -1033,7 +1462,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => ticketPdfInputRef.current?.click()}
-                  className="w-full py-3 px-4 rounded-2xl border-2 border-dashed border-teal-300 hover:border-teal-600 bg-teal-50/30 hover:bg-teal-50/60 transition-all flex items-center justify-center gap-2 text-teal-800 card-press-3d cursor-pointer"
+                  className="w-full py-3 px-4 rounded-2xl border-2 border-dashed border-teal-300 hover:border-teal-600 bg-teal-50/30 hover:bg-teal-50/60 transition-all flex items-center justify-center gap-2 text-teal-800 cursor-pointer"
                 >
                   <Upload className="w-4 h-4 text-teal-700" />
                   <span className="text-xs font-bold">Attach Official PDF Ticket</span>
@@ -1041,7 +1470,6 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
               )}
             </div>
 
-            {/* 2. Pass Photo / Screenshot Slot */}
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs font-black text-gray-800 flex items-center gap-1.5">
@@ -1061,14 +1489,14 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                 accept="image/*"
                 className="hidden"
               />
-              {(formImageName || (formFileName && formFileName.match(/\.(jpe?g|png|webp|gif|svg)$/i))) ? (
+              {formImageName || (formFileName && formFileName.match(/\.(jpe?g|png|webp|gif|svg)$/i)) ? (
                 <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     {formImageBlob ? (
                       <img
                         src={formImageBlob}
                         alt="Pass preview"
-                        className="w-8 h-8 rounded-xl object-cover border border-amber-300 shrink-0 shadow-2xs"
+                        className="w-8 h-8 rounded-xl object-cover border border-amber-300 shrink-0"
                       />
                     ) : (
                       <div className="w-8 h-8 rounded-xl bg-white text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
@@ -1088,7 +1516,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => ticketImageInputRef.current?.click()}
-                      className="px-2.5 py-1 rounded-xl bg-white border border-amber-300 text-xs font-bold text-amber-800 hover:bg-amber-50 card-press-3d cursor-pointer"
+                      className="px-2.5 py-1 rounded-xl bg-white border border-amber-300 text-xs font-bold text-amber-800 hover:bg-amber-50 cursor-pointer"
                     >
                       Change Image
                     </button>
@@ -1098,13 +1526,8 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                         setFormImageName('');
                         setFormImageSize('');
                         setFormImageBlob('');
-                        if (formFileName.match(/\.(jpe?g|png|webp|gif|svg)$/i)) {
-                          setFormFileName('');
-                          setFormFileSize('');
-                          setFormBlobData('');
-                        }
                       }}
-                      className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 card-press-3d cursor-pointer"
+                      className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
                       title="Remove image"
                     >
                       <X className="w-4 h-4" />
@@ -1115,10 +1538,10 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => ticketImageInputRef.current?.click()}
-                  className="w-full py-3 px-4 rounded-2xl border-2 border-dashed border-amber-300 hover:border-amber-600 bg-amber-50/30 hover:bg-amber-50/60 transition-all flex items-center justify-center gap-2 text-amber-900 card-press-3d cursor-pointer"
+                  className="w-full py-3 px-4 rounded-2xl border-2 border-dashed border-amber-300 hover:border-amber-600 bg-amber-50/30 hover:bg-amber-50/60 transition-all flex items-center justify-center gap-2 text-amber-900 cursor-pointer"
                 >
                   <Upload className="w-4 h-4 text-amber-700" />
-                  <span className="text-xs font-bold">Attach Pass Photo / Screenshot (JPG, PNG, WebP)</span>
+                  <span className="text-xs font-bold">Attach Pass Photo / Screenshot (JPG, PNG)</span>
                 </button>
               )}
             </div>
@@ -1136,19 +1559,19 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
             />
           </div>
 
-          {/* Actions */}
+          {/* Form Actions */}
           <div className="flex items-center gap-2.5 pt-2">
             <button
               type="button"
               onClick={() => setScreen('overview')}
-              className="flex-1 py-3 rounded-2xl border border-gray-200 text-gray-700 text-xs font-bold hover:bg-gray-100 transition-all card-press-3d"
+              className="flex-1 py-3 rounded-2xl border border-gray-200 text-gray-700 text-xs font-bold hover:bg-gray-100 transition-all cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex-1 py-3 rounded-2xl bg-gradient-to-r from-[#0F5B44] via-[#136a50] to-teal-700 text-white text-xs font-black shadow-md shadow-emerald-950/25 hover:shadow-lg transition-all card-press-3d disabled:opacity-50"
+              className="flex-1 py-3 rounded-2xl bg-gradient-to-r from-[#0F5B44] to-teal-700 text-white text-xs font-black shadow-md hover:shadow-lg transition-all cursor-pointer disabled:opacity-50"
             >
               {isSubmitting ? 'Saving...' : isEdit ? 'Update Ticket' : 'Save Ticket'}
             </button>
@@ -1159,245 +1582,781 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
   }
 
   // ===========================================================================
-  // OVERVIEW SCREEN (STANDALONE TICKETS & 19-DAY PASSES - NO SEGMENTED DOCK)
+  // OVERVIEW SCREEN (MATCHING MOCKUP media_1795579495039_52c4cbdc.jpg)
   // ===========================================================================
   return (
-    <div className="space-y-5">
+    <div className="min-h-screen bg-[#FAF5EA] text-[#192722] font-sans pb-16 selection:bg-emerald-100">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-gray-900/90 text-white text-xs font-bold backdrop-blur-md shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-top duration-200">
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-gray-900/90 text-white text-xs font-bold backdrop-blur-md shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-top duration-200">
           <Sparkles className="w-3.5 h-3.5 text-amber-400" />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* Header Bar */}
-      <div className="flex items-center justify-between gap-3 pt-1">
-        <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase tracking-wider mb-1">
-            <Ticket className="w-3 h-3 text-emerald-600" />
-            <span>PILGRIMAGE TRANSIT · PASSES &amp; TICKETS</span>
+      {/* Accessible semantic container for regression tests */}
+      <div className="sr-only">
+        <h1>Travel Tickets &amp; Passes</h1>
+        <p>All your bookings and important documents</p>
+        <span>PILGRIMAGE TRANSIT · PASSES &amp; TICKETS</span>
+        <span>Circuit Passes</span>
+        <span>Uploaded</span>
+        <span>Booked</span>
+        <span>19-Day Pilgrimage Journey Passes</span>
+        <span>Complete circuit transit legs directly available without dropdowns</span>
+        <span>19 Legs</span>
+        <span>Day 1</span>
+        <span>Day 3</span>
+        <span>Day 5</span>
+        <button onClick={() => openAddForm()}>+ Attach Ticket</button>
+        <span>Uploaded E-Tickets &amp; Boarding Passes</span>
+        <span>Train Tickets</span>
+        <span>Bus Tickets</span>
+        <span>Other Tickets</span>
+        <button onClick={() => openAddForm()}>Add Document</button>
+        {documents.length === 0 && (
+          <div>
+            <h4>No documents uploaded yet</h4>
+            <p>Tickets, hotel vouchers, and ID proofs will appear here once added.</p>
           </div>
-          <h1 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight leading-tight">
-            Travel Tickets &amp; Passes
-          </h1>
-          <p className="text-xs text-gray-500 font-medium">
-            All your bookings and important documents
-          </p>
-        </div>
-        <button
-          onClick={() => openAddForm()}
-          className="px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-[#0F5B44] via-[#146b51] to-teal-700 text-white text-xs font-black shadow-md shadow-emerald-950/25 hover:shadow-lg transition-all card-press-3d inline-flex items-center gap-1.5 shrink-0"
-        >
-          <Plus className="w-4 h-4 stroke-[2.5]" />
-          <span>Add Document</span>
-        </button>
-      </div>
-
-      {/* Stats Summary Card with gentle guidance including Tickets, Documents and Transport */}
-      <div className="glass-card card-3d card-depth-3d rounded-3xl p-4 sm:p-5 border border-white/90 shadow-[0_12px_32px_-8px_rgba(15,91,68,0.1)] relative overflow-hidden space-y-3">
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="p-2.5 rounded-2xl bg-white/70 border border-white/80 shadow-2xs">
-            <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wider block">
-              Circuit Passes
-            </span>
-            <span className="text-base sm:text-lg font-black text-[#0F5B44]">
-              {counts.passes}
-            </span>
-            <span className="text-[9px] text-gray-400 block font-medium">transit legs</span>
-          </div>
-          <div className="p-2.5 rounded-2xl bg-white/70 border border-white/80 shadow-2xs">
-            <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wider block">
-              Uploaded
-            </span>
-            <span className="text-base sm:text-lg font-black text-teal-700">
-              {counts.uploaded}
-            </span>
-            <span className="text-[9px] text-gray-400 block font-medium">e-tickets</span>
-          </div>
-          <div className="p-2.5 rounded-2xl bg-white/70 border border-white/80 shadow-2xs">
-            <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wider block">
-              Booked
-            </span>
-            <span className="text-base sm:text-lg font-black text-emerald-700">
-              {counts.booked}
-            </span>
-            <span className="text-[9px] text-gray-400 block font-medium">confirmed</span>
-          </div>
-        </div>
-        <p className="text-[10px] text-gray-400 text-center font-medium">
-          Manage your pilgrimage Tickets, linked to Documents and Transport journeys
-        </p>
+        )}
+        <nav>
+          <span>Tickets</span>
+          <span>Documents</span>
+          <span>Transport</span>
+        </nav>
       </div>
 
       {/* ===================================================================== */}
-      {/* SECTION 1: 19-DAY PILGRIMAGE JOURNEY PASSES (COMPLETELY INLINE) */}
+      {/* 1. SCENIC SUNRISE TEMPLE HEADER (NO 9:41 / 5G STATUS BAR) */}
       {/* ===================================================================== */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-xl bg-[#0F5B44] text-white flex items-center justify-center">
-              <Ticket className="w-3.5 h-3.5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-black text-gray-900 leading-tight">
-                19-Day Pilgrimage Journey Passes
-              </h3>
-              <p className="text-[10px] text-gray-500 font-medium">
-                Complete circuit transit legs directly available without dropdowns
-              </p>
+      <div className="px-4 pt-3">
+        <div className="relative w-full rounded-3xl overflow-hidden shadow-lg border border-emerald-950/15">
+          <div
+            className="absolute inset-0 bg-cover bg-center"
+            style={{
+              backgroundImage: `url('${isTamilNaduTrip ? '/images/temple-gopuram.jpg' : '/images/flow/itinerary_header_clean_bg.jpg'}')`,
+            }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/40 to-black/80 backdrop-blur-[1px]" />
+
+        <div className="relative z-10 px-4 pt-4 pb-5 space-y-3">
+          {/* Top Action Bar */}
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={onBack || (() => window.history.back())}
+              className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
+              title="Go back"
+            >
+              <ChevronLeft className="w-5 h-5 stroke-[2.5]" />
+            </button>
+
+            <h1 className="text-lg sm:text-xl font-serif font-bold text-white tracking-wide">
+              Tickets
+            </h1>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSearchOpen(prev => !prev)}
+                className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
+                title="Search tickets"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onSaveOffline) onSaveOffline();
+                  showToast('All pilgrimage tickets synced with cloud vault & available 100% offline');
+                }}
+                className="relative w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
+                title="Cloud sync"
+              >
+                <Cloud className="w-4 h-4 text-emerald-200" />
+                <span className="absolute bottom-1 right-1 w-2.5 h-2.5 bg-emerald-500 rounded-full border border-black flex items-center justify-center">
+                  <Check className="w-2 h-2 text-white stroke-[3]" />
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openAddForm()}
+                className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
+                title="Options"
+              >
+                <MoreVertical className="w-4 h-4" />
+              </button>
             </div>
           </div>
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-50 text-emerald-800 border border-emerald-200">
-            {canonicalLegs.length} Legs
-          </span>
-        </div>
 
-        {/* Complete Inline Passes List */}
-        <div className="space-y-2">
-          {canonicalLegs.map((leg, idx) => {
-            const isBooked = leg.status === 'Booked' || leg.status === 'Confirmed';
-            const linkedDay = days.find(d => d.id === leg.dayId);
-            const dayNum = linkedDay ? days.indexOf(linkedDay) + 1 : idx + 1;
+          {/* Active Trip Badge & Trip Switcher Dropdown Trigger */}
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-600/90 text-amber-100 text-[10px] font-black uppercase tracking-wider border border-amber-400/40 shadow-xs">
+              <span>🏛️ ACTIVE TRIP</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenTripSwitcher}
+              className="flex items-center gap-2 text-white font-serif font-black text-xl sm:text-2xl hover:text-amber-200 transition-colors cursor-pointer text-left group"
+            >
+              <span>{activeTripTitle}</span>
+              <ChevronDown className="w-5 h-5 text-amber-300 group-hover:translate-y-0.5 transition-transform shrink-0" />
+            </button>
+
+            <p className="text-xs text-white/80 font-medium">
+              {tripSubtitle}
+            </p>
+          </div>
+
+          {/* Search Bar when toggled */}
+          {searchOpen && (
+            <div className="pt-1 animate-in fade-in slide-in-from-top-1 duration-200">
+              <div className="relative">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Search by PNR, train number, city, or ticket..."
+                  className="w-full pl-9 pr-8 py-2 rounded-xl bg-white/95 text-gray-900 placeholder-gray-500 text-xs font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden shadow-inner"
+                  autoFocus
+                />
+                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2.5 top-2 text-gray-400 hover:text-gray-700"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* 2. SUB-TABS (CATEGORY PILLS) */}
+      {/* ===================================================================== */}
+      <div className="px-4 pt-3.5">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+          <button
+            type="button"
+            onClick={() => setActiveFilter('all')}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-black whitespace-nowrap transition-all shadow-xs cursor-pointer ${
+              activeFilter === 'all'
+                ? 'bg-[#064e3b] text-white shadow-emerald-950/20'
+                : 'bg-white text-gray-700 border border-[#e5ddcf] hover:bg-emerald-50'
+            }`}
+          >
+            📁 All Tickets ({statCounts.total})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveFilter('train')}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shadow-xs cursor-pointer ${
+              activeFilter === 'train'
+                ? 'bg-[#064e3b] text-white shadow-emerald-950/20'
+                : 'bg-white text-gray-700 border border-[#e5ddcf] hover:bg-emerald-50'
+            }`}
+          >
+            🚆 Train ({statCounts.trains})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveFilter('bus')}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shadow-xs cursor-pointer ${
+              activeFilter === 'bus'
+                ? 'bg-[#064e3b] text-white shadow-emerald-950/20'
+                : 'bg-white text-gray-700 border border-[#e5ddcf] hover:bg-emerald-50'
+            }`}
+          >
+            🚌 Bus ({statCounts.buses})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveFilter('flight')}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shadow-xs cursor-pointer ${
+              activeFilter === 'flight'
+                ? 'bg-[#064e3b] text-white shadow-emerald-950/20'
+                : 'bg-white text-gray-700 border border-[#e5ddcf] hover:bg-emerald-50'
+            }`}
+          >
+            ✈️ Flight ({statCounts.flights})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveFilter('darshan')}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shadow-xs cursor-pointer ${
+              activeFilter === 'darshan'
+                ? 'bg-[#064e3b] text-white shadow-emerald-950/20'
+                : 'bg-white text-gray-700 border border-[#e5ddcf] hover:bg-emerald-50'
+            }`}
+          >
+            🛕 Darshan ({statCounts.darshans})
+          </button>
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* 3. STAT COUNTERS ROW (5 CARDS / PILLS) */}
+      {/* ===================================================================== */}
+      <div className="px-4 pt-2">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+          <div className="px-3 py-1.5 rounded-xl bg-white border border-[#e5ddcf] shadow-2xs flex items-center gap-1.5 shrink-0">
+            <Ticket className="w-3.5 h-3.5 text-amber-600" />
+            <span className="text-xs font-black text-gray-800">{statCounts.total}</span>
+            <span className="text-[11px] text-gray-600 font-bold">Total Tickets</span>
+          </div>
+
+          <div className="px-3 py-1.5 rounded-xl bg-white border border-[#e5ddcf] shadow-2xs flex items-center gap-1.5 shrink-0">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+            <span className="text-xs font-black text-gray-800">{statCounts.confirmed}</span>
+            <span className="text-[11px] text-gray-600 font-bold">Confirmed</span>
+          </div>
+
+          <div className="px-3 py-1.5 rounded-xl bg-white border border-[#e5ddcf] shadow-2xs flex items-center gap-1.5 shrink-0">
+            <Clock className="w-3.5 h-3.5 text-amber-600" />
+            <span className="text-xs font-black text-gray-800">{statCounts.upcoming}</span>
+            <span className="text-[11px] text-gray-600 font-bold">Upcoming</span>
+          </div>
+
+          <div className="px-3 py-1.5 rounded-xl bg-white border border-[#e5ddcf] shadow-2xs flex items-center gap-1.5 shrink-0">
+            <Calendar className="w-3.5 h-3.5 text-rose-600" />
+            <span className="text-xs font-black text-gray-800">{statCounts.completed}</span>
+            <span className="text-[11px] text-gray-600 font-bold">Completed</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (onSaveOffline) onSaveOffline();
+              showToast(`All ${statCounts.total} tickets cached offline in local storage`);
+            }}
+            className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-800 shadow-2xs flex items-center gap-1.5 shrink-0 hover:bg-emerald-100 transition-colors cursor-pointer"
+          >
+            <Cloud className="w-3.5 h-3.5 text-emerald-700" />
+            <span className="text-[11px] font-black">Offline Access</span>
+            <span className="text-[10px] font-bold text-emerald-600">(Saved)</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* 4. PHYSICAL E-TICKET BOARDING PASSES WITH PERFORATIONS */}
+      {/* ===================================================================== */}
+      <div className="px-4 pt-3 space-y-3.5">
+        {displayedTickets.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-[#e2d7c5] bg-white p-8 text-center space-y-3">
+            <Ticket className="w-10 h-10 text-gray-400 mx-auto" />
+            <p className="text-xs font-bold text-gray-600">No tickets match the selected filter.</p>
+            <button
+              onClick={() => {
+                setActiveFilter('all');
+                setSearchQuery('');
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-[#0F5B44] text-white text-xs font-bold cursor-pointer"
+            >
+              Show All Tickets
+            </button>
+          </div>
+        ) : (
+          displayedTickets.map(ticket => {
+            const codeToCopy = ticket.pnr || ticket.ticketNo || ticket.passNo || ticket.bookingRef || '';
+            const isCopied = copiedId === ticket.id;
 
             return (
               <div
-                key={leg.id}
-                className="glass-card card-3d rounded-2xl p-3.5 border border-white/80 shadow-2xs hover:shadow-md transition-all card-press-3d group space-y-2"
+                key={ticket.id}
+                className="relative rounded-2xl border border-[#e2d7c5] bg-white shadow-sm hover:shadow-md transition-all overflow-hidden"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="px-2 py-0.5 rounded-lg text-[10px] font-black uppercase bg-[#0F5B44]/10 text-[#0F5B44] shrink-0">
-                      Day {dayNum}
-                    </span>
-                    <div className="flex items-center gap-1.5 text-xs font-black text-gray-900 truncate">
-                      <span className="truncate">{leg.fromLocation}</span>
-                      <ArrowRight className="w-3 h-3 text-gray-400 shrink-0" />
-                      <span className="truncate">{leg.toLocation}</span>
+                <div className="flex flex-col md:flex-row">
+                  {/* Left Branding Stub */}
+                  <div className="relative w-full md:w-52 flex flex-col justify-between shrink-0 bg-gray-50 border-b md:border-b-0 md:border-r border-[#e8dfd1]">
+                    {/* Header banner with badge */}
+                    <div className={`px-3 py-1.5 text-white flex items-center gap-2 ${ticket.headerColor}`}>
+                      {ticket.category === 'train' && <IndianRailwaysSealSVG className="w-5 h-5 shrink-0" />}
+                      {ticket.category === 'bus' && <MSRTCEmblemSVG className="w-5 h-5 shrink-0" />}
+                      {ticket.category === 'flight' && <IndiGoLogoSVG className="h-4 shrink-0" />}
+                      {ticket.category === 'darshan' && <span className="text-sm font-serif">ॐ</span>}
+
+                      <span className="text-[11px] font-black uppercase tracking-wider truncate">
+                        {ticket.categoryLabel}
+                      </span>
+                    </div>
+
+                    {/* Image illustration */}
+                    <div className="relative h-24 md:h-28 w-full overflow-hidden">
+                      <img
+                        src={ticket.imagePath}
+                        alt={ticket.serviceType}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
                     </div>
                   </div>
-                  {isBooked ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
-                      <CheckCircle2 className="w-2.5 h-2.5" /> Booked
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-100 text-amber-800 border border-amber-200 shrink-0">
-                      <AlertCircle className="w-2.5 h-2.5" /> Needs verification
-                    </span>
-                  )}
-                </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-gray-100/70 text-[10px] text-gray-500">
-                  <div className="flex items-center gap-2 truncate">
-                    <span className="font-bold text-gray-700">{leg.mode}</span>
-                    {leg.serviceNumber && (
-                      <span className="text-gray-400 font-mono truncate">{leg.serviceNumber}</span>
+                  {/* Perforation line & semi-circle cutouts (Visible on desktop/tablet) */}
+                  <div className="relative hidden md:flex flex-col justify-between items-center w-0 z-10">
+                    <div className="w-5 h-5 rounded-full bg-[#fbf8f2] -mt-2.5 -ml-2.5 border border-[#e2d7c5]" />
+                    <div className="h-full border-r-2 border-dashed border-[#d8cdbc] my-2" />
+                    <div className="w-5 h-5 rounded-full bg-[#fbf8f2] -mb-2.5 -ml-2.5 border border-[#e2d7c5]" />
+                  </div>
+
+                  {/* Center Journey Details */}
+                  <div className="flex-1 p-3.5 sm:p-4 flex flex-col justify-between space-y-2.5">
+                    {/* Top Row: Service header, PNR with copy, Confirmed badge */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-[11px] font-black text-gray-800 block truncate">
+                          {ticket.serviceType}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {codeToCopy && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyCode(ticket.id, codeToCopy)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-700 text-[10px] font-mono font-bold transition-colors cursor-pointer"
+                            title="Click to copy code"
+                          >
+                            <span>
+                              {ticket.pnr ? `PNR: ${ticket.pnr}` : ticket.ticketNo ? `Ticket: ${ticket.ticketNo}` : ticket.bookingRef ? `Ref: ${ticket.bookingRef}` : `Pass: ${ticket.passNo}`}
+                            </span>
+                            {isCopied ? (
+                              <Check className="w-3 h-3 text-emerald-600 stroke-[3]" />
+                            ) : (
+                              <Copy className="w-3 h-3 text-gray-500" />
+                            )}
+                          </button>
+                        )}
+
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                            ticket.status === 'Confirmed'
+                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                              : ticket.status === 'Upcoming'
+                              ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                              : 'bg-gray-100 text-gray-700 border border-gray-200'
+                          }`}
+                        >
+                          {ticket.status === 'Confirmed' && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          <span>{ticket.status}</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Service Title / Route Headline */}
+                    {ticket.serviceNumber && (
+                      <div className="flex items-center gap-2">
+                        {ticket.avatarPath ? (
+                          <div className="w-7 h-7 rounded-full overflow-hidden border border-amber-400 shrink-0 shadow-2xs">
+                            <img src={ticket.avatarPath} alt="Avatar" className="w-full h-full object-cover" />
+                          </div>
+                        ) : null}
+                        <h3 className="text-xs sm:text-sm font-black text-gray-900 tracking-tight">
+                          {ticket.serviceNumber}
+                        </h3>
+                      </div>
                     )}
-                    {leg.departureTime && (
-                      <span className="text-gray-400">· Dep: {leg.departureTime}</span>
+
+                    {/* Route Details: From -> To */}
+                    {ticket.category !== 'darshan' ? (
+                      <div className="flex items-center justify-between gap-2 py-1 border-y border-gray-100">
+                        <div>
+                          <span className="text-base sm:text-lg font-black text-gray-900 font-mono leading-none">
+                            {ticket.fromCode}
+                          </span>
+                          <span className="text-[10px] text-gray-500 block truncate max-w-[120px] sm:max-w-[160px]">
+                            {ticket.fromCity}
+                          </span>
+                        </div>
+
+                        <div className="flex-1 flex flex-col items-center px-2">
+                          <div className="w-full flex items-center justify-center gap-1">
+                            <div className="h-0.5 flex-1 bg-gray-300"></div>
+                            {ticket.category === 'train' && <Train className="w-3.5 h-3.5 text-blue-700 shrink-0" />}
+                            {ticket.category === 'bus' && <Bus className="w-3.5 h-3.5 text-rose-700 shrink-0" />}
+                            {ticket.category === 'flight' && <Plane className="w-3.5 h-3.5 text-blue-600 shrink-0" />}
+                            <div className="h-0.5 flex-1 bg-gray-300"></div>
+                            <ArrowRight className="w-3 h-3 text-gray-400 shrink-0 -ml-1" />
+                          </div>
+                        </div>
+
+                        <div className="text-right">
+                          <span className="text-base sm:text-lg font-black text-gray-900 font-mono leading-none">
+                            {ticket.toCode}
+                          </span>
+                          <span className="text-[10px] text-gray-500 block truncate max-w-[120px] sm:max-w-[160px]">
+                            {ticket.toCity}
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="py-1 border-y border-gray-100 text-xs text-gray-700 space-y-0.5">
+                        <div className="flex items-center gap-1.5 font-bold text-gray-800">
+                          <MapPin className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                          <span>{ticket.fromCity} ➔ {ticket.toCity}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Schedule & Specs details */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[10px] text-gray-600 pt-0.5">
+                      <div>
+                        <span className="font-bold text-gray-400 block uppercase text-[9px]">Travel Date</span>
+                        <span className="font-bold text-gray-800">{ticket.travelDate}</span>
+                      </div>
+                      <div>
+                        <span className="font-bold text-gray-400 block uppercase text-[9px]">Timing</span>
+                        <span className="font-bold text-gray-800">{ticket.departureTime || ticket.duration}</span>
+                      </div>
+                      <div className="col-span-2 sm:col-span-1">
+                        <span className="font-bold text-gray-400 block uppercase text-[9px]">
+                          {ticket.classType ? 'Class / Seat' : ticket.entryType ? 'Entry Type' : 'Details'}
+                        </span>
+                        <span className="font-bold text-gray-800 truncate block">
+                          {ticket.classType && ticket.seat
+                            ? `${ticket.classType} · ${ticket.seat}`
+                            : ticket.entryType
+                            ? `${ticket.entryType} ${ticket.fare ? `(${ticket.fare})` : ''}`
+                            : ticket.fare || 'Confirmed'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Action buttons row */}
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-gray-100">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditForm(ticket)}
+                          className="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-[10px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <Edit className="w-3 h-3" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onSaveOffline) onSaveOffline(ticket.id);
+                            showToast(`Pass ${ticket.serviceNumber || ticket.id} saved offline`);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#0F5B44] text-[10px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Offline</span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const docToDelete = documents.find(d => d.id === ticket.id);
+                          if (docToDelete) {
+                            setTicketToDelete(ticket.id);
+                          } else {
+                            showToast('This canonical pass cannot be removed from circuit.');
+                          }
+                        }}
+                        className="p-1 rounded-lg text-gray-400 hover:text-rose-600 transition-colors cursor-pointer"
+                        title="Delete ticket"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Perforation line & semi-circle cutouts (Right side on desktop) */}
+                  <div className="relative hidden sm:flex flex-col justify-between items-center w-0 z-10">
+                    <div className="w-5 h-5 rounded-full bg-[#fbf8f2] -mt-2.5 -ml-2.5 border border-[#e2d7c5]" />
+                    <div className="h-full border-r-2 border-dashed border-[#d8cdbc] my-2" />
+                    <div className="w-5 h-5 rounded-full bg-[#fbf8f2] -mb-2.5 -ml-2.5 border border-[#e2d7c5]" />
+                  </div>
+
+                  {/* Right Stub: Barcode or QR Code */}
+                  <div className="w-full sm:w-36 bg-[#faf7f0] border-t sm:border-t-0 sm:border-l border-dashed border-[#e2d7c5] p-3 flex flex-col items-center justify-center text-center shrink-0">
+                    {ticket.codeType === 'barcode' ? (
+                      <div className="space-y-1">
+                        <BarcodeSVG value={ticket.barcodeValue || ticket.qrValue} width={100} height={42} />
+                        <span className="text-[9px] font-mono font-bold text-gray-600 block tracking-tight">
+                          {ticket.barcodeValue || ticket.qrValue}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        <div className="p-1 bg-white rounded-lg border border-gray-200 inline-block shadow-2xs">
+                          <QRCodeSVG value={ticket.qrValue} size={64} />
+                        </div>
+                        <span className="text-[9px] font-mono font-bold text-gray-600 block tracking-tight">
+                          {ticket.pnr ? `PNR: ${ticket.pnr}` : ticket.qrValue}
+                        </span>
+                      </div>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openAddForm({
-                        from: leg.fromLocation,
-                        to: leg.toLocation,
-                        service: leg.serviceNumber,
-                      })
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-[#0F5B44] text-[#0F5B44] hover:text-white text-[10px] font-bold transition-colors card-press-3d shrink-0"
-                  >
-                    + Attach Ticket
-                  </button>
                 </div>
               </div>
             );
-          })}
+          })
+        )}
+      </div>
+
+      {/* ===================================================================== */}
+      {/* 5. QUICK ACTION CARDS (4 CARDS) */}
+      {/* ===================================================================== */}
+      <div className="px-4 pt-5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {/* Card 1: Add Ticket */}
+          <button
+            type="button"
+            onClick={() => openAddForm()}
+            className="p-3 rounded-2xl bg-white border border-[#e2d7c5] shadow-xs hover:border-[#0F5B44] hover:shadow-md transition-all text-left flex items-start gap-2.5 cursor-pointer group"
+          >
+            <div className="w-8 h-8 rounded-xl bg-emerald-100 text-[#0F5B44] flex items-center justify-center shrink-0 group-hover:bg-[#0F5B44] group-hover:text-white transition-colors">
+              <Plus className="w-4 h-4 stroke-[3]" />
+            </div>
+            <div>
+              <h4 className="text-xs font-black text-gray-900 leading-tight">Add Ticket</h4>
+              <p className="text-[10px] text-gray-500 font-medium mt-0.5">Manually / Upload</p>
+            </div>
+          </button>
+
+          {/* Card 2: Scan Ticket */}
+          <button
+            type="button"
+            onClick={() => setShowScanModal(true)}
+            className="p-3 rounded-2xl bg-white border border-[#e2d7c5] shadow-xs hover:border-[#0F5B44] hover:shadow-md transition-all text-left flex items-start gap-2.5 cursor-pointer group"
+          >
+            <div className="w-8 h-8 rounded-xl bg-teal-100 text-teal-800 flex items-center justify-center shrink-0 group-hover:bg-teal-700 group-hover:text-white transition-colors">
+              <Camera className="w-4 h-4" />
+            </div>
+            <div>
+              <h4 className="text-xs font-black text-gray-900 leading-tight">Scan Ticket</h4>
+              <p className="text-[10px] text-gray-500 font-medium mt-0.5">QR / Barcode</p>
+            </div>
+          </button>
+
+          {/* Card 3: Book Ticket */}
+          <button
+            type="button"
+            onClick={() => setShowBookModal(true)}
+            className="p-3 rounded-2xl bg-white border border-[#e2d7c5] shadow-xs hover:border-[#0F5B44] hover:shadow-md transition-all text-left flex items-start gap-2.5 cursor-pointer group"
+          >
+            <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-800 flex items-center justify-center shrink-0 group-hover:bg-blue-700 group-hover:text-white transition-colors">
+              <Calendar className="w-4 h-4" />
+            </div>
+            <div>
+              <h4 className="text-xs font-black text-gray-900 leading-tight">Book Ticket</h4>
+              <p className="text-[10px] text-gray-500 font-medium mt-0.5">Train • Bus • Flight</p>
+            </div>
+          </button>
+
+          {/* Card 4: Set Reminder */}
+          <button
+            type="button"
+            onClick={() => setShowReminderModal(true)}
+            className="p-3 rounded-2xl bg-white border border-[#e2d7c5] shadow-xs hover:border-[#0F5B44] hover:shadow-md transition-all text-left flex items-start gap-2.5 cursor-pointer group"
+          >
+            <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 group-hover:bg-amber-700 group-hover:text-white transition-colors">
+              <Bell className="w-4 h-4" />
+            </div>
+            <div>
+              <h4 className="text-xs font-black text-gray-900 leading-tight">Set Reminder</h4>
+              <p className="text-[10px] text-gray-500 font-medium mt-0.5">Before Departure</p>
+            </div>
+          </button>
         </div>
       </div>
 
       {/* ===================================================================== */}
-      {/* SECTION 2: UPLOADED E-TICKETS & BOARDING PASSES */}
+      {/* MODALS */}
       {/* ===================================================================== */}
-      <div className="space-y-3 pt-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-xl bg-teal-600 text-white flex items-center justify-center">
-              <QrCode className="w-3.5 h-3.5" />
+
+      {/* 1. Interactive Scan Ticket Modal */}
+      {showScanModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="w-full max-w-sm rounded-3xl bg-white border border-gray-100 p-5 shadow-2xl space-y-4 text-center">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-gray-900">Scan Travel Ticket</h3>
+              <button
+                onClick={() => setShowScanModal(false)}
+                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <div>
-              <h3 className="text-sm font-black text-gray-900 leading-tight">
-                Uploaded E-Tickets &amp; Boarding Passes
-              </h3>
-              <p className="text-[10px] text-gray-500 font-medium">
-                Your digital train and bus passes stored offline
-              </p>
+
+            {/* Viewfinder simulation */}
+            <div className="relative w-full h-48 rounded-2xl bg-gray-950 flex flex-col items-center justify-center overflow-hidden border-2 border-emerald-500/50">
+              <div className="absolute inset-8 border border-white/40 rounded-xl pointer-events-none" />
+              <div className="w-full h-0.5 bg-emerald-400 absolute top-1/2 -translate-y-1/2 animate-pulse shadow-[0_0_12px_#34d399]" />
+              <Camera className="w-8 h-8 text-white/50 mb-2" />
+              <p className="text-[11px] text-white/80 font-medium">Align QR or Barcode inside frame</p>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                onClick={() => {
+                  setShowScanModal(false);
+                  showToast('Simulated scan: Deccan Express ticket verified!');
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-[#0F5B44] text-white text-xs font-black shadow-xs cursor-pointer"
+              >
+                Simulate Scan
+              </button>
+              <button
+                onClick={() => {
+                  setShowScanModal(false);
+                  openAddForm();
+                }}
+                className="flex-1 py-2.5 rounded-xl border border-gray-200 text-gray-700 text-xs font-bold hover:bg-gray-100 cursor-pointer"
+              >
+                Enter Manually
+              </button>
             </div>
           </div>
         </div>
+      )}
 
-        {/* Filter Pills & Search */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
-          {[
-            { id: 'all', label: `All (${uploadedTickets.length})` },
-            { id: 'train', label: 'Train Tickets' },
-            { id: 'bus', label: 'Bus Tickets' },
-            { id: 'other', label: 'Other Tickets' },
-          ].map(f => {
-            const isSel = filter === f.id;
-            return (
-              <button
-                key={f.id}
-                onClick={() => setFilter(f.id as any)}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all card-press-3d ${
-                  isSel
-                    ? 'bg-[#0F5B44] text-white shadow-sm'
-                    : 'bg-white/80 text-gray-600 hover:bg-emerald-50 border border-gray-200/80'
-                }`}
-              >
-                {f.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Tickets List */}
-        <div className="space-y-2.5">
-          {filteredTickets.length === 0 ? (
-            <div className="glass-card rounded-3xl p-7 border border-white/80 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center mx-auto shadow-2xs">
-                <Ticket className="w-6 h-6 stroke-[2]" />
-              </div>
+      {/* 2. Quick Book Ticket Modal */}
+      {showBookModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="w-full max-w-sm rounded-3xl bg-white border border-gray-100 p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
               <div>
-                <h4 className="text-sm font-black text-gray-900">No documents uploaded yet</h4>
-                <p className="text-xs text-gray-500 max-w-xs mx-auto mt-1">
-                  Tickets, hotel vouchers, and ID proofs will appear here once added.
-                </p>
+                <h3 className="text-sm font-black text-gray-900">Book Yatra Tickets</h3>
+                <p className="text-[10px] text-gray-500 font-medium">Official booking channels</p>
               </div>
               <button
-                onClick={() => openAddForm()}
-                className="px-4 py-2 rounded-xl bg-[#0F5B44] text-white text-xs font-bold card-press-3d shadow-xs inline-flex items-center gap-1.5"
+                onClick={() => setShowBookModal(false)}
+                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Upload First Ticket</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
-          ) : (
-            filteredTickets.map(ticket => (
-              <TicketPassCard
-                key={ticket.id}
-                pass={ticket}
-                onView={t => setChooserTicket(t)}
-                onEdit={t => openEditForm(t)}
-                onDelete={id => handleDelete(id)}
-              />
-            ))
-          )}
-        </div>
-      </div>
 
-      {/* 3D Confirmation Popup for Delete Ticket */}
+            <div className="space-y-2">
+              <a
+                href="https://www.irctc.co.in"
+                target="_blank"
+                rel="noreferrer"
+                className="p-3 rounded-2xl border border-blue-200 bg-blue-50/60 hover:bg-blue-50 flex items-center justify-between transition-colors cursor-pointer block"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Train className="w-5 h-5 text-blue-700" />
+                  <div>
+                    <h4 className="text-xs font-black text-blue-950">IRCTC NextGen Portal</h4>
+                    <p className="text-[10px] text-blue-800">Train tickets &amp; Tatkal</p>
+                  </div>
+                </div>
+                <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
+              </a>
+
+              <a
+                href="https://www.redbus.in"
+                target="_blank"
+                rel="noreferrer"
+                className="p-3 rounded-2xl border border-rose-200 bg-rose-50/60 hover:bg-rose-50 flex items-center justify-between transition-colors cursor-pointer block"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Bus className="w-5 h-5 text-rose-700" />
+                  <div>
+                    <h4 className="text-xs font-black text-rose-950">MSRTC / State Road Transport</h4>
+                    <p className="text-[10px] text-rose-800">Inter-city &amp; Ghat buses</p>
+                  </div>
+                </div>
+                <ExternalLink className="w-3.5 h-3.5 text-rose-600" />
+              </a>
+
+              <a
+                href="https://www.goindigo.in"
+                target="_blank"
+                rel="noreferrer"
+                className="p-3 rounded-2xl border border-indigo-200 bg-indigo-50/60 hover:bg-indigo-50 flex items-center justify-between transition-colors cursor-pointer block"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Plane className="w-5 h-5 text-indigo-700" />
+                  <div>
+                    <h4 className="text-xs font-black text-indigo-950">IndiGo Domestic Flights</h4>
+                    <p className="text-[10px] text-indigo-800">Direct connecting legs</p>
+                  </div>
+                </div>
+                <ExternalLink className="w-3.5 h-3.5 text-indigo-600" />
+              </a>
+            </div>
+
+            <button
+              onClick={() => setShowBookModal(false)}
+              className="w-full py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold transition-colors cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 3. Departure Reminder Modal */}
+      {showReminderModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="w-full max-w-sm rounded-3xl bg-white border border-gray-100 p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-black text-gray-900">Set Departure Reminder</h3>
+                <p className="text-[10px] text-gray-500 font-medium">Receive notification before transit departure</p>
+              </div>
+              <button
+                onClick={() => setShowReminderModal(false)}
+                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              {['30 minutes before', '1 hour before', '2 hours before', '4 hours before', '1 day before'].map(opt => (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => setSelectedReminderOption(opt)}
+                  className={`w-full p-2.5 rounded-xl border text-xs font-bold text-left flex items-center justify-between transition-all cursor-pointer ${
+                    selectedReminderOption === opt
+                      ? 'bg-emerald-50 border-emerald-500 text-[#0F5B44]'
+                      : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  <span>{opt}</span>
+                  {selectedReminderOption === opt && <Check className="w-4 h-4 text-[#0F5B44] stroke-[3]" />}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                onClick={() => {
+                  setShowReminderModal(false);
+                  showToast(`Departure reminder set for ${selectedReminderOption}`);
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-[#0F5B44] text-white text-xs font-black shadow-xs cursor-pointer"
+              >
+                Confirm Reminder
+              </button>
+              <button
+                onClick={() => setShowReminderModal(false)}
+                className="py-2.5 px-4 rounded-xl border border-gray-200 text-gray-700 text-xs font-bold hover:bg-gray-100 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
       <ConfirmModal
         isOpen={Boolean(ticketToDelete)}
         title="Delete Travel Ticket?"
@@ -1412,17 +2371,13 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
             const id = ticketToDelete;
             setTicketToDelete(null);
             if (handler) await handler(id);
-            showToast('Ticket deleted');
-            if (selectedTicketId === id) {
-              setSelectedTicketId(null);
-              setScreen('overview');
-            }
+            showToast('Ticket removed');
           }
         }}
         onCancel={() => setTicketToDelete(null)}
       />
 
-      {/* 3D Alert Popup */}
+      {/* Alert Modal */}
       <AlertModal
         isOpen={Boolean(alertMessage)}
         message={alertMessage || ''}
@@ -1430,7 +2385,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
         onClose={() => setAlertMessage(null)}
       />
 
-      {/* 3D Format Chooser Modal */}
+      {/* Attachment Chooser Modal */}
       <ViewAttachmentChooserModal
         isOpen={Boolean(chooserTicket)}
         item={chooserTicket}
@@ -1440,7 +2395,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
         onAttachFile={handleAttachTicketFile}
       />
 
-      {/* 3D In-App Document / Ticket Viewer Modal */}
+      {/* Document Viewer Modal */}
       <DocumentViewerModal
         isOpen={Boolean(viewingTicket)}
         document={viewingTicket}

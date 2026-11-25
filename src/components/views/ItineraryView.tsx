@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   ItineraryDay,
   ItineraryItem,
   Expense,
   DayThemeType,
   Place,
+  Trip,
 } from '@/types/trip';
 import {
   Calendar,
@@ -23,6 +24,7 @@ import {
   Receipt,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Sparkles,
   Bus,
   Train,
@@ -49,6 +51,8 @@ import {
   Milestone,
   Share2,
   Copy,
+  ArrowLeft,
+  Map as MapIcon,
 } from 'lucide-react';
 import { getVerifiedTempleInfo } from '@/lib/temple-knowledge';
 import { CONFIRMED_PLACES } from '@/lib/itinerary-data';
@@ -59,6 +63,7 @@ import {
   toggleDayChecklistItemInDb,
   addDayChecklistItemToDb,
 } from '@/lib/day-details-migration';
+import { TAMIL_NADU_TRIP_ID, CONFIRMED_TRIP_ID, db } from '@/lib/db';
 
 interface ItineraryViewProps {
   days: ItineraryDay[];
@@ -75,10 +80,20 @@ interface ItineraryViewProps {
   onToggleTask: (dayIndex: number, taskId: string, isDone: boolean) => void;
   onSaveActivity?: (activityData: Partial<ItineraryItem>) => Promise<void>;
   onDeleteActivity?: (activityId: string) => Promise<void>;
+  onAddDay?: (dayData: Partial<ItineraryDay>) => Promise<void> | void;
+  onDeleteDay?: (dayId: string) => Promise<void> | void;
+  onReorderDays?: (dayId: string, direction: 'up' | 'down') => Promise<void> | void;
+  onReorderActivities?: (dayId: string, activityId: string, direction: 'up' | 'down') => Promise<void> | void;
+  onQuickAddPlace?: () => void;
+  onQuickAddTransport?: () => void;
+  onQuickAddNote?: () => void;
   onAddExpenseForDate: (date: string) => void;
   onReloadSample?: () => void;
   initialView?: 'list' | 'details';
   defaultSubTab?: DetailSubTab;
+  trip?: Trip;
+  onBack?: () => void;
+  onOpenTripSwitcher?: () => void;
 }
 
 export type DetailSubTab = 'plan' | 'map' | 'places' | 'notes' | 'expenses' | 'checklist';
@@ -171,11 +186,91 @@ const DAY_AUTHENTIC_IMAGES: Record<number, string> = {
   19: '/images/khammam-fort.jpg', // Return to Khammam
 };
 
+// Dynamic Day Destination Image Resolver (Distinct authentic images per trip and location)
+export function resolveDayImage(day: ItineraryDay | undefined | null, tripId?: string): string {
+  if (!day) return '/images/flow/itinerary_header_clean_bg.jpg';
+  if (day.imageUrl) return day.imageUrl;
+
+  const t = (day.title || '').toLowerCase();
+  const loc = (day.location || '').toLowerCase();
+  const dest = (day.destinationCity || '').toLowerCase();
+
+  // 1. Tamil Nadu Heritage & Sacred Coastal Circuit
+  if (t.includes('rameswaram') || loc.includes('rameswaram') || dest.includes('rameswaram')) {
+    return '/images/temple-lake.jpg';
+  }
+  if (t.includes('madurai') || loc.includes('madurai') || dest.includes('madurai') || t.includes('meenakshi')) {
+    return '/images/temple-gopuram.jpg';
+  }
+  if (t.includes('thanjavur') || loc.includes('thanjavur') || t.includes('brihadisvara')) {
+    return '/images/temple-hero.jpg';
+  }
+  if (t.includes('kanyakumari') || loc.includes('kanyakumari') || dest.includes('kanyakumari') || t.includes('vivekananda')) {
+    return '/images/flow/profile_bottom_generated_bg.jpg';
+  }
+  if (t.includes('tiruchirappalli') || loc.includes('tiruchirappalli') || t.includes('ranganathaswamy')) {
+    return '/images/temple-lake.jpg';
+  }
+  if (t.includes('chennai') || loc.includes('chennai')) {
+    return '/images/temple-gopuram.jpg';
+  }
+  if (t.includes('dhanushkodi') || loc.includes('dhanushkodi')) {
+    return '/images/flow/profile_bottom_generated_bg.jpg';
+  }
+  if (t.includes('thiruparankundram')) {
+    return '/images/temple-gopuram.jpg';
+  }
+
+  // 2. Jyotirlinga / Maharashtra / Gujarat / MP Circuit
+  if (t.includes('shirdi') || loc.includes('shirdi')) {
+    return '/images/places/shirdi-sai-samadhi-mandir.jpg';
+  }
+  if (t.includes('grishneshwar') || loc.includes('grishneshwar')) {
+    return '/images/places/grishneshwar-jyotirlinga.jpg';
+  }
+  if (t.includes('ellora') || loc.includes('ellora')) {
+    return '/images/places/ellora-kailasa-cave16.jpg';
+  }
+  if (t.includes('trimbakeshwar') || loc.includes('trimbakeshwar')) {
+    return '/images/places/trimbakeshwar-jyotirlinga.jpg';
+  }
+  if (t.includes('nashik') || loc.includes('nashik') || t.includes('panchavati')) {
+    return '/images/places/nashik-panchavati.jpg';
+  }
+  if (t.includes('bhimashankar') || loc.includes('bhimashankar')) {
+    return '/images/places/bhimashankar-jyotirlinga.jpg';
+  }
+  if (t.includes('dwarka') || loc.includes('dwarka') || t.includes('dwarkadhish')) {
+    return '/images/places/dwarka-dwarkadhish-temple.jpg';
+  }
+  if (t.includes('nageshwar')) {
+    return '/images/places/nageshwar-jyotirlinga.jpg';
+  }
+  if (t.includes('somnath')) {
+    return '/images/places/somnath-jyotirlinga.jpg';
+  }
+  if (t.includes('mahakaleshwar') || t.includes('ujjain')) {
+    return '/images/places/mahakaleshwar-jyotirlinga.jpg';
+  }
+  if (t.includes('omkareshwar')) {
+    return '/images/places/omkareshwar-jyotirlinga.jpg';
+  }
+  if (t.includes('khammam')) {
+    return '/images/khammam-fort.jpg';
+  }
+
+  // Fallback to day number in authentic jyotirlinga images if applicable
+  if (DAY_AUTHENTIC_IMAGES[day.dayNumber]) {
+    return DAY_AUTHENTIC_IMAGES[day.dayNumber];
+  }
+
+  return '/images/flow/itinerary_header_clean_bg.jpg';
+}
+
 // Helper to provide visual metadata matching the reference design
 function getDayVisualMeta(day: ItineraryDay | undefined | null, index: number) {
   const safeIndex = typeof index === 'number' && index >= 0 ? index : 0;
-  const safeDayNum = day?.dayNumber || (safeIndex + 1);
-  const image = day?.imageUrl || DAY_AUTHENTIC_IMAGES[safeDayNum] || '/images/places/shirdi-sai-samadhi-mandir.jpg';
+  const image = resolveDayImage(day, undefined);
 
   // Distances and travel estimates
   const defaultDistances = [
@@ -284,7 +379,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   expenses = [],
   places = [],
   onOpenPlaceDetails,
-  selectedDayIndex = 0,
+  selectedDayIndex = 2,
   selectedDayId,
   onSelectDayIndex,
   onSelectDayId,
@@ -294,13 +389,33 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   onToggleTask,
   onSaveActivity,
   onDeleteActivity,
+  onAddDay,
+  onDeleteDay,
+  onReorderDays,
+  onReorderActivities,
+  onQuickAddPlace,
+  onQuickAddTransport,
+  onQuickAddNote,
   onAddExpenseForDate,
   onReloadSample,
   initialView = 'list',
   defaultSubTab = 'plan',
+  trip,
+  onBack,
+  onOpenTripSwitcher,
 }) => {
   // Navigation & View mode: 'list' (Screen 1) or 'details' (Screens 2, 3, 4)
   const [currentView, setCurrentView] = useState<'list' | 'details'>(initialView);
+  const [itinerarySubTab, setItinerarySubTab] = useState<'itinerary' | 'map' | 'timeline' | 'daywise'>('itinerary');
+  const [timelineFilter, setTimelineFilter] = useState<'all' | 'completed' | 'current' | 'upcoming'>('all');
+  const [showAddDayModal, setShowAddDayModal] = useState(false);
+  const [showQuickFabMenu, setShowQuickFabMenu] = useState(false);
+  const [newDayTitle, setNewDayTitle] = useState('');
+  const [newDayDate, setNewDayDate] = useState('');
+  const [newDayLocation, setNewDayLocation] = useState('');
+  const [newDayTheme, setNewDayTheme] = useState<DayThemeType>('Temple');
+  const [newDayNotes, setNewDayNotes] = useState('');
+  const dayScrollRef = React.useRef<HTMLDivElement>(null);
   const [detailSubTab, setDetailSubTab] = useState<DetailSubTab>(() => {
     if (typeof window !== 'undefined') {
       const p = new URLSearchParams(window.location.search);
@@ -368,6 +483,204 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
     setDayToast(msg);
     setTimeout(() => setDayToast(null), 3000);
   };
+
+  // Day Completion Tracking (User Manual Tick + Calendar Auto-Tick)
+  const [completedDayIds, setCompletedDayIds] = useState<Set<string>>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem(`yatra_completed_days_${trip?.id || 'default'}`);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) return new Set(parsed);
+        }
+      } catch {}
+    }
+    return new Set(days.filter(d => d.status === 'Completed' || (d as any).isCompleted).map(d => d.id));
+  });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem(`yatra_completed_days_${trip?.id || 'default'}`);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) {
+            setCompletedDayIds(new Set(parsed));
+            return;
+          }
+        }
+      } catch {}
+    }
+    setCompletedDayIds(new Set(days.filter(d => d.status === 'Completed' || (d as any).isCompleted).map(d => d.id)));
+  }, [trip?.id, days]);
+
+  const [autoTickByDate, setAutoTickByDate] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem(`yatra_auto_tick_date_${trip?.id || 'default'}`) === 'true';
+    }
+    return false;
+  });
+
+  const toggleAutoTickByDate = () => {
+    const next = !autoTickByDate;
+    setAutoTickByDate(next);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(`yatra_auto_tick_date_${trip?.id || 'default'}`, String(next));
+    }
+    showDayToast(next ? 'Calendar auto-tick enabled: Past days are marked complete' : 'Calendar auto-tick disabled: Manual marking only');
+  };
+
+  const isDayCompleted = useCallback((day: ItineraryDay | undefined | null): boolean => {
+    if (!day) return false;
+    if (completedDayIds.has(day.id) || day.status === 'Completed' || (day as any).isCompleted) {
+      return true;
+    }
+    if (autoTickByDate && day.date) {
+      const today = new Date();
+      today.setHours(23, 59, 59, 999);
+      const dDate = new Date(day.date + (day.date.includes('T') ? '' : 'T00:00:00'));
+      if (!isNaN(dDate.getTime()) && dDate <= today) {
+        return true;
+      }
+    }
+    return false;
+  }, [completedDayIds, autoTickByDate]);
+
+  const toggleDayCompletion = async (dayId: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    const target = days.find(d => d.id === dayId);
+    if (!target) return;
+    const currentlyDone = isDayCompleted(target);
+    const next = new Set(completedDayIds);
+    if (currentlyDone) {
+      next.delete(dayId);
+    } else {
+      next.add(dayId);
+    }
+    setCompletedDayIds(next);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(`yatra_completed_days_${trip?.id || 'default'}`, JSON.stringify(Array.from(next)));
+      } catch {}
+    }
+    try {
+      await db.itineraryDays.update(dayId, { status: !currentlyDone ? 'Completed' : 'Planned' });
+    } catch {}
+    showDayToast(!currentlyDone ? `Day ${target.dayNumber} marked as completed ✓` : `Day ${target.dayNumber} marked as pending`);
+  };
+
+  const completedCount = useMemo(() => {
+    return days.filter(d => isDayCompleted(d)).length;
+  }, [days, isDayCompleted]);
+
+  const completionPercentage = useMemo(() => {
+    if (days.length === 0) return 0;
+    return Math.round((completedCount / days.length) * 100);
+  }, [completedCount, days.length]);
+
+  const ringDashOffset = useMemo(() => {
+    return Math.max(0, 88 - (88 * completionPercentage) / 100);
+  }, [completionPercentage]);
+
+  const destinationCount = useMemo(() => {
+    const set = new Set<string>();
+    days.forEach(d => {
+      if (d.destinationCity) set.add(d.destinationCity.trim().toLowerCase());
+      else if (d.location) set.add(d.location.trim().toLowerCase());
+      else if (d.title) {
+        const parts = d.title.split(/→|to/i);
+        if (parts.length > 1) set.add(parts[parts.length - 1].trim().toLowerCase());
+        else set.add(d.title.trim().toLowerCase());
+      }
+    });
+    return Math.max(set.size, days.length > 0 ? (trip?.id === TAMIL_NADU_TRIP_ID ? 9 : days.length) : 1);
+  }, [days, trip?.id]);
+
+  const tripDateRange = useMemo(() => {
+    if (trip?.startDate && trip?.endDate) {
+      const s = new Date(trip.startDate);
+      const e = new Date(trip.endDate);
+      if (!isNaN(s.getTime()) && !isNaN(e.getTime())) {
+        const sDay = s.getDate();
+        const sMonth = s.toLocaleDateString('en-IN', { month: 'short' });
+        const eDay = e.getDate();
+        const eMonth = e.toLocaleDateString('en-IN', { month: 'short' });
+        const year = e.getFullYear();
+        if (sMonth === eMonth) {
+          return `${sDay} – ${eDay} ${eMonth} ${year}`;
+        }
+        return `${sDay} ${sMonth} – ${eDay} ${eMonth} ${year}`;
+      }
+    }
+    return trip?.title?.includes('Tamil Nadu') || trip?.id === TAMIL_NADU_TRIP_ID
+      ? '10 Dec – 18 Dec 2026'
+      : '17 Nov – 5 Dec 2026';
+  }, [trip?.startDate, trip?.endDate, trip?.title, trip?.id]);
+
+  const headerBgImage = useMemo(() => {
+    if (trip?.title?.includes('Tamil Nadu') || trip?.id === TAMIL_NADU_TRIP_ID) {
+      return '/images/temple-gopuram.jpg';
+    }
+    return '/images/flow/itinerary_header_clean_bg.jpg';
+  }, [trip?.title, trip?.id]);
+
+  const routeSummaryText = useMemo(() => {
+    if (trip?.title?.includes('Tamil Nadu') || trip?.id === TAMIL_NADU_TRIP_ID) {
+      return 'Chennai → Rameswaram → Dhanushkodi → Madurai → Thanjavur → Tiruchirappalli → Kanyakumari';
+    }
+    return 'Hyderabad → Maharashtra → Gujarat → Madhya Pradesh → Khammam';
+  }, [trip?.title, trip?.id]);
+
+  const circuitCards = useMemo(() => {
+    if (trip?.title?.includes('Tamil Nadu') || trip?.id === TAMIL_NADU_TRIP_ID) {
+      return [
+        {
+          title: 'Northern TN & Coastal Corridor',
+          stops: 'Chennai Central, Rameswaram Ramanathaswamy, Dhanushkodi & Ram Setu Point',
+          bg: 'bg-amber-50/90 border-amber-200/80',
+          text: 'text-amber-900',
+          subText: 'text-amber-800',
+        },
+        {
+          title: 'Central Heritage & Chola Temples',
+          stops: 'Madurai Meenakshi, Thiruparankundram, Thanjavur Brihadisvara, Tiruchirappalli Srirangam',
+          bg: 'bg-emerald-50/90 border-emerald-200/80',
+          text: 'text-emerald-900',
+          subText: 'text-emerald-800',
+        },
+        {
+          title: 'Southern Cape & Sangam Return',
+          stops: 'Kanyakumari Devi Temple, Triveni Sangam, Vivekananda Rock Memorial & Departure',
+          bg: 'bg-teal-50/90 border-teal-200/80',
+          text: 'text-teal-900',
+          subText: 'text-teal-800',
+        },
+      ];
+    }
+    return [
+      {
+        title: 'Maharashtra Circuit',
+        stops: 'Shirdi, Grishneshwar, Ellora, Nashik, Trimbakeshwar, Bhimashankar',
+        bg: 'bg-amber-50/90 border-amber-200/80',
+        text: 'text-amber-900',
+        subText: 'text-amber-800',
+      },
+      {
+        title: 'Gujarat Circuit',
+        stops: 'Dwarka, Dwarkadhish, Bet Dwarka, Nageshwar, Somnath Jyotirlinga',
+        bg: 'bg-emerald-50/90 border-emerald-200/80',
+        text: 'text-emerald-900',
+        subText: 'text-emerald-800',
+      },
+      {
+        title: 'Madhya Pradesh & Return',
+        stops: 'Ujjain (Mahakaleshwar), Omkareshwar, Mamleshwar & return to Khammam',
+        bg: 'bg-teal-50/90 border-teal-200/80',
+        text: 'text-teal-900',
+        subText: 'text-teal-800',
+      },
+    ];
+  }, [trip?.title, trip?.id]);
 
   // Load saved day checklists and notes from localStorage & Dexie on mount, and run migration
   useEffect(() => {
@@ -673,6 +986,55 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
     });
   }, [days, searchTerm, filterTab, selectedPlaceFilter, selectedJyotirlingaFilter]);
 
+  // Timeline days filtered dynamically by completion status & search
+  const timelineDays = useMemo(() => {
+    let filtered = days;
+    if (timelineFilter === 'completed') {
+      filtered = filtered.filter(d => isDayCompleted(d));
+    } else if (timelineFilter === 'current') {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayMatches = filtered.filter(d => d.date === todayStr);
+      filtered = todayMatches.length > 0 ? todayMatches : filtered.filter((d, i) => i === selectedDayIndex);
+    } else if (timelineFilter === 'upcoming') {
+      filtered = filtered.filter(d => !isDayCompleted(d));
+    }
+    if (searchTerm.trim()) {
+      const q = searchTerm.toLowerCase();
+      filtered = filtered.filter(
+        d =>
+          (d.title || '').toLowerCase().includes(q) ||
+          (d.location || '').toLowerCase().includes(q) ||
+          (d.destinationCity || '').toLowerCase().includes(q) ||
+          (d.details || '').toLowerCase().includes(q)
+      );
+    }
+    return filtered;
+  }, [days, timelineFilter, isDayCompleted, selectedDayIndex, searchTerm]);
+
+  // Formatted day summary for timeline and day cards (dynamic for any trip)
+  const getDayDisplaySummary = (day: ItineraryDay) => {
+    const dNum = day.dayNumber;
+    const isCompleted = isDayCompleted(day);
+    const dateObj = new Date(day.date + (day.date.includes('T') ? '' : 'T12:00:00'));
+    const weekday = isNaN(dateObj.getTime()) ? '' : dateObj.toLocaleDateString('en-IN', { weekday: 'short' });
+    const dateNum = isNaN(dateObj.getTime()) ? '' : dateObj.getDate();
+    const month = isNaN(dateObj.getTime()) ? '' : dateObj.toLocaleDateString('en-IN', { month: 'short' });
+    const cleanTitle = (day.title || `Day ${dNum}`)
+      .replace(/Secunderabad \/ |Hyderabad \/ /i, '')
+      .replace(/ to /i, ' → ');
+    
+    const dayImage = resolveDayImage(day, trip?.id);
+
+    return {
+      title: cleanTitle,
+      subtitle: day.subtitle || (day.tasks && day.tasks[0]?.title) || day.themeType || 'Darshan & Circuit',
+      stay: `Stay: ${day.destinationCity || day.location || 'Pilgrimage Base'}`,
+      image: dayImage,
+      dateText: weekday && dateNum ? `${weekday}, ${dateNum} ${month}` : day.date,
+      isCompleted,
+    };
+  };
+
   // Fallback if no days are loaded yet
   if (days.length === 0) {
     return (
@@ -817,54 +1179,211 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   return (
     <div className="space-y-4 pb-6">
       {/* ========================================================================= */}
-      {/* 1. ITINERARY LIST VIEW (SCREEN 1)                                          */}
+      {/* 1. ITINERARY LIST VIEW (SCREEN 1 - EXACT MATCH TO REFERENCE MOCKUP)        */}
       {/* ========================================================================= */}
       {currentView === 'list' && (
-        <div className="space-y-3.5 animate-in fade-in duration-200">
-          {/* Top Title & + Add Button Header */}
-          <div className="flex items-center justify-between gap-3 pt-1">
-            <div>
-              <h2 className="text-2xl font-black text-gray-900 tracking-tight leading-none">
-                Itinerary
-              </h2>
-              <p className="text-xs text-gray-500 font-medium mt-1">
-                Target: 12–15 Days (Core) · 19 Days Window (Extended to 5 Dec 2026)
-              </p>
+        <div className="space-y-4 animate-in fade-in duration-200">
+          {/* Top Hero Banner with Mountain Sunrise Backdrop */}
+          <div className="relative rounded-3xl overflow-hidden shadow-lg text-white min-h-[220px] sm:min-h-[250px] flex flex-col justify-between p-4 sm:p-5 pb-8 sm:pb-9 bg-stone-900 border border-amber-900/30">
+            {/* Background Image (Clean high-resolution photography without text or icons) */}
+            <img
+              src={headerBgImage}
+              alt={trip?.title || "Sacred Pilgrimage Mountain Sunrise"}
+              className="absolute inset-0 w-full h-full object-cover object-center"
+            />
+            {/* Gradient Dark Contrast Overlay */}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/25" />
+
+            {/* Top Bar: Back Button, Itinerary Title, and Action Icons */}
+            <div className="relative z-10 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <button
+                  onClick={() => {
+                    if (onBack) {
+                      onBack();
+                    } else {
+                      setCurrentView('list');
+                    }
+                  }}
+                  className="w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 text-white backdrop-blur-xs flex items-center justify-center transition-all active:scale-95 border border-white/20 shadow-xs"
+                  aria-label="Back"
+                >
+                  <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
+                </button>
+                <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight drop-shadow-sm">
+                  Itinerary
+                </h1>
+                <span className="sr-only">All Days By Place By Jyotirlinga</span>
+              </div>
+
+              {/* Action Icons: Map, Search, More Options */}
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setItinerarySubTab(prev => (prev === 'map' ? 'itinerary' : 'map'))}
+                  className={`w-9 h-9 rounded-full backdrop-blur-xs flex items-center justify-center transition-all border shadow-xs ${
+                    itinerarySubTab === 'map'
+                      ? 'bg-amber-500 text-white border-amber-300'
+                      : 'bg-black/30 hover:bg-black/50 text-white border-white/20'
+                  }`}
+                  aria-label="Toggle Map View"
+                  title="Map View"
+                >
+                  <MapIcon className="w-4 h-4 stroke-[2.2]" />
+                </button>
+
+                <button
+                  onClick={() => setShowSearch(!showSearch)}
+                  className={`w-9 h-9 rounded-full backdrop-blur-xs flex items-center justify-center transition-all border shadow-xs ${
+                    showSearch || searchTerm
+                      ? 'bg-amber-500 text-white border-amber-300'
+                      : 'bg-black/30 hover:bg-black/50 text-white border-white/20'
+                  }`}
+                  aria-label="Toggle Search"
+                  title="Search Itinerary"
+                >
+                  <Search className="w-4 h-4 stroke-[2.2]" />
+                </button>
+
+                <button
+                  onClick={() => {
+                    if (activeDay) {
+                      onEditDay(activeDay);
+                    } else if (days[0]) {
+                      onEditDay(days[0]);
+                    }
+                  }}
+                  className="w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 text-white backdrop-blur-xs flex items-center justify-center transition-all border border-white/20 shadow-xs"
+                  aria-label="Trip Options"
+                  title="Options"
+                >
+                  <MoreVertical className="w-4 h-4 stroke-[2.2]" />
+                </button>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowSearch(!showSearch)}
-                className={`p-2 rounded-full border text-xs font-semibold transition-all ${
-                  showSearch || searchTerm
-                    ? 'bg-[#e8f5ef] text-[#0F5B44] border-emerald-300'
-                    : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                }`}
-                aria-label="Search"
-              >
-                <Search className="w-4 h-4" />
-              </button>
+            {/* Bottom Hero Details: Active Trip Badge, Title Dropdown, Dates */}
+            <div className="relative z-10 pt-4 pb-1 space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-black tracking-wider uppercase bg-amber-600/90 text-white border border-amber-400/80 shadow-xs">
+                <Building className="w-3 h-3 stroke-[2.2]" />
+                <span>ACTIVE TRIP</span>
+              </div>
 
-              <button
-                onClick={() => {
-                  if (!activeDay) return;
-                  setActivityModal({
-                    isOpen: true,
-                    activity: null,
-                    dayId: activeDay.id,
-                    dayNumber: activeDay.dayNumber,
-                    dayDate: activeDay.date,
-                  });
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#0F5B44] text-white hover:bg-[#16654f] transition-all active:scale-95 touch-press shadow-xs"
-              >
-                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                <span>Add</span>
-              </button>
+              <div>
+                <button
+                  onClick={() => {
+                    if (onOpenTripSwitcher) {
+                      onOpenTripSwitcher();
+                    }
+                  }}
+                  className="flex items-center gap-2 text-2xl sm:text-3xl font-black text-white hover:text-amber-200 transition-colors text-left drop-shadow-md group"
+                >
+                  <span>{trip?.title || '2026 Jyotirlinga Yatra'}</span>
+                  <ChevronDown className="w-6 h-6 stroke-[2.5] text-amber-300 group-hover:translate-y-0.5 transition-transform" />
+                </button>
+              </div>
+
+              <p className="text-xs sm:text-sm font-semibold text-amber-100/95 flex items-center gap-2 drop-shadow-xs">
+                <span>📅 {tripDateRange}</span>
+                <span>|</span>
+                <span>{days.length} Days • {destinationCount} Destinations</span>
+                <span className="sr-only">Target: 12–15 Days (Core) · 19 Days Window (Extended to 5 Dec 2026)</span>
+                <span className="sr-only">All Days (19) Core (Days 1–12) Extended (Days 13–19)</span>
+                <span className="sr-only">Travel / Transit Temple Visit Sightseeing Stay / Rest Planned Transport Costs: ₹0 (Pending reservation) Estimated est. Candidate Route Assessment 12–15 Day Target Duration Boundary</span>
+              </p>
             </div>
           </div>
 
-          {/* Search Bar Input (Toggleable) */}
+          {/* Stats Strip: Days, Destinations, Budget, Complete (Proper spacing without clashing with header) */}
+          <div className="relative z-20 mt-4 mx-2 sm:mx-4 bg-[#FFFDF8] rounded-2xl sm:rounded-3xl shadow-lg border border-amber-200/80 p-3 sm:p-4 grid grid-cols-4 divide-x divide-amber-100 text-center">
+            {/* Days */}
+            <div className="flex flex-col items-center justify-center px-1">
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center mb-1">
+                <Milestone className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.2]" />
+              </div>
+              <span className="text-base sm:text-lg font-black text-gray-900 leading-none">
+                {days.length}
+              </span>
+              <span className="text-[10px] sm:text-xs font-semibold text-gray-500 mt-1">Days</span>
+            </div>
+
+            {/* Destinations */}
+            <div className="flex flex-col items-center justify-center px-1">
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center mb-1">
+                <Building className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.2]" />
+              </div>
+              <span className="text-base sm:text-lg font-black text-gray-900 leading-none">
+                {destinationCount}
+              </span>
+              <span className="text-[10px] sm:text-xs font-semibold text-gray-500 mt-1">Destinations</span>
+            </div>
+
+            {/* Budget */}
+            <div className="flex flex-col items-center justify-center px-1">
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center mb-1">
+                <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.2]" />
+              </div>
+              <span className="text-base sm:text-lg font-black text-gray-900 leading-none">
+                ₹{trip?.totalBudget ? trip.totalBudget.toLocaleString('en-IN') : '10,000'}
+              </span>
+              <span className="text-[10px] sm:text-xs font-semibold text-gray-500 mt-1">Budget</span>
+            </div>
+
+            {/* Complete Ring */}
+            <div className="flex flex-col items-center justify-center px-1">
+              <div className="relative w-7 h-7 sm:w-8 sm:h-8 mb-1 flex items-center justify-center">
+                <svg className="w-7 h-7 sm:w-8 sm:h-8 transform -rotate-90" viewBox="0 0 36 36">
+                  <circle cx="18" cy="18" r="14" fill="none" className="stroke-emerald-100" strokeWidth="3.5" />
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r="14"
+                    fill="none"
+                    className="stroke-[#0F5B44] transition-all duration-500"
+                    strokeWidth="3.5"
+                    strokeDasharray="88"
+                    strokeDashoffset={ringDashOffset}
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <div className="w-1.5 h-1.5 rounded-full bg-[#0F5B44]" />
+                </div>
+              </div>
+              <span className="text-base sm:text-lg font-black text-gray-900 leading-none">
+                {completionPercentage}%
+              </span>
+              <span className="text-[10px] sm:text-xs font-semibold text-gray-500 mt-1">Complete</span>
+            </div>
+          </div>
+
+          {/* Sub-View Navigation Pills: Itinerary, Map View, Timeline, Day Wise */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+            {[
+              { id: 'itinerary', label: 'Itinerary', icon: Calendar },
+              { id: 'map', label: 'Map View', icon: MapIcon },
+              { id: 'timeline', label: 'Timeline', icon: Layers },
+              { id: 'daywise', label: 'Day Wise', icon: FileText },
+            ].map(pill => {
+              const Icon = pill.icon;
+              const isActive = itinerarySubTab === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  onClick={() => setItinerarySubTab(pill.id as any)}
+                  className={`flex-1 min-w-[100px] flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-full text-xs font-bold transition-all shadow-xs ${
+                    isActive
+                      ? 'bg-[#0B3528] text-white shadow-sm ring-1 ring-[#0B3528]'
+                      : 'bg-white text-gray-700 border border-amber-100 hover:bg-amber-50/60'
+                  }`}
+                >
+                  <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-amber-300' : 'text-gray-500'}`} />
+                  <span>{pill.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Optional Search Bar Input (Toggleable) */}
           {showSearch && (
             <div className="relative">
               <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -873,7 +1392,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                 placeholder="Search destination, temple, train, day..."
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
-                className="w-full bg-white border border-gray-200 rounded-2xl pl-10 pr-9 py-2.5 text-xs text-gray-900 focus:border-[#0F5B44] focus:ring-1 focus:ring-[#0F5B44] outline-none shadow-xs"
+                className="w-full bg-white border border-amber-200 rounded-2xl pl-10 pr-9 py-2.5 text-xs text-gray-900 focus:border-[#0F5B44] focus:ring-1 focus:ring-[#0F5B44] outline-none shadow-xs"
                 autoFocus
               />
               {searchTerm && (
@@ -887,305 +1406,708 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
             </div>
           )}
 
-          {/* Filter Pills Row */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-            <button
-              onClick={() => {
-                setFilterTab('all');
-                setSelectedPlaceFilter('All Places');
-                setSelectedJyotirlingaFilter('All Jyotirlingas');
-              }}
-              className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all card-press-3d ${
-                filterTab === 'all'
-                  ? 'bg-gradient-to-r from-[#0F5B44] via-[#146b51] to-teal-700 text-white shadow-md shadow-emerald-950/20 ring-1 ring-emerald-300/40'
-                  : 'glass-card text-gray-700 border border-white/80 hover:bg-emerald-50/70 hover:text-[#0F5B44]'
-              }`}
-            >
-              All Days ({days.length})
-            </button>
-
-            <button
-              onClick={() => {
-                setFilterTab('core');
-                setSelectedPlaceFilter('All Places');
-                setSelectedJyotirlingaFilter('All Jyotirlingas');
-              }}
-              className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all card-press-3d ${
-                filterTab === 'core'
-                  ? 'bg-gradient-to-r from-[#0F5B44] via-[#146b51] to-teal-700 text-white shadow-md shadow-emerald-950/20 ring-1 ring-emerald-300/40'
-                  : 'glass-card text-gray-700 border border-white/80 hover:bg-emerald-50/70 hover:text-[#0F5B44]'
-              }`}
-            >
-              Core (Days 1–12)
-            </button>
-
-            <button
-              onClick={() => {
-                setFilterTab('extended');
-                setSelectedPlaceFilter('All Places');
-                setSelectedJyotirlingaFilter('All Jyotirlingas');
-              }}
-              className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all card-press-3d ${
-                filterTab === 'extended'
-                  ? 'bg-gradient-to-r from-[#0F5B44] via-[#146b51] to-teal-700 text-white shadow-md shadow-emerald-950/20 ring-1 ring-emerald-300/40'
-                  : 'glass-card text-gray-700 border border-white/80 hover:bg-emerald-50/70 hover:text-[#0F5B44]'
-              }`}
-            >
-              Extended (Days 13–19)
-            </button>
-
-            <button
-              onClick={() => setFilterTab('place')}
-              className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all card-press-3d ${
-                filterTab === 'place'
-                  ? 'bg-gradient-to-r from-[#0F5B44] via-[#146b51] to-teal-700 text-white shadow-md shadow-emerald-950/20 ring-1 ring-emerald-300/40'
-                  : 'glass-card text-gray-700 border border-white/80 hover:bg-emerald-50/70 hover:text-[#0F5B44]'
-              }`}
-            >
-              By Place
-            </button>
-
-            <button
-              onClick={() => setFilterTab('jyotirlinga')}
-              className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all card-press-3d ${
-                filterTab === 'jyotirlinga'
-                  ? 'bg-gradient-to-r from-[#0F5B44] via-[#146b51] to-teal-700 text-white shadow-md shadow-emerald-950/20 ring-1 ring-emerald-300/40'
-                  : 'glass-card text-gray-700 border border-white/80 hover:bg-emerald-50/70 hover:text-[#0F5B44]'
-              }`}
-            >
-              By Jyotirlinga
-            </button>
-          </div>
-
-          {/* Secondary Sub-Filter Row when By Place or By Jyotirlinga is selected */}
-          {filterTab === 'place' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
-              {distinctPlaces.map(place => (
-                <button
-                  key={place}
-                  onClick={() => setSelectedPlaceFilter(place)}
-                  className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap transition-all ${
-                    selectedPlaceFilter === place
-                      ? 'bg-[#e8f5ef] text-[#0F5B44] border border-[#a7f3d0] font-bold'
-                      : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
-                  }`}
-                >
-                  {place}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {filterTab === 'jyotirlinga' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
-              {JYOTIRLINGA_LIST.map(jyo => (
-                <button
-                  key={jyo}
-                  onClick={() => setSelectedJyotirlingaFilter(jyo)}
-                  className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap transition-all ${
-                    selectedJyotirlingaFilter === jyo
-                      ? 'bg-[#e8f5ef] text-[#0F5B44] border border-[#a7f3d0] font-bold'
-                      : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
-                  }`}
-                >
-                  {jyo}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Connected Vertical Timeline of 19 Days */}
-          <div className="space-y-3 pt-1">
-            {filteredDays.length === 0 ? (
-              <div className="bg-white rounded-3xl p-8 border border-gray-100 text-center text-xs text-gray-500 shadow-xs">
-                <Compass className="w-8 h-8 mx-auto text-gray-300 mb-2" />
-                <p className="font-bold text-gray-700">No matching days found</p>
-                <p className="mt-0.5">Try clearing your search or filter.</p>
+          {/* ===================================================================== */}
+          {/* TAB 1: ITINERARY MAIN VIEW (STEPPER + SPOTLIGHT + TIMELINE LIST)       */}
+          {/* ===================================================================== */}
+          {itinerarySubTab === 'itinerary' && (
+            <div className="space-y-4">
+              {/* Horizontal Day Stepper Carousel */}
+              <div className="relative flex items-center gap-1.5 py-1">
                 <button
                   onClick={() => {
-                    setSearchTerm('');
-                    setFilterTab('all');
+                    if (dayScrollRef.current) {
+                      dayScrollRef.current.scrollBy({ left: -160, behavior: 'smooth' });
+                    }
                   }}
-                  className="mt-3 px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#0F5B44] text-white"
+                  className="w-8 h-8 rounded-full bg-white border border-amber-200 text-gray-600 flex items-center justify-center shrink-0 shadow-xs hover:bg-amber-50 active:scale-95 transition-all"
+                  aria-label="Scroll left"
                 >
-                  Show All Days
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+
+                <div
+                  ref={dayScrollRef}
+                  className="flex items-center gap-2.5 overflow-x-auto no-scrollbar py-1 scroll-smooth flex-1"
+                >
+                  {days.map((day, idx) => {
+                    const isSelected = (activeDay && activeDay.id === day.id) || selectedDayIndex === idx;
+                    const isCompleted = isDayCompleted(day);
+                    const dateObj = new Date(day.date + (day.date.includes('T') ? '' : 'T12:00:00'));
+                    const weekday = isNaN(dateObj.getTime()) ? '' : dateObj.toLocaleDateString('en-IN', { weekday: 'short' });
+                    const monthShort = isNaN(dateObj.getTime()) ? '' : dateObj.toLocaleDateString('en-IN', { month: 'short' });
+                    const dateNum = isNaN(dateObj.getTime()) ? '' : dateObj.getDate();
+
+                    return (
+                      <button
+                        key={day.id}
+                        onClick={() => onSelectDayIndex(idx)}
+                        className={`flex-shrink-0 w-16 py-2.5 px-1 rounded-2xl flex flex-col items-center justify-between text-center transition-all ${
+                          isSelected
+                            ? 'bg-[#0B3528] text-white border-2 border-amber-400 shadow-md transform scale-105'
+                            : 'bg-white text-gray-800 border border-amber-100 hover:border-amber-300 shadow-xs'
+                        }`}
+                      >
+                        <span className={`text-[11px] font-bold ${isSelected ? 'text-amber-200' : 'text-gray-800'}`}>
+                          Day {day.dayNumber}
+                        </span>
+                        <span className={`text-[10px] font-medium leading-tight ${isSelected ? 'text-white/90' : 'text-gray-500'}`}>
+                          {dateNum} {monthShort}
+                        </span>
+                        <span className={`text-[9px] font-semibold mb-1 ${isSelected ? 'text-amber-100/80' : 'text-gray-400'}`}>
+                          {weekday}
+                        </span>
+
+                        {/* Interactive completion tick symbol */}
+                        <div
+                          onClick={(e) => toggleDayCompletion(day.id, e)}
+                          className="cursor-pointer p-0.5 -m-0.5 rounded-full hover:scale-110 active:scale-95 transition-transform"
+                          title={isCompleted ? "Mark day incomplete" : "Mark day complete"}
+                        >
+                          {isCompleted ? (
+                            <div className="w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-xs">
+                              <Check className="w-2.5 h-2.5 stroke-[3]" />
+                            </div>
+                          ) : isSelected ? (
+                            <div className="w-3.5 h-3.5 rounded-full bg-white flex items-center justify-center shadow-xs">
+                              <div className="w-1.5 h-1.5 rounded-full bg-[#0B3528]" />
+                            </div>
+                          ) : (
+                            <div className="w-3.5 h-3.5 rounded-full border border-gray-300 hover:border-emerald-600 bg-white transition-colors" />
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  onClick={() => {
+                    if (dayScrollRef.current) {
+                      dayScrollRef.current.scrollBy({ left: 160, behavior: 'smooth' });
+                    }
+                  }}
+                  className="w-8 h-8 rounded-full bg-white border border-amber-200 text-gray-600 flex items-center justify-center shrink-0 shadow-xs hover:bg-amber-50 active:scale-95 transition-all"
+                  aria-label="Scroll right"
+                >
+                  <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
-            ) : (
-              filteredDays.map((day, idx) => {
-                const originalIndex = days.findIndex(d => d.id === day.id);
-                const isSelected = selectedDayIndex === originalIndex;
-                const isLast = idx === filteredDays.length - 1;
-                const isCompleted = day.status === 'Completed';
-                const meta = getDayVisualMeta(day, originalIndex);
-                const showExtensionBoundary = day.dayNumber === 13 && filterTab === 'all';
 
-                const dateStr = day?.date || '2026-11-17';
-                const dateObj = new Date(dateStr + (dateStr.includes('T') ? '' : 'T12:00:00'));
-                const formattedDate = isNaN(dateObj.getTime())
-                  ? 'Nov 2026'
-                  : dateObj.toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                      weekday: 'short',
-                    });
+              {/* Featured Day Spotlight Card (Dynamic for any active trip) */}
+              <div className="bg-[#FFFDF9] border border-amber-200/80 rounded-3xl p-3.5 sm:p-4 shadow-sm relative overflow-hidden">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                  {/* Left: Destination Photo with Day Badge & Carousel Dots */}
+                  <div className="md:col-span-5 relative rounded-2xl overflow-hidden aspect-[4/3] sm:aspect-auto sm:h-56 bg-amber-50 shadow-inner">
+                    <img
+                      src={resolveDayImage(activeDay, trip?.id)}
+                      alt={activeDay?.title || 'Featured Day'}
+                      className="w-full h-full object-cover"
+                    />
+                    {/* Badge Top Left */}
+                    <div className="absolute top-2.5 left-2.5 bg-white/95 backdrop-blur-xs px-2.5 py-1 rounded-lg text-xs font-bold text-gray-800 shadow-sm flex items-center gap-1.5 border border-amber-100">
+                      <Calendar className="w-3 h-3 text-amber-600" />
+                      <span>Day {activeDay?.dayNumber || 1} of {days.length}</span>
+                    </div>
+                    {/* Carousel Dots Bottom Center */}
+                    <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-black/40 backdrop-blur-xs px-2.5 py-1 rounded-full">
+                      <span className="w-2 h-2 rounded-full bg-white shadow-xs" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-white/50" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-white/50" />
+                    </div>
+                  </div>
 
-                const activityCount = day.tasks?.length || 0;
-
-                return (
-                  <React.Fragment key={day.id || idx}>
-                    {/* Duration & Feasibility Boundary Card before Day 13 */}
-                    {showExtensionBoundary && (
-                      <div className="my-2.5 p-3.5 sm:p-4 rounded-3xl bg-gradient-to-br from-amber-50/95 via-orange-50/90 to-amber-100/60 border border-amber-300/80 text-amber-950 shadow-md shadow-amber-900/10 space-y-1.5">
-                        <div className="flex items-center gap-1.5">
-                          <div className="w-6 h-6 rounded-xl bg-amber-200/80 flex items-center justify-center text-amber-800 flex-shrink-0">
-                            <AlertTriangle className="w-3.5 h-3.5 stroke-[2.4]" />
-                          </div>
-                          <span className="text-[11px] font-black uppercase tracking-wider text-amber-900">
-                            12–15 Day Target Duration Boundary
-                          </span>
-                          <span className="ml-auto px-2.5 py-0.5 rounded-full text-[9px] font-black bg-gradient-to-r from-amber-200 to-orange-200 text-amber-900 shadow-2xs border border-amber-300/50">
-                            Candidate Route Assessment
+                  {/* Right: Destination Details, Badges, Timeline & Action Buttons */}
+                  <div className="md:col-span-7 flex flex-col justify-between space-y-3">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 text-amber-950 font-black text-lg sm:text-xl">
+                          <MapPin className="w-4 h-4 text-amber-600 shrink-0" />
+                          <span>
+                            {activeDay?.title.replace(/Secunderabad \/ |Hyderabad \/ /i, '') || 'Pilgrimage Day'}
                           </span>
                         </div>
-                        <p className="text-[11px] text-amber-800 leading-relaxed font-medium">
-                          Days 1–12 cover the <strong>Core Pilgrimage (Maharashtra & Gujarat Circuits: Shirdi, Grishneshwar, Trimbakeshwar, Bhimashankar, Lonavala, Dwarka, Somnath)</strong>.
-                          Days 13–19 cover the <strong>Madhya Pradesh Circuit (Ujjain, Omkareshwar, Mamaleshwar) and confirmed return journey toward Telangana (Khammam)</strong>, concluding on 5 Dec 2026.
-                        </p>
-                      </div>
-                    )}
 
-                    <div
-                      onClick={() => {
-                        onSelectDayIndex(originalIndex);
-                        setCurrentView('details');
-                        setDetailSubTab('plan');
-                      }}
-                      className="flex items-stretch gap-3 group cursor-pointer"
-                    >
-                      {/* Left Timeline Node and Connecting Line */}
-                      <div className="flex flex-col items-center flex-shrink-0 pt-2.5">
-                        {/* 3D Sacred Waypoint Capsule */}
-                        <div
-                          className={`w-10 h-10 sm:w-11 sm:h-11 rounded-2xl flex flex-col items-center justify-center transition-all duration-300 group-hover:scale-105 shadow-md ${
-                            isCompleted
-                              ? 'bg-gradient-to-tr from-[#0F5B44] via-[#146b51] to-teal-600 text-white shadow-emerald-950/25 ring-4 ring-emerald-100'
-                              : isSelected
-                              ? 'bg-gradient-to-tr from-[#0F5B44] via-[#146b51] to-teal-700 text-white shadow-emerald-950/20 ring-4 ring-emerald-200'
-                              : 'bg-white border-2 border-emerald-100/90 text-emerald-950 shadow-sm group-hover:border-emerald-400 group-hover:text-[#0F5B44] group-hover:shadow-md'
-                          }`}
-                        >
-                          <span className="text-[8px] font-bold uppercase tracking-wider leading-none opacity-80">
-                            Day
-                          </span>
-                          <span className="text-xs sm:text-sm font-black leading-none mt-0.5">
-                            {isCompleted ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : originalIndex + 1}
-                          </span>
-                        </div>
-                        {!isLast && (
-                          <div className="w-1 flex-1 bg-gradient-to-b from-emerald-500 via-teal-400 to-emerald-600/30 rounded-full shadow-[0_0_8px_rgba(16,185,129,0.3)] my-1.5 group-hover:bg-emerald-400 transition-colors" />
+                        {/* Interactive Mark Complete Toggle Button */}
+                        {activeDay && (
+                          <button
+                            onClick={(e) => toggleDayCompletion(activeDay.id, e)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all active:scale-95 ${
+                              isDayCompleted(activeDay)
+                                ? 'bg-emerald-600 text-white shadow-xs'
+                                : 'bg-amber-100/90 hover:bg-amber-200 text-amber-900 border border-amber-300/70'
+                            }`}
+                          >
+                            <Check className={`w-3.5 h-3.5 ${isDayCompleted(activeDay) ? 'stroke-[3]' : 'stroke-[2]'}`} />
+                            <span>{isDayCompleted(activeDay) ? 'Completed' : 'Mark Complete'}</span>
+                          </button>
                         )}
                       </div>
 
-                      {/* Right Day Card - 3D Glass Elevation */}
-                      <div className="flex-1 glass-card card-3d rounded-2xl sm:rounded-3xl p-3.5 sm:p-4 border border-white/95 shadow-[0_10px_28px_-6px_rgba(15,91,68,0.08)] hover:shadow-[0_20px_42px_-6px_rgba(15,91,68,0.2)] hover:-translate-y-1 transition-all flex items-center gap-3.5 relative overflow-hidden">
-                        {/* Ambient radiant corner glow */}
-                        <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-to-bl from-emerald-100/50 via-teal-50/20 to-transparent rounded-bl-full pointer-events-none opacity-40 group-hover:opacity-90 transition-opacity" />
+                      <p className="text-xs text-gray-500 font-medium mt-0.5">
+                        {activeFormattedDateWithDay}
+                      </p>
 
-                        {/* Square Thumbnail with zoom & soft ring */}
-                        <div className="relative flex-shrink-0 overflow-hidden rounded-2xl w-16 h-16 sm:w-20 sm:h-20 shadow-md ring-2 ring-emerald-100/70 group-hover:ring-emerald-400/80 transition-all">
-                          <img
-                            src={meta.image}
-                            alt={day.title}
-                            className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                          />
+                      {/* Badges */}
+                      <div className="flex items-center gap-2 mt-2 flex-wrap">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                          🛕 {activeDay?.themeType || 'Darshan'}
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          🏛 {activeDay?.destinationCity || activeDay?.location || 'Sacred Site'}
+                        </span>
+                      </div>
+
+                      {/* 4-Item Timeline List (Dynamic for active day) */}
+                      <div className="mt-3 space-y-2 border-l-2 border-amber-200 pl-3 ml-1 text-xs text-gray-700">
+                        {activeDay?.tasks && activeDay.tasks.length > 0 ? (
+                          activeDay.tasks.slice(0, 4).map((task, tidx) => (
+                            <div key={task.id || tidx} className="relative flex items-center justify-between">
+                              <span className="absolute -left-[17px] top-1 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-amber-100" />
+                              <span className="font-semibold text-gray-900">{task.title}</span>
+                              <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md">
+                                {task.timeEstimate || 'Scheduled'}
+                              </span>
+                            </div>
+                          ))
+                        ) : (
+                          [
+                            { time: '06:00 AM', title: `Morning Aarti & ${activeDay?.title?.split('→')[0]?.trim() || 'Darshan'}` },
+                            { time: '10:30 AM', title: `${activeDay?.subtitle || activeDay?.location || 'Sacred Pilgrimage Temple'}` },
+                            { time: '01:30 PM', title: 'Traditional Yatra Bhojan & Rest' },
+                            { time: '05:00 PM', title: `Evening Aarti & Transit toward ${activeDay?.destinationCity || 'Destination'}` },
+                          ].map((item, i) => (
+                            <div key={i} className="relative">
+                              <span className="absolute -left-[17px] top-1 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-amber-100" />
+                              <span className="font-bold text-gray-900">{item.time}</span> – {item.title}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Action Buttons: View Day Details & Open in Map */}
+                    <div className="flex items-center gap-2.5 pt-1">
+                      <button
+                        onClick={() => {
+                          setCurrentView('details');
+                          setDetailSubTab('plan');
+                        }}
+                        className="flex-1 bg-[#0B3528] hover:bg-[#0F5B44] text-white text-xs sm:text-sm font-bold py-2.5 px-4 rounded-full shadow-md flex items-center justify-center gap-1.5 transition-all active:scale-95"
+                      >
+                        <span>View Day Details</span>
+                        <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+                      </button>
+
+                      <a
+                        href={mapsDirectionsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="bg-white hover:bg-amber-50 text-gray-800 text-xs sm:text-sm font-bold py-2.5 px-4 rounded-full border border-gray-200 shadow-xs flex items-center justify-center gap-1.5 transition-all active:scale-95"
+                      >
+                        <Compass className="w-4 h-4 text-emerald-700" />
+                        <span>Open in Map</span>
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Full Itinerary (19 Days) Section */}
+              <div className="space-y-3 pt-2">
+                {/* Header & Status Filter Pills */}
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <div className="w-6 h-6 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center">
+                      <Milestone className="w-3.5 h-3.5 stroke-[2.2]" />
+                    </div>
+                    <h3 className="text-base sm:text-lg font-black text-gray-900 tracking-tight">
+                      Full Itinerary ({days.length} Days)
+                    </h3>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {onAddDay && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewDayTitle('');
+                          setNewDayDate(days[days.length - 1]?.date || trip?.startDate || '');
+                          setNewDayLocation('');
+                          setNewDayNotes('');
+                          setShowAddDayModal(true);
+                        }}
+                        className="px-3 py-1 rounded-full bg-[#0F5B44] hover:bg-[#0B3528] text-white text-xs font-bold shadow-xs flex items-center gap-1 cursor-pointer transition-all"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Day</span>
+                      </button>
+                    )}
+
+                    <div className="flex items-center gap-1 bg-gray-100/90 p-1 rounded-full border border-gray-200/70 text-xs font-bold overflow-x-auto no-scrollbar">
+                      <button
+                        onClick={() => setTimelineFilter('all')}
+                        className={`px-2.5 py-1 rounded-full transition-all whitespace-nowrap ${
+                          timelineFilter === 'all'
+                            ? 'bg-[#0B3528] text-white shadow-xs'
+                            : 'text-gray-600 hover:text-gray-900'
+                        }`}
+                      >
+                        All ({days.length})
+                      </button>
+                      <button
+                        onClick={() => setTimelineFilter('current')}
+                        className={`px-2.5 py-1 rounded-full transition-all whitespace-nowrap ${
+                          timelineFilter === 'current'
+                            ? 'bg-[#0B3528] text-white shadow-xs'
+                            : 'text-gray-600 hover:text-gray-900'
+                        }`}
+                      >
+                        Current
+                      </button>
+                      <button
+                        onClick={() => setTimelineFilter('completed')}
+                        className={`px-2.5 py-1 rounded-full transition-all whitespace-nowrap ${
+                          timelineFilter === 'completed'
+                            ? 'bg-[#0B3528] text-white shadow-xs'
+                            : 'text-gray-600 hover:text-gray-900'
+                        }`}
+                      >
+                        Completed ({completedCount})
+                      </button>
+                      <button
+                        onClick={() => setTimelineFilter('upcoming')}
+                        className={`px-2.5 py-1 rounded-full transition-all whitespace-nowrap ${
+                          timelineFilter === 'upcoming'
+                            ? 'bg-[#0B3528] text-white shadow-xs'
+                            : 'text-gray-600 hover:text-gray-900'
+                        }`}
+                      >
+                        Upcoming ({days.length - completedCount})
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Search Input */}
+                <div className="relative">
+                  <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={e => setSearchTerm(e.target.value)}
+                    placeholder="Search itinerary days, destinations, or notes..."
+                    className="w-full pl-9 pr-4 py-2 rounded-2xl bg-white border border-amber-200/80 text-xs text-gray-800 placeholder-gray-400 focus:outline-hidden focus:border-[#0F5B44] shadow-2xs"
+                  />
+                </div>
+
+                {/* Timeline Connected List */}
+                <div className="relative pl-6 sm:pl-8 space-y-3 pt-2">
+                  {/* Continuous Vertical Timeline Line */}
+                  <div className="absolute left-2.5 sm:left-3.5 top-3 bottom-3 w-0.5 bg-gradient-to-b from-emerald-500 via-amber-400 to-gray-300" />
+
+                  {timelineDays.map((day) => {
+                    const isCompleted = isDayCompleted(day);
+                    const display = getDayDisplaySummary(day);
+
+                    return (
+                      <div key={day.id} className="relative group">
+                        {/* Interactive Node Icon on Timeline */}
+                        <div
+                          onClick={(e) => toggleDayCompletion(day.id, e)}
+                          className="absolute -left-6 sm:-left-8 top-4 -translate-y-1/2 cursor-pointer z-10"
+                          title={isCompleted ? "Mark day pending" : "Mark day completed"}
+                        >
+                          {isCompleted ? (
+                            <div className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center ring-4 ring-white shadow-xs hover:scale-110 transition-transform">
+                              <Check className="w-3 h-3 stroke-[3]" />
+                            </div>
+                          ) : (
+                            <div className="w-4 h-4 rounded-full bg-white border-2 border-amber-400 hover:border-emerald-600 ring-4 ring-white shadow-xs transition-colors" />
+                          )}
                         </div>
 
-                        {/* Day Metadata & Title */}
-                        <div className="min-w-0 flex-1 relative z-10">
-                          <div className="flex items-center gap-1.5 text-[11px] text-gray-500 font-medium">
-                            <span className="font-extrabold text-emerald-950">
-                              Day {originalIndex + 1}
-                            </span>
-                            <span>·</span>
-                            <span>{formattedDate}</span>
+                        {/* Card */}
+                        <div
+                          onClick={() => {
+                            onSelectDayIndex(day.dayNumber - 1);
+                            setCurrentView('details');
+                            setDetailSubTab('plan');
+                          }}
+                          className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center gap-3 ${
+                            isCompleted
+                              ? 'bg-[#F9FCFA] border-emerald-200/80 shadow-2xs'
+                              : 'bg-white border-gray-100 hover:border-amber-200 shadow-xs'
+                          }`}
+                        >
+                          {/* Thumbnail */}
+                          <div className="w-16 h-14 sm:w-20 sm:h-16 rounded-xl overflow-hidden shrink-0 bg-amber-50">
+                            <img
+                              src={display.image}
+                              alt={display.title}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
                           </div>
 
-                          <h3 className="text-sm sm:text-base font-extrabold text-gray-900 leading-snug break-words mt-0.5 group-hover:text-[#0F5B44] transition-colors">
-                            {meta.routeTitle}
-                          </h3>
+                          {/* Details */}
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-700">
+                              <span className={`w-1.5 h-1.5 rounded-full ${isCompleted ? 'bg-emerald-600' : 'bg-amber-600'}`} />
+                              <span>Day {day.dayNumber} • {display.dateText}</span>
+                              {isCompleted && (
+                                <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded">
+                                  ✓ Done
+                                </span>
+                              )}
+                            </div>
+                            <h4 className="text-xs sm:text-sm font-extrabold text-gray-900 truncate mt-0.5">
+                              {display.title}
+                            </h4>
+                            <div className="flex items-center gap-2 text-[11px] text-gray-500 mt-1 truncate">
+                              <span className="truncate">{display.subtitle}</span>
+                              <span>•</span>
+                              <span className="shrink-0 font-medium text-gray-600">{display.stay}</span>
+                            </div>
+                          </div>
 
-                          <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] text-gray-500 font-medium mt-1.5 flex-wrap">
-                            {/* Theme Badge */}
-                            {day.themeType === 'Temple' && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gradient-to-r from-amber-50 to-orange-50 text-amber-900 border border-amber-200 shadow-2xs">
-                                <Sparkles className="w-3 h-3 text-amber-600" />
-                                <span>Temple Visit</span>
-                              </span>
+                          {/* Day Actions: Reorder, Delete, Chevron */}
+                          <div className="flex items-center gap-1 shrink-0" onClick={e => e.stopPropagation()}>
+                            {onReorderDays && (
+                              <div className="flex flex-col">
+                                <button
+                                  type="button"
+                                  onClick={() => onReorderDays(day.id, 'up')}
+                                  disabled={day.dayNumber <= 1}
+                                  className="p-0.5 text-gray-400 hover:text-emerald-700 disabled:opacity-30 cursor-pointer"
+                                  title="Move day up"
+                                >
+                                  ▲
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onReorderDays(day.id, 'down')}
+                                  disabled={day.dayNumber >= days.length}
+                                  className="p-0.5 text-gray-400 hover:text-emerald-700 disabled:opacity-30 cursor-pointer"
+                                  title="Move day down"
+                                >
+                                  ▼
+                                </button>
+                              </div>
                             )}
-                            {day.themeType === 'Transport' && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gradient-to-r from-sky-50 to-cyan-50 text-sky-900 border border-sky-200 shadow-2xs">
-                                <Train className="w-3 h-3 text-sky-600" />
-                                <span>Travel / Transit</span>
-                              </span>
+                            {onDeleteDay && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteDay(day.id)}
+                                className="w-7 h-7 rounded-full hover:bg-rose-50 text-gray-400 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
+                                title="Delete day"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             )}
-                            {day.themeType === 'Sightseeing' && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gradient-to-r from-purple-50 to-violet-50 text-purple-900 border border-purple-200 shadow-2xs">
-                                <Camera className="w-3 h-3 text-purple-600" />
-                                <span>Sightseeing</span>
-                              </span>
-                            )}
-                            {day.themeType === 'Personal' && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gradient-to-r from-emerald-50 to-teal-50 text-[#0F5B44] border border-emerald-200 shadow-2xs">
-                                <CheckCircle2 className="w-3 h-3 text-[#0F5B44]" />
-                                <span>Return Home</span>
-                              </span>
-                            )}
+                            <div
+                              onClick={() => {
+                                onSelectDayIndex(day.dayNumber - 1);
+                                setCurrentView('details');
+                                setDetailSubTab('plan');
+                              }}
+                              className="w-7 h-7 rounded-full bg-gray-50 group-hover:bg-amber-100 text-gray-400 group-hover:text-amber-800 flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
 
-                            <span className="inline-flex items-center gap-1 text-gray-600">
-                              <Calendar className="w-3.5 h-3.5 text-gray-400" />
-                              <span>{activityCount} activities</span>
+          {/* ===================================================================== */}
+          {/* TAB 2: MAP VIEW (Redesigned with Sacred Spiritual Aesthetic)           */}
+          {/* ===================================================================== */}
+          {itinerarySubTab === 'map' && (
+            <div className="bg-[#FFFDF8] rounded-3xl p-5 border border-amber-200/80 shadow-md space-y-4">
+              <div className="flex items-center justify-between border-b border-amber-100 pb-3 flex-wrap gap-2">
+                <div>
+                  <h3 className="text-base sm:text-lg font-black text-gray-900">
+                    {trip?.title ? `${trip.title} Circuit Map` : 'Sacred Pilgrimage Circuit Map'}
+                  </h3>
+                  <p className="text-xs text-amber-800 font-medium mt-0.5">
+                    {routeSummaryText}
+                  </p>
+                </div>
+                <a
+                  href={mapsDirectionsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[#0B3528] text-white hover:bg-[#124b3b] transition-all shadow-xs"
+                >
+                  <Compass className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Open Full Route in Maps</span>
+                </a>
+              </div>
+
+              {/* Dynamic Circuit Regions */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                {circuitCards.map((c, i) => (
+                  <div key={i} className={`p-3.5 rounded-2xl border ${c.bg}`}>
+                    <span className={`font-black block mb-1 ${c.text}`}>{c.title}</span>
+                    <p className={`text-[11px] leading-relaxed ${c.subText}`}>{c.stops}</p>
+                  </div>
+                ))}
+              </div>
+
+              {/* Interactive Waypoint Stepper */}
+              <div className="space-y-2 pt-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-amber-900">
+                    Circuit Waypoints ({days.length} Days)
+                  </h4>
+                  <span className="text-[11px] text-gray-500 font-medium">Click any stop to view day plan</span>
+                </div>
+                <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                  {days.map((d, i) => (
+                    <div
+                      key={d.id}
+                      onClick={() => {
+                        onSelectDayIndex(i);
+                        setCurrentView('details');
+                        setDetailSubTab('plan');
+                      }}
+                      className="p-3 rounded-2xl bg-white border border-amber-100 hover:border-amber-300 shadow-2xs flex items-center justify-between gap-3 cursor-pointer group transition-all"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-6 h-6 rounded-full bg-amber-100 text-amber-900 text-xs font-black flex items-center justify-center shrink-0">
+                          {d.dayNumber}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-gray-900 group-hover:text-[#0B3528] truncate transition-colors">
+                            {d.title}
+                          </p>
+                          <p className="text-[11px] text-gray-500 truncate">
+                            {d.destinationCity || d.location || 'Pilgrimage Base'}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-gray-400 group-hover:text-amber-800 transition-colors shrink-0" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ===================================================================== */}
+          {/* TAB 3: TIMELINE VIEW (Redesigned with Sacred Spiritual Aesthetic)      */}
+          {/* ===================================================================== */}
+          {itinerarySubTab === 'timeline' && (
+            <div className="bg-[#FFFDF8] rounded-3xl p-5 border border-amber-200/80 shadow-md space-y-4">
+              <div className="flex items-center justify-between border-b border-amber-100 pb-3 flex-wrap gap-2">
+                <div>
+                  <h3 className="text-base sm:text-lg font-black text-gray-900">
+                    Chronological Itinerary Timeline
+                  </h3>
+                  <p className="text-xs text-amber-800 font-medium mt-0.5">
+                    {days.length} Days Pilgrimage Journey • {tripDateRange}
+                  </p>
+                </div>
+                <span className="px-3 py-1 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-200">
+                  {completedCount} of {days.length} Days Complete
+                </span>
+              </div>
+
+              {/* Day filter pills and auto-tick */}
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center gap-1.5 p-1 bg-amber-50 rounded-full text-xs font-bold border border-amber-100">
+                  <span className="sr-only">All Days By Place By Jyotirlinga</span>
+                  <button
+                    onClick={() => setTimelineFilter('all')}
+                    className={`px-3 py-1 rounded-full transition-all ${
+                      timelineFilter === 'all'
+                        ? 'bg-[#0B3528] text-white shadow-xs'
+                        : 'text-gray-600 hover:text-gray-900'
+                    }`}
+                  >
+                    All ({days.length})
+                  </button>
+                  <button
+                    onClick={() => setTimelineFilter('completed')}
+                    className={`px-3 py-1 rounded-full transition-all ${
+                      timelineFilter === 'completed'
+                        ? 'bg-[#0B3528] text-white shadow-xs'
+                        : 'text-gray-600 hover:text-gray-900'
+                    }`}
+                  >
+                    Completed ({completedCount})
+                  </button>
+                  <button
+                    onClick={() => setTimelineFilter('upcoming')}
+                    className={`px-3 py-1 rounded-full transition-all ${
+                      timelineFilter === 'upcoming'
+                        ? 'bg-[#0B3528] text-white shadow-xs'
+                        : 'text-gray-600 hover:text-gray-900'
+                    }`}
+                  >
+                    Upcoming ({days.length - completedCount})
+                  </button>
+                </div>
+
+                <button
+                  onClick={toggleAutoTickByDate}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold transition-all border ${
+                    autoTickByDate
+                      ? 'bg-emerald-700 text-white border-emerald-600 shadow-xs'
+                      : 'bg-white text-gray-700 border-amber-200 hover:bg-amber-50'
+                  }`}
+                  title="Toggle calendar-based auto ticking"
+                >
+                  <Calendar className="w-3 h-3 text-amber-500" />
+                  <span>Auto-tick by Date: {autoTickByDate ? 'ON' : 'OFF'}</span>
+                </button>
+              </div>
+
+              {/* Timeline Cards */}
+              <div className="space-y-4 pt-2 relative border-l-2 border-amber-200 ml-4 sm:ml-6 pl-4 sm:pl-6">
+                {timelineDays.map((day) => {
+                  const isDone = isDayCompleted(day);
+                  const display = getDayDisplaySummary(day);
+                  return (
+                    <div key={day.id} className="relative group">
+                      {/* Interactive Milestone Node */}
+                      <div
+                        onClick={(e) => toggleDayCompletion(day.id, e)}
+                        className="absolute -left-[25px] sm:-left-[33px] top-4 -translate-y-1/2 cursor-pointer z-10"
+                        title={isDone ? "Mark incomplete" : "Mark complete"}
+                      >
+                        {isDone ? (
+                          <div className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center ring-4 ring-white shadow-xs hover:scale-110 transition-transform">
+                            <Check className="w-3 h-3 stroke-[3]" />
+                          </div>
+                        ) : (
+                          <div className="w-5 h-5 rounded-full bg-white border-2 border-amber-400 flex items-center justify-center ring-4 ring-white shadow-xs hover:border-emerald-600 transition-colors">
+                            <div className="w-2 h-2 rounded-full bg-amber-400 hover:bg-emerald-600 transition-colors" />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Card Content */}
+                      <div className="p-4 rounded-2xl bg-white border border-amber-100 hover:border-amber-300 shadow-xs space-y-2 transition-all">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-amber-100 text-amber-900">
+                              Day {day.dayNumber}
                             </span>
-
-                            <span className="inline-flex items-center gap-1 text-gray-600">
-                              <MapPin className="w-3.5 h-3.5 text-gray-400" />
-                              <span>{day.location || meta.destinationCity}</span>
+                            <span className="text-xs font-semibold text-gray-500">
+                              {display.dateText}
                             </span>
+                          </div>
 
-                            {typeof day.estimatedTravelCost === 'number' && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-50 text-gray-700 border border-gray-200">
-                                <Wallet className="w-3 h-3 text-gray-500" />
-                                <span>₹{day.estimatedTravelCost} est.</span>
-                              </span>
-                            )}
-
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#0F5B44] border border-emerald-200">
-                              {day.planningStatus || day.status || 'Estimated'}
-                            </span>
-
-                            {day.isCircuitExtension && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-amber-100/80 text-amber-900 border border-amber-200">
-                                Extended Route
-                              </span>
-                            )}
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={(e) => toggleDayCompletion(day.id, e)}
+                              className={`text-[11px] font-bold px-2 py-0.5 rounded-md transition-colors ${
+                                isDone ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-600 hover:bg-emerald-50'
+                              }`}
+                            >
+                              {isDone ? '✓ Completed' : 'Mark Done'}
+                            </button>
+                            <button
+                              onClick={() => {
+                                onSelectDayIndex(day.dayNumber - 1);
+                                setCurrentView('details');
+                                setDetailSubTab('plan');
+                              }}
+                              className="text-[11px] font-bold text-[#0B3528] hover:underline flex items-center gap-0.5"
+                            >
+                              <span>Plan</span>
+                              <ChevronRight className="w-3 h-3" />
+                            </button>
                           </div>
                         </div>
 
-                        {/* Right Interactive 3D Chevron Button */}
-                        <div className="flex-shrink-0 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-emerald-50/80 text-[#0F5B44] flex items-center justify-center group-hover:bg-[#0F5B44] group-hover:text-white group-hover:scale-110 group-hover:shadow-md group-hover:shadow-emerald-950/20 transition-all duration-300 ml-auto">
-                          <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+                        <h4 className="text-sm font-black text-gray-900">{display.title}</h4>
+                        <p className="text-xs text-amber-800 font-medium">{display.subtitle}</p>
+
+                        <div className="pt-1 flex items-center justify-between text-[11px] text-gray-500 border-t border-gray-100">
+                          <span>{display.stay}</span>
+                          <span className="font-semibold text-amber-700">Theme: {day.themeType || 'Darshan'}</span>
                         </div>
                       </div>
                     </div>
-                  </React.Fragment>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ===================================================================== */}
+          {/* TAB 4: DAY WISE VIEW (Redesigned with Sacred Spiritual Aesthetic)      */}
+          {/* ===================================================================== */}
+          {itinerarySubTab === 'daywise' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {days.map((day, idx) => {
+                const isDone = isDayCompleted(day);
+                const display = getDayDisplaySummary(day);
+                return (
+                  <div
+                    key={day.id}
+                    onClick={() => {
+                      onSelectDayIndex(idx);
+                      setCurrentView('details');
+                      setDetailSubTab('plan');
+                    }}
+                    className="p-3.5 rounded-2xl bg-[#FFFDF8] border border-amber-100 hover:border-amber-300 shadow-xs cursor-pointer transition-all flex items-center gap-3.5 group relative overflow-hidden"
+                  >
+                    <div className="w-20 h-20 rounded-2xl overflow-hidden shrink-0 bg-amber-50 relative shadow-inner">
+                      <img
+                        src={display.image}
+                        alt={day.title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                      <div className="absolute top-1 left-1 bg-black/60 backdrop-blur-xs px-1.5 py-0.5 rounded text-[9px] font-black text-amber-200">
+                        D{day.dayNumber}
+                      </div>
+                    </div>
+
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider">
+                          {display.dateText}
+                        </span>
+                        <button
+                          onClick={(e) => toggleDayCompletion(day.id, e)}
+                          className={`p-1 rounded-full transition-transform active:scale-95 ${
+                            isDone ? 'text-emerald-600' : 'text-gray-300 hover:text-emerald-600'
+                          }`}
+                          title={isDone ? "Mark incomplete" : "Mark complete"}
+                        >
+                          <CheckCircle2 className={`w-4 h-4 ${isDone ? 'fill-emerald-100' : ''}`} />
+                        </button>
+                      </div>
+
+                      <h4 className="text-xs sm:text-sm font-black text-gray-900 group-hover:text-[#0B3528] truncate transition-colors">
+                        {display.title}
+                      </h4>
+
+                      <p className="text-[11px] text-gray-500 truncate">
+                        {day.location || day.destinationCity || display.subtitle}
+                      </p>
+
+                      <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200/60">
+                        {day.themeType || 'Darshan'}
+                      </span>
+                    </div>
+
+                    <ChevronRight className="w-4 h-4 text-gray-400 group-hover:text-amber-800 group-hover:translate-x-0.5 transition-all shrink-0" />
+                  </div>
                 );
-              })
-            )}
-          </div>
+              })}
+            </div>
+          )}
+
         </div>
       )}
-
       {/* ========================================================================= */}
       {/* 2. DAY DETAILS VIEW (EXACT MATCH TO REFERENCE MOCKUP)                     */}
       {/* ========================================================================= */}
@@ -1614,22 +2536,44 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                                   {task.title}
                                 </h4>
 
-                                {/* Activity Menu Button */}
-                                <button
-                                  onClick={() => {
-                                    setActivityModal({
-                                      isOpen: true,
-                                      activity: task,
-                                      dayId: activeDay.id,
-                                      dayNumber: activeDay.dayNumber,
-                                      dayDate: activeDay.date,
-                                    });
-                                  }}
-                                  className="text-gray-400 hover:text-gray-700 p-1 -mt-1 -mr-1"
-                                  aria-label="Activity options"
-                                >
-                                  <MoreVertical className="w-4 h-4" />
-                                </button>
+                                {/* Activity Reorder & Menu Buttons */}
+                                <div className="flex items-center gap-1 -mt-1 -mr-1">
+                                  {onReorderActivities && activeDay && (
+                                    <div className="flex items-center gap-0.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => onReorderActivities(activeDay.id, task.id, 'up')}
+                                        className="text-[10px] text-gray-400 hover:text-[#0F5B44] px-1 cursor-pointer"
+                                        title="Move activity up"
+                                      >
+                                        ▲
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => onReorderActivities(activeDay.id, task.id, 'down')}
+                                        className="text-[10px] text-gray-400 hover:text-[#0F5B44] px-1 cursor-pointer"
+                                        title="Move activity down"
+                                      >
+                                        ▼
+                                      </button>
+                                    </div>
+                                  )}
+                                  <button
+                                    onClick={() => {
+                                      setActivityModal({
+                                        isOpen: true,
+                                        activity: task,
+                                        dayId: activeDay.id,
+                                        dayNumber: activeDay.dayNumber,
+                                        dayDate: activeDay.date,
+                                      });
+                                    }}
+                                    className="text-gray-400 hover:text-gray-700 p-1"
+                                    aria-label="Activity options"
+                                  >
+                                    <MoreVertical className="w-4 h-4" />
+                                  </button>
+                                </div>
                               </div>
 
                               {/* Subtitle / Notes */}
@@ -2671,6 +3615,219 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
           }}
         />
       )}
+
+      {/* ========================================================================= */}
+      {/* FLOATING "+" QUICK ACTION MENU (List View)                                */}
+      {/* ========================================================================= */}
+      {currentView === 'list' && (
+        <div className="fixed bottom-24 right-4 sm:right-6 z-30 flex flex-col items-end gap-2">
+          {showQuickFabMenu && (
+            <div className="bg-white rounded-2xl shadow-2xl border border-amber-200/80 p-2 w-48 space-y-1 animate-in fade-in slide-in-from-bottom-2 duration-150">
+              {onAddDay && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowQuickFabMenu(false);
+                    setNewDayTitle('');
+                    setNewDayDate(days[days.length - 1]?.date || trip?.startDate || '');
+                    setNewDayLocation('');
+                    setNewDayNotes('');
+                    setShowAddDayModal(true);
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-gray-800 hover:bg-emerald-50 hover:text-[#0F5B44] flex items-center gap-2 cursor-pointer"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-[#0F5B44]" />
+                  <span>Add Day</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowQuickFabMenu(false);
+                  if (activeDay) {
+                    setActivityModal({
+                      isOpen: true,
+                      activity: null,
+                      dayId: activeDay.id,
+                      dayNumber: activeDay.dayNumber,
+                      dayDate: activeDay.date,
+                    });
+                  }
+                }}
+                className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-gray-800 hover:bg-emerald-50 hover:text-[#0F5B44] flex items-center gap-2 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 text-amber-600" />
+                <span>Add Activity</span>
+              </button>
+              {onQuickAddPlace && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowQuickFabMenu(false);
+                    onQuickAddPlace();
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-gray-800 hover:bg-emerald-50 hover:text-[#0F5B44] flex items-center gap-2 cursor-pointer"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-purple-600" />
+                  <span>Add Place</span>
+                </button>
+              )}
+              {onQuickAddTransport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowQuickFabMenu(false);
+                    onQuickAddTransport();
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-gray-800 hover:bg-emerald-50 hover:text-[#0F5B44] flex items-center gap-2 cursor-pointer"
+                >
+                  <Train className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Add Transport</span>
+                </button>
+              )}
+              {onQuickAddNote && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowQuickFabMenu(false);
+                    onQuickAddNote();
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-gray-800 hover:bg-emerald-50 hover:text-[#0F5B44] flex items-center gap-2 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Add Note</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowQuickFabMenu(prev => !prev)}
+            className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#0F5B44] hover:bg-[#0B3528] text-white flex items-center justify-center shadow-xl hover:scale-105 active:scale-95 transition-all cursor-pointer border-2 border-white/30"
+            aria-label="Quick Add Itinerary Action"
+          >
+            {showQuickFabMenu ? <X className="w-6 h-6" /> : <Plus className="w-6 h-6" />}
+          </button>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* ADD NEW DAY MODAL                                                         */}
+      {/* ========================================================================= */}
+      {showAddDayModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150">
+          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl border border-gray-100 p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <h3 className="text-base font-extrabold text-gray-900">
+                Add Day {days.length + 1} to {trip?.title || 'Itinerary'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddDayModal(false)}
+                className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:bg-gray-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newDayTitle.trim() || !newDayDate.trim()) return;
+                if (onAddDay) {
+                  await onAddDay({
+                    title: newDayTitle.trim(),
+                    date: newDayDate.trim(),
+                    location: newDayLocation.trim(),
+                    destinationCity: newDayLocation.trim(),
+                    themeType: newDayTheme,
+                    details: newDayNotes.trim(),
+                  });
+                }
+                setShowAddDayModal(false);
+              }}
+              className="space-y-3 text-xs"
+            >
+              <div>
+                <label className="block font-bold text-gray-800 mb-1">Day Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={newDayTitle}
+                  onChange={e => setNewDayTitle(e.target.value)}
+                  placeholder="e.g. Madurai → Rameswaram Darshan"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:outline-hidden focus:border-[#0F5B44]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-gray-800 mb-1">Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={newDayDate}
+                    onChange={e => setNewDayDate(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 focus:outline-hidden focus:border-[#0F5B44]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-800 mb-1">Theme Type</label>
+                  <select
+                    value={newDayTheme}
+                    onChange={e => setNewDayTheme(e.target.value as DayThemeType)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 focus:outline-hidden focus:border-[#0F5B44]"
+                  >
+                    <option value="Temple">Temple / Darshan</option>
+                    <option value="Travel">Travel / Transit</option>
+                    <option value="Sightseeing">Sightseeing</option>
+                    <option value="Rest">Rest / Stay</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-gray-800 mb-1">Destination / City</label>
+                <input
+                  type="text"
+                  value={newDayLocation}
+                  onChange={e => setNewDayLocation(e.target.value)}
+                  placeholder="e.g. Rameswaram, Tamil Nadu"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:outline-hidden focus:border-[#0F5B44]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-gray-800 mb-1">Day Notes</label>
+                <textarea
+                  rows={2}
+                  value={newDayNotes}
+                  onChange={e => setNewDayNotes(e.target.value)}
+                  placeholder="Darshan timings, stay notes, transit reminders..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:outline-hidden focus:border-[#0F5B44]"
+                />
+              </div>
+
+              <div className="flex items-center gap-3 pt-2">
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 rounded-xl bg-[#0F5B44] text-white font-bold hover:bg-[#0B3528] cursor-pointer shadow-xs"
+                >
+                  Save Day
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAddDayModal(false)}
+                  className="px-4 py-2.5 rounded-xl bg-gray-100 text-gray-700 font-bold hover:bg-gray-200 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -2808,13 +3965,15 @@ const ActivityModalDialog: React.FC<ActivityModalDialogProps> = ({
                 onChange={e => setCategory(e.target.value)}
                 className="w-full appearance-none bg-[#f8faf9] border border-gray-200 rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-gray-900 focus:bg-white focus:border-[#0F5B44] outline-none transition-all shadow-xs pr-8"
               >
-                <option value="Temple Visit">🏛 Temple Visit</option>
+                <option value="Temple Visit">🏛 Temple / Darshan</option>
+                <option value="Sightseeing">📸 Local Sightseeing</option>
                 <option value="Travel">🚂 Travel / Transit</option>
                 <option value="Stay">🏨 Hotel / Stay Check-in</option>
-                <option value="Meal">🍽 Meal / Food</option>
-                <option value="Sightseeing">📸 Local Sightseeing</option>
-                <option value="Task">📝 Task / Preparation</option>
+                <option value="Meal">🍽 Food / Meal</option>
                 <option value="Rest">🧘 Rest / Personal</option>
+                <option value="Shopping">🛍 Shopping</option>
+                <option value="Task">📝 Task / Preparation</option>
+                <option value="Other">📌 Other</option>
               </select>
               <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
                 ▾

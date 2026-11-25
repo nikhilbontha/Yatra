@@ -13,6 +13,68 @@ const STATIC_ASSETS = [
   '/icons/icon-192.svg',
   '/icons/icon-512.svg',
   '/pdf.worker.min.mjs',
+  '/images/splash-full-poster.jpg',
+  // Multi-Trip Flow Mockup Assets
+  '/images/flow/page02-hero-art.jpg',
+  '/images/flow/card1-photo.jpg',
+  '/images/flow/card2-photo.jpg',
+  '/images/flow/btn-new-trip-bg.jpg',
+  '/images/flow/recent-kedarnath.jpg',
+  '/images/flow/recent-shirdi.jpg',
+  '/images/flow/recent-lonavala.jpg',
+  '/images/flow/user-avatar.jpg',
+  '/images/flow/page03-header-complete.jpg',
+  '/images/flow/page03-cover-placeholder.jpg',
+  '/images/flow/page03-bottom-art.jpg',
+  // Page 04 Trip Overview Mockup Assets
+  '/images/flow/card1_exact_perfect.jpg',
+  '/images/flow/card2_exact_perfect.jpg',
+  '/images/flow/card3_exact_perfect.jpg',
+  '/images/flow/bottom_landscape_clean_nobutton.jpg',
+  '/images/flow/bottom_landscape_full.jpg',
+  '/images/flow/bottom_full_perfect.jpg',
+  '/images/flow/qa_section_exact_docs.jpg',
+  '/images/flow/qa_section_exact.jpg',
+  '/images/flow/qa-documents-clean.jpg',
+  '/images/flow/clean_stat_icon_temple.png',
+  '/images/flow/clean_stat_icon_budget.png',
+  '/images/flow/clean_stat_icon_days.png',
+  '/images/flow/best_golden_temple_emblem.png',
+  // Profile Mockup Assets
+  '/images/flow/profile_top_generated_bg.jpg',
+  '/images/flow/profile_bottom_generated_bg.jpg',
+  // Itinerary Page Mockup Assets
+  '/images/flow/itinerary_header_clean_bg.jpg',
+  '/images/flow/itinerary_bottom_art.jpg',
+  '/images/flow/itinerary_featured_ellora.jpg',
+  '/images/flow/itinerary_d1_thumb.jpg',
+  '/images/flow/itinerary_d2_thumb.jpg',
+  '/images/flow/itinerary_d3_thumb.jpg',
+  '/images/flow/clean_stat_icon_days.png',
+  '/images/flow/best_golden_temple_emblem.png',
+  '/images/flow/stat-icon-temple.png',
+  '/images/flow/stat-icon-budget.png',
+  '/images/flow/stat-icon-days.png',
+  '/images/flow/hero-temple-emblem.png',
+  '/images/flow/card1_artwork.jpg',
+  '/images/flow/qa-itinerary-clean.jpg',
+  '/images/flow/qa-budget-clean.jpg',
+  '/images/flow/qa-transport-clean.jpg',
+  '/images/flow/qa-accommodation-clean.jpg',
+  '/images/flow/qa-tickets-clean.jpg',
+  '/images/flow/qa-places-clean.jpg',
+  '/images/flow/qa-checklist-clean.jpg',
+  '/images/flow/qa-notes-clean.jpg',
+  '/images/flow/p4-hero-temple.jpg',
+  '/images/flow/qa-itinerary.jpg',
+  '/images/flow/qa-budget.jpg',
+  '/images/flow/qa-transport.jpg',
+  '/images/flow/qa-accommodation.jpg',
+  '/images/flow/qa-tickets.jpg',
+  '/images/flow/qa-places.jpg',
+  '/images/flow/qa-checklist.jpg',
+  '/images/flow/qa-notes.jpg',
+  '/images/flow/p4-bottom-art.jpg',
   // Sacred UI Branding & Nav
   '/images/sacred-temple-emblem.jpg',
   '/images/sacred-navbar-banner.png',
@@ -187,19 +249,8 @@ self.addEventListener('fetch', (event) => {
       url.includes('10.') ||
       url.includes(':3000');
     if (isDevUrl) {
-      event.respondWith(
-        fetch(event.request)
-          .then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              const responseToCache = networkResponse.clone();
-              caches.open(CACHE_NAME).then((cache) => {
-                cache.put(event.request, responseToCache);
-              });
-            }
-            return networkResponse;
-          })
-          .catch(() => caches.match(event.request))
-      );
+      // In local development or local IP testing, always fetch fresh bundles directly to prevent chunk hydration mismatches
+      event.respondWith(fetch(event.request));
       return;
     }
 

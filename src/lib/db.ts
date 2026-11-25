@@ -249,6 +249,7 @@ export async function upgradeLegacyIdsIfNeeded(): Promise<void> {
  * it self-heals by reseeding all pilgrimage data.
  */
 export const CONFIRMED_TRIP_ID = '00000000-0000-4000-8000-000000000001';
+export const TAMIL_NADU_TRIP_ID = '00000000-0000-4000-8000-000000000002';
 
 export const CONFIRMED_PILGRIMAGE_TRIP: Omit<Trip, 'id'> = {
   title: 'Complete Jyotirlinga Pilgrimage',
@@ -259,6 +260,7 @@ export const CONFIRMED_PILGRIMAGE_TRIP: Omit<Trip, 'id'> = {
   totalBudget: 0,
   emergencyReserve: 0,
   openingCash: 0,
+  totalUpiAmount: 0,
   targetDuration: '12–15 days',
   returnDateStatus: 'pending',
   travelStyle: 'Solo, budget-friendly pilgrimage',
@@ -272,6 +274,7 @@ export const CONFIRMED_PILGRIMAGE_TRIP: Omit<Trip, 'id'> = {
 };
 
 export async function ensureConfirmedItinerary(tripId: string = CONFIRMED_TRIP_ID): Promise<void> {
+  if (tripId !== CONFIRMED_TRIP_ID) return;
   const existingDays = await db.itineraryDays.where('tripId').equals(tripId).toArray();
   const day9 = existingDays.find(d => d.dayNumber === 9);
   const needsReorder = existingDays.length === 0 || !day9 || day9.title.toLowerCase().includes('indore');
@@ -386,6 +389,7 @@ export async function unrecordDeletedTransport(legId: string): Promise<void> {
 }
 
 export async function ensureConfirmedTransport(tripId: string = CONFIRMED_TRIP_ID): Promise<void> {
+  if (tripId !== CONFIRMED_TRIP_ID) return;
   const existingLegs = await db.transportLegs.where('tripId').equals(tripId).toArray();
   const allExisting = await db.transportLegs.toArray();
   const userCleared = await db.meta.get('transport_user_cleared');
@@ -409,27 +413,133 @@ export async function ensureConfirmedTransport(tripId: string = CONFIRMED_TRIP_I
 }
 
 export async function ensureConfirmedAccommodation(tripId: string = CONFIRMED_TRIP_ID): Promise<void> {
+  if (tripId !== CONFIRMED_TRIP_ID && tripId !== TAMIL_NADU_TRIP_ID) return;
   const existingStays = await db.accommodations.where('tripId').equals(tripId).toArray();
-  const genuineStays = getConfirmedAccommodationStays(tripId);
   const deletedStayIds = await getUserDeletedStayIds();
 
-  if (existingStays.length === 0 && deletedStayIds.size === 0) {
-    await db.accommodations.bulkPut(genuineStays);
-    return;
-  }
+  if (tripId === CONFIRMED_TRIP_ID) {
+    const genuineStays = getConfirmedAccommodationStays(tripId);
+    if (existingStays.length === 0 && deletedStayIds.size === 0) {
+      await db.accommodations.bulkPut(genuineStays);
+      return;
+    }
 
-  const hasMockStays = existingStays.some(
-    s => s.bookingId === 'SHIRDI20261117' || s.bookingReference === 'HSR12345' || s.bookingReference === 'DBN20261120' || s.contactPhone === '+91 98765 43210'
-  );
+    const hasMockStays = existingStays.some(
+      s => s.bookingId === 'SHIRDI20261117' || s.bookingReference === 'HSR12345' || s.bookingReference === 'DBN20261120' || s.contactPhone === '+91 98765 43210'
+    );
 
-  if (hasMockStays) {
-    await db.accommodations.where('tripId').equals(tripId).delete();
-    const filteredStays = genuineStays.filter(s => !deletedStayIds.has(s.id));
-    await db.accommodations.bulkPut(filteredStays);
+    if (hasMockStays) {
+      await db.accommodations.where('tripId').equals(tripId).delete();
+      const filteredStays = genuineStays.filter(s => !deletedStayIds.has(s.id));
+      await db.accommodations.bulkPut(filteredStays);
+    }
+  } else if (tripId === TAMIL_NADU_TRIP_ID) {
+    if (existingStays.length === 0 && deletedStayIds.size === 0) {
+      const tamilNaduStays: AccommodationStay[] = [
+        {
+          id: '00000000-0000-4000-8004-000000000021',
+          tripId,
+          name: 'TTDC Hotel Tamil Nadu, Madurai',
+          stayType: 'Hotel',
+          city: 'Madurai',
+          checkinDate: '2026-12-10',
+          checkoutDate: '2026-12-11',
+          checkInTime: '10 Dec 2026 (12:00 PM)',
+          checkOutTime: '11 Dec 2026 (11:00 AM)',
+          estimatedCost: 850,
+          totalAmount: 850,
+          capacityPersons: 1,
+          nightsCount: 1,
+          bookingStatus: 'Completed',
+          status: 'Completed',
+          address: 'West Veli Street, Near Railway Station, Madurai',
+          imageUrl: '/images/shirdi-dharamshala.jpg',
+          distanceFromTemple: '1.2 km from Meenakshi Amman Temple',
+          contactPhone: '+91 452 2337471',
+          notes: 'Clean government TTDC hotel close to railway station and Meenakshi Temple.',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+        {
+          id: '00000000-0000-4000-8004-000000000022',
+          tripId,
+          name: 'Ramanathaswamy Temple Guest House',
+          stayType: 'Dharamshala',
+          city: 'Rameswaram',
+          checkinDate: '2026-12-12',
+          checkoutDate: '2026-12-13',
+          checkInTime: '12 Dec 2026 (01:00 PM)',
+          checkOutTime: '13 Dec 2026 (11:00 AM)',
+          estimatedCost: 650,
+          totalAmount: 650,
+          capacityPersons: 1,
+          nightsCount: 1,
+          bookingStatus: 'Checked in',
+          status: 'Current Stay',
+          address: 'East Car Street, Rameswaram, Tamil Nadu',
+          imageUrl: '/images/shirdi-dharamshala.jpg',
+          distanceFromTemple: '0.2 km from Ramanathaswamy Temple East Gate',
+          contactPhone: '+91 4573 221223',
+          notes: 'Devasthanam trust accommodation opposite Agni Theertham and East Gopuram.',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+        {
+          id: '00000000-0000-4000-8004-000000000023',
+          tripId,
+          name: 'Vivekananda Kendra Lodge, Kanyakumari',
+          stayType: 'Ashram',
+          city: 'Kanyakumari',
+          checkinDate: '2026-12-13',
+          checkoutDate: '2026-12-14',
+          checkInTime: '13 Dec 2026 (02:00 PM)',
+          checkOutTime: '14 Dec 2026 (11:00 AM)',
+          estimatedCost: 900,
+          totalAmount: 900,
+          capacityPersons: 1,
+          nightsCount: 1,
+          bookingStatus: 'Booked',
+          status: 'Upcoming',
+          address: 'Vivekanandapuram, Kanyakumari, Tamil Nadu',
+          imageUrl: '/images/shirdi-dharamshala.jpg',
+          distanceFromTemple: '1.5 km from Bhagavathy Amman Temple',
+          contactPhone: '+91 4652 246250',
+          notes: 'Peaceful beachfront ashram campus with sunrise view.',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+        {
+          id: '00000000-0000-4000-8004-000000000024',
+          tripId,
+          name: 'Devasthanam Yatri Nivas, Tiruchendur',
+          stayType: 'Dharamshala',
+          city: 'Tiruchendur',
+          checkinDate: '2026-12-14',
+          checkoutDate: '2026-12-15',
+          checkInTime: '14 Dec 2026 (01:00 PM)',
+          checkOutTime: '15 Dec 2026 (10:00 AM)',
+          estimatedCost: 800,
+          totalAmount: 800,
+          capacityPersons: 1,
+          nightsCount: 1,
+          bookingStatus: 'Booked',
+          status: 'Upcoming',
+          address: 'Beach Road, Tiruchendur Temple Campus',
+          imageUrl: '/images/shirdi-dharamshala.jpg',
+          distanceFromTemple: '0.3 km from Subramaniya Swamy Seafront Temple',
+          contactPhone: '+91 4639 242221',
+          notes: 'Subramaniya Swamy temple devasthanam seaside lodge.',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+      ];
+      await db.accommodations.bulkPut(tamilNaduStays);
+    }
   }
 }
 
 export async function ensureConfirmedPlaces(tripId: string = CONFIRMED_TRIP_ID): Promise<void> {
+  if (tripId !== CONFIRMED_TRIP_ID) return;
   const existingPlaces = await db.places.where('tripId').equals(tripId).toArray();
   const hasMockPlaces = existingPlaces.some(
     p =>
@@ -460,6 +570,7 @@ export async function ensureConfirmedPlaces(tripId: string = CONFIRMED_TRIP_ID):
 }
 
 export async function ensureConfirmedChecklists(tripId: string = CONFIRMED_TRIP_ID): Promise<void> {
+  if (tripId !== CONFIRMED_TRIP_ID) return;
   const existingChecklists = await db.checklists.where('tripId').equals(tripId).toArray();
   const hasMockChecklists = existingChecklists.some(
     c =>
@@ -487,6 +598,7 @@ export async function ensureConfirmedChecklists(tripId: string = CONFIRMED_TRIP_
 }
 
 export async function ensureConfirmedNotes(tripId: string = CONFIRMED_TRIP_ID, targetDb: any = db): Promise<void> {
+  if (tripId !== CONFIRMED_TRIP_ID) return;
   const existingNotes = await targetDb.notes.where('tripId').equals(tripId).toArray();
   const existingIdSet = new Set(existingNotes.map((n: any) => n.id));
   const existingTitleSet = new Set(existingNotes.map((n: any) => (n.title || '').toLowerCase().trim()));
@@ -505,6 +617,1190 @@ export async function ensureConfirmedNotes(tripId: string = CONFIRMED_TRIP_ID, t
       }
     }
   });
+}
+
+export async function ensureConfirmedExpenses(tripId: string): Promise<void> {
+  const existingCount = await db.expenses.where('tripId').equals(tripId).count();
+  if (existingCount > 0) return;
+
+  if (tripId === CONFIRMED_TRIP_ID) {
+    const jyotirlingaSeedExpenses: Expense[] = [
+      // 17 Nov (Total: ₹820)
+      {
+        id: '00000000-0000-4000-8007-000000000001',
+        tripId,
+        date: '2026-11-17',
+        time: '06:00 AM',
+        title: 'Hyderabad → Shirdi Sleeper Train',
+        amount: 360,
+        category: 'Transport',
+        paymentMethod: 'UPI',
+        destination: 'Shirdi',
+        notes: 'Secunderabad to Sainagar Shirdi Express (Sleeper Class)',
+        isCashInflow: false,
+        createdAt: '2026-11-17T06:00:00.000Z',
+        updatedAt: '2026-11-17T06:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000002',
+        tripId,
+        date: '2026-11-17',
+        time: '01:30 PM',
+        title: 'Lunch & Chai en route',
+        amount: 160,
+        category: 'Food',
+        paymentMethod: 'UPI',
+        destination: 'Shirdi',
+        notes: 'Vegetarian thali and mineral water at railway station',
+        isCashInflow: false,
+        createdAt: '2026-11-17T13:30:00.000Z',
+        updatedAt: '2026-11-17T13:30:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000003',
+        tripId,
+        date: '2026-11-17',
+        time: '07:00 PM',
+        title: 'Shirdi Dharamshala Room Deposit',
+        amount: 300,
+        category: 'Accommodation',
+        paymentMethod: 'Cash',
+        destination: 'Shirdi',
+        notes: 'Sansthan Pilgrim Accommodation room fee',
+        isCashInflow: false,
+        createdAt: '2026-11-17T19:00:00.000Z',
+        updatedAt: '2026-11-17T19:00:00.000Z',
+      },
+
+      // 18 Nov (Total: ₹740)
+      {
+        id: '00000000-0000-4000-8007-000000000004',
+        tripId,
+        date: '2026-11-18',
+        time: '08:30 AM',
+        title: 'Sai Baba VIP Darshan & Flowers',
+        amount: 200,
+        category: 'Temple / donation',
+        paymentMethod: 'UPI',
+        destination: 'Shirdi',
+        notes: 'Official Sansthan donation and darshan token',
+        isCashInflow: false,
+        createdAt: '2026-11-18T08:30:00.000Z',
+        updatedAt: '2026-11-18T08:30:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000005',
+        tripId,
+        date: '2026-11-18',
+        time: '01:00 PM',
+        title: 'Bhojanalaya Prasad Lunch & Dinner',
+        amount: 300,
+        category: 'Food',
+        paymentMethod: 'Cash',
+        destination: 'Shirdi',
+        notes: 'Sai Sansthan Mega Prasad Bhojanalaya and evening meal',
+        isCashInflow: false,
+        createdAt: '2026-11-18T13:00:00.000Z',
+        updatedAt: '2026-11-18T13:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000006',
+        tripId,
+        date: '2026-11-18',
+        time: '04:30 PM',
+        title: 'Local Auto to Khandoba Temple',
+        amount: 100,
+        category: 'Transport',
+        paymentMethod: 'Cash',
+        destination: 'Shirdi',
+        notes: 'Shared auto to Khandoba Temple and Gurusthan',
+        isCashInflow: false,
+        createdAt: '2026-11-18T16:30:00.000Z',
+        updatedAt: '2026-11-18T16:30:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000007',
+        tripId,
+        date: '2026-11-18',
+        time: '09:00 PM',
+        title: 'Panchavati Dharamshala Advance',
+        amount: 140,
+        category: 'Accommodation',
+        paymentMethod: 'UPI',
+        destination: 'Shirdi',
+        notes: 'Advance booking token',
+        isCashInflow: false,
+        createdAt: '2026-11-18T21:00:00.000Z',
+        updatedAt: '2026-11-18T21:00:00.000Z',
+      },
+
+      // 19 Nov (Day 3 Summary: Total ₹610: Stay ₹300, Food ₹180, Transport ₹100, Darshan ₹30, Others ₹0)
+      {
+        id: '00000000-0000-4000-8007-000000000008',
+        tripId,
+        date: '2026-11-19',
+        time: '08:00 AM',
+        title: 'Grishneshwar Dharamshala Stay',
+        amount: 300,
+        category: 'Accommodation',
+        paymentMethod: 'UPI',
+        destination: 'Grishneshwar',
+        notes: 'Temple Trust Bhakta Niwas room',
+        isCashInflow: false,
+        createdAt: '2026-11-19T08:00:00.000Z',
+        updatedAt: '2026-11-19T08:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000009',
+        tripId,
+        date: '2026-11-19',
+        time: '12:30 PM',
+        title: 'Breakfast & Lunch at Ellora',
+        amount: 180,
+        category: 'Food',
+        paymentMethod: 'Cash',
+        destination: 'Ellora',
+        notes: 'Simple Maharashtrian thali and chai',
+        isCashInflow: false,
+        createdAt: '2026-11-19T12:30:00.000Z',
+        updatedAt: '2026-11-19T12:30:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000010',
+        tripId,
+        date: '2026-11-19',
+        time: '07:00 AM',
+        title: 'MSRTC Bus Shirdi → Ellora / Grishneshwar',
+        amount: 100,
+        category: 'Transport',
+        paymentMethod: 'UPI',
+        destination: 'Grishneshwar',
+        notes: 'Direct state transport bus ticket',
+        isCashInflow: false,
+        createdAt: '2026-11-19T07:00:00.000Z',
+        updatedAt: '2026-11-19T07:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000011',
+        tripId,
+        date: '2026-11-19',
+        time: '09:30 AM',
+        title: 'Grishneshwar Jyotirlinga Puja & Bilva Patra',
+        amount: 30,
+        category: 'Temple / donation',
+        paymentMethod: 'Cash',
+        destination: 'Grishneshwar',
+        notes: 'Bilva leaves, flowers, and holy offering basket',
+        isCashInflow: false,
+        createdAt: '2026-11-19T09:30:00.000Z',
+        updatedAt: '2026-11-19T09:30:00.000Z',
+      },
+
+      // 20 Nov (Total: ₹890)
+      {
+        id: '00000000-0000-4000-8007-000000000012',
+        tripId,
+        date: '2026-11-20',
+        time: '10:00 AM',
+        title: 'Ellora Caves UNESCO Entry & ASI Guide',
+        amount: 380,
+        category: 'Sightseeing',
+        paymentMethod: 'UPI',
+        destination: 'Ellora',
+        notes: 'ASI Kailash Temple and caves entry ticket',
+        isCashInflow: false,
+        createdAt: '2026-11-20T10:00:00.000Z',
+        updatedAt: '2026-11-20T10:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000013',
+        tripId,
+        date: '2026-11-20',
+        time: '08:00 PM',
+        title: 'Nashik Dharamshala Stay',
+        amount: 350,
+        category: 'Accommodation',
+        paymentMethod: 'Cash',
+        destination: 'Nashik',
+        notes: 'Pilgrim stay near Panchavati',
+        isCashInflow: false,
+        createdAt: '2026-11-20T20:00:00.000Z',
+        updatedAt: '2026-11-20T20:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000014',
+        tripId,
+        date: '2026-11-20',
+        time: '09:00 PM',
+        title: 'Dinner & Fresh Fruits in Nashik',
+        amount: 160,
+        category: 'Food',
+        paymentMethod: 'UPI',
+        destination: 'Nashik',
+        notes: 'Traditional dinner and seasonal fruits',
+        isCashInflow: false,
+        createdAt: '2026-11-20T21:00:00.000Z',
+        updatedAt: '2026-11-20T21:00:00.000Z',
+      },
+
+      // 21 Nov (Total: ₹760)
+      {
+        id: '00000000-0000-4000-8007-000000000015',
+        tripId,
+        date: '2026-11-21',
+        time: '09:00 AM',
+        title: 'Trimbakeshwar Special Puja & Rudrabhishek',
+        amount: 400,
+        category: 'Temple / donation',
+        paymentMethod: 'UPI',
+        destination: 'Trimbakeshwar',
+        notes: 'Sanctum sanctorum abhishekam donation receipt',
+        isCashInflow: false,
+        createdAt: '2026-11-21T09:00:00.000Z',
+        updatedAt: '2026-11-21T09:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000016',
+        tripId,
+        date: '2026-11-21',
+        time: '02:00 PM',
+        title: 'State Bus Nashik → Pune',
+        amount: 200,
+        category: 'Transport',
+        paymentMethod: 'UPI',
+        destination: 'Pune',
+        notes: 'MSRTC express bus ticket',
+        isCashInflow: false,
+        createdAt: '2026-11-21T14:00:00.000Z',
+        updatedAt: '2026-11-21T14:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000017',
+        tripId,
+        date: '2026-11-21',
+        time: '06:30 PM',
+        title: 'Pune Evening Snacks & Tea',
+        amount: 100,
+        category: 'Food',
+        paymentMethod: 'Cash',
+        destination: 'Pune',
+        notes: 'Poha and masala chai at Shivajinagar',
+        isCashInflow: false,
+        createdAt: '2026-11-21T18:30:00.000Z',
+        updatedAt: '2026-11-21T18:30:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000018',
+        tripId,
+        date: '2026-11-21',
+        time: '08:00 PM',
+        title: 'Shivaji Nagar Lodging Advance',
+        amount: 60,
+        category: 'Accommodation',
+        paymentMethod: 'UPI',
+        destination: 'Pune',
+        notes: 'Room registration fee',
+        isCashInflow: false,
+        createdAt: '2026-11-21T20:00:00.000Z',
+        updatedAt: '2026-11-21T20:00:00.000Z',
+      },
+
+      // 22 Nov (Total: ₹980)
+      {
+        id: '00000000-0000-4000-8007-000000000019',
+        tripId,
+        date: '2026-11-22',
+        time: '08:00 PM',
+        title: 'Pune / Bhimashankar Dharamshala Stay',
+        amount: 520,
+        category: 'Accommodation',
+        paymentMethod: 'UPI',
+        destination: 'Pune',
+        notes: 'Clean lodge near bus station',
+        isCashInflow: false,
+        createdAt: '2026-11-22T20:00:00.000Z',
+        updatedAt: '2026-11-22T20:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000020',
+        tripId,
+        date: '2026-11-22',
+        time: '07:00 AM',
+        title: 'MSRTC Bus Pune ↔ Bhimashankar',
+        amount: 260,
+        category: 'Transport',
+        paymentMethod: 'UPI',
+        destination: 'Bhimashankar',
+        notes: 'Round trip bus travel to Jyotirlinga',
+        isCashInflow: false,
+        createdAt: '2026-11-22T07:00:00.000Z',
+        updatedAt: '2026-11-22T07:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000021',
+        tripId,
+        date: '2026-11-22',
+        time: '01:30 PM',
+        title: 'Meals & Water Bottles',
+        amount: 100,
+        category: 'Food',
+        paymentMethod: 'UPI',
+        destination: 'Bhimashankar',
+        notes: 'Pilgrim meal and packaged water',
+        isCashInflow: false,
+        createdAt: '2026-11-22T13:30:00.000Z',
+        updatedAt: '2026-11-22T13:30:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000022',
+        tripId,
+        date: '2026-11-22',
+        time: '09:00 PM',
+        title: 'Extra Blanket & Hot Water Cash',
+        amount: 100,
+        category: 'Accommodation',
+        paymentMethod: 'Cash',
+        destination: 'Pune',
+        notes: 'Lodge amenities charge',
+        isCashInflow: false,
+        createdAt: '2026-11-22T21:00:00.000Z',
+        updatedAt: '2026-11-22T21:00:00.000Z',
+      },
+
+      // 23 Nov (Total: ₹850)
+      {
+        id: '00000000-0000-4000-8007-000000000023',
+        tripId,
+        date: '2026-11-23',
+        time: '09:30 AM',
+        title: 'Sleeper Train Pune → Dwarka (Gujarat)',
+        amount: 560,
+        category: 'Transport',
+        paymentMethod: 'UPI',
+        destination: 'Dwarka',
+        notes: 'Indian Railways reservation ticket',
+        isCashInflow: false,
+        createdAt: '2026-11-23T09:30:00.000Z',
+        updatedAt: '2026-11-23T09:30:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000024',
+        tripId,
+        date: '2026-11-23',
+        time: '01:00 PM',
+        title: 'Train Meals & Refreshments',
+        amount: 140,
+        category: 'Food',
+        paymentMethod: 'UPI',
+        destination: 'Dwarka',
+        notes: 'IRCTC pantry meals during journey',
+        isCashInflow: false,
+        createdAt: '2026-11-23T13:00:00.000Z',
+        updatedAt: '2026-11-23T13:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000025',
+        tripId,
+        date: '2026-11-23',
+        time: '06:00 PM',
+        title: 'Transit Tea & Station Porter',
+        amount: 50,
+        category: 'Other',
+        paymentMethod: 'Cash',
+        destination: 'Dwarka',
+        notes: 'Incidental railway station expenses',
+        isCashInflow: false,
+        createdAt: '2026-11-23T18:00:00.000Z',
+        updatedAt: '2026-11-23T18:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000026',
+        tripId,
+        date: '2026-11-23',
+        time: '09:00 PM',
+        title: 'Dwarka Dormitory Early Check-in',
+        amount: 100,
+        category: 'Accommodation',
+        paymentMethod: 'Cash',
+        destination: 'Dwarka',
+        notes: 'Night arrival fee',
+        isCashInflow: false,
+        createdAt: '2026-11-23T21:00:00.000Z',
+        updatedAt: '2026-11-23T21:00:00.000Z',
+      },
+
+      // 24 Nov (Total: ₹670)
+      {
+        id: '00000000-0000-4000-8007-000000000027',
+        tripId,
+        date: '2026-11-24',
+        time: '11:00 AM',
+        title: 'Dwarka Pilgrim Souvenirs & Brass Idol',
+        amount: 500,
+        category: 'Shopping',
+        paymentMethod: 'UPI',
+        destination: 'Dwarka',
+        notes: 'Sacred keepsakes, Dwarkadhish brass idol, and japa mala',
+        isCashInflow: false,
+        createdAt: '2026-11-24T11:00:00.000Z',
+        updatedAt: '2026-11-24T11:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000028',
+        tripId,
+        date: '2026-11-24',
+        time: '04:00 PM',
+        title: 'Emergency Medical Ointment & First Aid',
+        amount: 170,
+        category: 'Other',
+        paymentMethod: 'Cash',
+        destination: 'Dwarka',
+        notes: 'Emergency Reserve - Pain relief balm and foot care for pilgrimage walks',
+        isCashInflow: false,
+        createdAt: '2026-11-24T16:00:00.000Z',
+        updatedAt: '2026-11-24T16:00:00.000Z',
+      },
+    ];
+    await db.expenses.bulkPut(jyotirlingaSeedExpenses);
+  } else if (tripId === TAMIL_NADU_TRIP_ID) {
+    const tamilNaduSeedExpenses: Expense[] = [
+      {
+        id: '00000000-0000-4000-8007-000000000029',
+        tripId,
+        date: '2026-12-10',
+        time: '07:30 PM',
+        title: 'Chennai to Rameswaram Sleeper Train',
+        amount: 1450,
+        category: 'Transport',
+        paymentMethod: 'UPI',
+        destination: 'Rameswaram',
+        notes: 'Rameswaram Express train ticket from Chennai Central',
+        isCashInflow: false,
+        createdAt: '2026-12-10T19:30:00.000Z',
+        updatedAt: '2026-12-10T19:30:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000030',
+        tripId,
+        date: '2026-12-11',
+        time: '09:00 AM',
+        title: 'Rameswaram Dharamshala Stay',
+        amount: 900,
+        category: 'Accommodation',
+        paymentMethod: 'Cash',
+        destination: 'Rameswaram',
+        notes: 'Temple guest house room near East Gopuram',
+        isCashInflow: false,
+        createdAt: '2026-12-11T09:00:00.000Z',
+        updatedAt: '2026-12-11T09:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000031',
+        tripId,
+        date: '2026-12-11',
+        time: '11:30 AM',
+        title: '22 Theerthams holy bath & Special Darshan',
+        amount: 250,
+        category: 'Temple / donation',
+        paymentMethod: 'Cash',
+        destination: 'Rameswaram',
+        notes: 'Ramanathaswamy Temple 22 sacred wells ritual and archana',
+        isCashInflow: false,
+        createdAt: '2026-12-11T11:30:00.000Z',
+        updatedAt: '2026-12-11T11:30:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000032',
+        tripId,
+        date: '2026-12-12',
+        time: '08:00 AM',
+        title: 'Dhanushkodi Jeep / Auto Transit',
+        amount: 350,
+        category: 'Transport',
+        paymentMethod: 'Cash',
+        destination: 'Dhanushkodi',
+        notes: 'Shared 4x4 transit across Ram Setu point and ruins',
+        isCashInflow: false,
+        createdAt: '2026-12-12T08:00:00.000Z',
+        updatedAt: '2026-12-12T08:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000033',
+        tripId,
+        date: '2026-12-13',
+        time: '04:00 PM',
+        title: 'Madurai Meenakshi Darshan & Archana',
+        amount: 400,
+        category: 'Temple / donation',
+        paymentMethod: 'UPI',
+        destination: 'Madurai',
+        notes: 'Special entry and ghee lamp offering',
+        isCashInflow: false,
+        createdAt: '2026-12-13T16:00:00.000Z',
+        updatedAt: '2026-12-13T16:00:00.000Z',
+      },
+      {
+        id: '00000000-0000-4000-8007-000000000034',
+        tripId,
+        date: '2026-12-13',
+        time: '08:00 PM',
+        title: 'Traditional Tamil Meals & Jigarthanda',
+        amount: 480,
+        category: 'Food',
+        paymentMethod: 'UPI',
+        destination: 'Madurai',
+        notes: 'Authentic banana leaf dinner and famous Madurai dessert',
+        isCashInflow: false,
+        createdAt: '2026-12-13T20:00:00.000Z',
+        updatedAt: '2026-12-13T20:00:00.000Z',
+      },
+    ];
+    await db.expenses.bulkPut(tamilNaduSeedExpenses);
+  }
+}
+
+export async function ensureConfirmedDocuments(tripId: string): Promise<void> {
+  const existingCount = await db.documents.where('tripId').equals(tripId).count();
+  if (existingCount > 0) return;
+
+  if (tripId === CONFIRMED_TRIP_ID) {
+    const jyotirlingaSeedDocs: BookingDocument[] = [
+      // 1. Train Ticket: Hyderabad → Shirdi
+      {
+        id: '00000000-0000-4000-8008-000000000001',
+        tripId,
+        title: 'Hyderabad → Shirdi',
+        docType: 'Train Ticket',
+        category: 'Train Ticket',
+        travelDate: '2026-11-17',
+        date: '17 Nov 2026',
+        fileName: 'Hyderabad_Shirdi_Train_Ticket.pdf',
+        fileSize: '286 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        pnr: '8429104821',
+        trainName: 'Secunderabad - Sainagar Shirdi Express',
+        trainNumber: '17002',
+        fromCity: 'Hyderabad',
+        toCity: 'Shirdi',
+        coachSeat: 'S4-32',
+        classType: 'Sleeper (SL)',
+        status: 'Confirmed',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 2. Hotel Stay: Shirdi Accommodation
+      {
+        id: '00000000-0000-4000-8008-000000000002',
+        tripId,
+        title: 'Shirdi Accommodation',
+        docType: 'Hotel Receipt',
+        category: 'Hotel Booking',
+        travelDate: '2026-11-17',
+        date: '17 – 18 Nov 2026',
+        fileName: 'Shirdi_Sai_Sansthan_Stay_Receipt.pdf',
+        fileSize: '412 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'SHIRDI-SAI-BN-4912',
+        status: 'Confirmed',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 3. ID Proof: Aadhaar Card
+      {
+        id: '00000000-0000-4000-8008-000000000003',
+        tripId,
+        title: 'Aadhaar Card (ID Proof)',
+        docType: 'ID Proof',
+        category: 'Identity Document',
+        date: 'Valid Lifetime',
+        fileName: 'Aadhaar_Card_Nikhil_Bontha.pdf',
+        fileSize: '208 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'UIDAI-XXXX-XXXX-9142',
+        status: 'Verified',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 4. Temple Pass: Shirdi Darshan Pass
+      {
+        id: '00000000-0000-4000-8008-000000000004',
+        tripId,
+        title: 'Shirdi Darshan Pass',
+        docType: 'Temple Pass',
+        category: 'Temple Entry',
+        travelDate: '2026-11-18',
+        date: '18 Nov 2026',
+        fileName: 'Shirdi_Sai_Darshan_Pass.pdf',
+        fileSize: '158 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'SSBST-VIP-88210',
+        status: 'Confirmed',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 5. Train Ticket: Nashik → Ujjain Special
+      {
+        id: '00000000-0000-4000-8008-000000000005',
+        tripId,
+        title: 'Nashik → Ujjain Express',
+        docType: 'Train Ticket',
+        category: 'Train Ticket',
+        travelDate: '2026-11-20',
+        date: '20 Nov 2026',
+        fileName: 'Nashik_Ujjain_Train_Ticket.pdf',
+        fileSize: '312 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        pnr: '2398410294',
+        trainName: 'Panchavati / Ujjain Intercity',
+        trainNumber: '11057',
+        fromCity: 'Nashik',
+        toCity: 'Ujjain',
+        coachSeat: 'S2-45',
+        classType: 'Sleeper (SL)',
+        status: 'Confirmed',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 6. Bus Ticket: Shirdi → Nashik State Bus
+      {
+        id: '00000000-0000-4000-8008-000000000006',
+        tripId,
+        title: 'Shirdi → Nashik MSRTC Bus',
+        docType: 'Bus Ticket',
+        category: 'Bus Ticket',
+        travelDate: '2026-11-19',
+        date: '19 Nov 2026',
+        fileName: 'MSRTC_Shirdi_Nashik_Ticket.pdf',
+        fileSize: '194 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'MSRTC-NAS-8812',
+        serviceNumber: 'MH-15-TR-491',
+        fromCity: 'Shirdi',
+        toCity: 'Nashik',
+        status: 'Confirmed',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 7. Flight Ticket: Hyderabad Return Flight Option
+      {
+        id: '00000000-0000-4000-8008-000000000007',
+        tripId,
+        title: 'Ahmedabad → Hyderabad Flight',
+        docType: 'Other',
+        category: 'Flight Ticket',
+        travelDate: '2026-12-05',
+        date: '5 Dec 2026',
+        fileName: 'IndiGo_Flight_Ticket_HYD.pdf',
+        fileSize: '450 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: '6E-482-HYD',
+        fromCity: 'Ahmedabad',
+        toCity: 'Hyderabad',
+        status: 'Confirmed',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 8. Transit Pass: Ujjain → Omkareshwar Shuttle
+      {
+        id: '00000000-0000-4000-8008-000000000008',
+        tripId,
+        title: 'Ujjain → Omkareshwar Shuttle Pass',
+        docType: 'Bus Ticket',
+        category: 'Bus Ticket',
+        travelDate: '2026-11-22',
+        date: '22 Nov 2026',
+        fileName: 'MPSTC_Omkareshwar_Pass.pdf',
+        fileSize: '120 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'MP-SHUTTLE-19',
+        fromCity: 'Ujjain',
+        toCity: 'Omkareshwar',
+        status: 'Confirmed',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 9. Transit Ticket: Somnath Local Ferry & Transit Ticket
+      {
+        id: '00000000-0000-4000-8008-000000000009',
+        tripId,
+        title: 'Somnath Coastal Ferry Pass',
+        docType: 'Other',
+        category: 'Other File',
+        travelDate: '2026-11-28',
+        date: '28 Nov 2026',
+        fileName: 'Somnath_Ferry_Pass.pdf',
+        fileSize: '160 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'GUJ-FERRY-33',
+        status: 'Confirmed',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 10. Hotel Booking: Nashik Bhakta Niwas
+      {
+        id: '00000000-0000-4000-8008-000000000010',
+        tripId,
+        title: 'Nashik Bhakta Niwas Stay',
+        docType: 'Hotel Receipt',
+        category: 'Hotel Booking',
+        travelDate: '2026-11-19',
+        date: '19 – 20 Nov 2026',
+        fileName: 'Nashik_Bhakta_Niwas_Receipt.pdf',
+        fileSize: '385 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'TRIM-BN-2910',
+        status: 'Confirmed',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 11. Hotel Booking: Ujjain Mahakal Dharamshala
+      {
+        id: '00000000-0000-4000-8008-000000000011',
+        tripId,
+        title: 'Ujjain Mahakal Dharamshala',
+        docType: 'Hotel Receipt',
+        category: 'Hotel Booking',
+        travelDate: '2026-11-21',
+        date: '21 – 23 Nov 2026',
+        fileName: 'Ujjain_Mahakal_Dharamshala.pdf',
+        fileSize: '340 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'UJJ-DHARAM-551',
+        status: 'Confirmed',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 12. Hotel Booking: Somnath Trust Sagar Darshan
+      {
+        id: '00000000-0000-4000-8008-000000000012',
+        tripId,
+        title: 'Somnath Trust Sagar Darshan',
+        docType: 'Hotel Receipt',
+        category: 'Hotel Booking',
+        travelDate: '2026-11-27',
+        date: '27 – 29 Nov 2026',
+        fileName: 'Somnath_Trust_Guest_House.pdf',
+        fileSize: '420 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'SOM-TRUST-102',
+        status: 'Confirmed',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 13. ID Proof: Voter Identity Card
+      {
+        id: '00000000-0000-4000-8008-000000000013',
+        tripId,
+        title: 'Voter Identity Card',
+        docType: 'ID Proof',
+        category: 'Identity Document',
+        date: 'Valid Lifetime',
+        fileName: 'Voter_ID_Card.pdf',
+        fileSize: '195 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'ECI-VOT-84910',
+        status: 'Verified',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 14. ID Proof: National Pilgrim Yatri Pass
+      {
+        id: '00000000-0000-4000-8008-000000000014',
+        tripId,
+        title: 'National Pilgrim Yatri Pass',
+        docType: 'ID Proof',
+        category: 'Identity Document',
+        date: 'Nov 2026',
+        fileName: 'National_Pilgrim_Pass.pdf',
+        fileSize: '250 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'YATRI-ID-4401',
+        status: 'Verified',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 15. Important: Emergency Medical & Blood Group Card
+      {
+        id: '00000000-0000-4000-8008-000000000015',
+        tripId,
+        title: 'Emergency Medical & Blood Group Card',
+        docType: 'Other',
+        category: 'Emergency Doc',
+        date: '2026 Edition',
+        fileName: 'Emergency_Medical_Card.pdf',
+        fileSize: '175 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        status: 'Verified',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 16. Important: Yatra Offline Emergency Contacts List
+      {
+        id: '00000000-0000-4000-8008-000000000016',
+        tripId,
+        title: 'Emergency Contacts & Police Helplines',
+        docType: 'Other',
+        category: 'Emergency Doc',
+        date: 'Always Active',
+        fileName: 'Yatra_Emergency_Directory.pdf',
+        fileSize: '145 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        status: 'Verified',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 17. Important: Pilgrimage Travel Insurance Policy
+      {
+        id: '00000000-0000-4000-8008-000000000017',
+        tripId,
+        title: 'Travel Insurance Policy',
+        docType: 'Other',
+        category: 'Important Document',
+        date: '17 Nov – 6 Dec 2026',
+        fileName: 'HDFC_Travel_Insurance_Policy.pdf',
+        fileSize: '520 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'HDFC-ERGO-992384',
+        status: 'Confirmed',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 18. Important: Priest & Temple Trust Directory
+      {
+        id: '00000000-0000-4000-8008-000000000018',
+        tripId,
+        title: 'Priest & Temple Trust Directory',
+        docType: 'Other',
+        category: 'Important Document',
+        date: 'Nov 2026',
+        fileName: 'Priest_Directory_Contacts.pdf',
+        fileSize: '210 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        status: 'Verified',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 19. Important: Shrine Board Official Guidelines & Rules
+      {
+        id: '00000000-0000-4000-8008-000000000019',
+        tripId,
+        title: 'Shrine Board Official Guidelines & Rules',
+        docType: 'Other',
+        category: 'Important Document',
+        date: 'Nov 2026',
+        fileName: 'Shrine_Board_Rules.pdf',
+        fileSize: '310 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        status: 'Verified',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 20. Temple Pass: Ujjain Mahakaleshwar Bhasma Aarti Pass
+      {
+        id: '00000000-0000-4000-8008-000000000020',
+        tripId,
+        title: 'Mahakaleshwar Bhasma Aarti Pass',
+        docType: 'Temple Pass',
+        category: 'Temple Entry',
+        travelDate: '2026-11-22',
+        date: '22 Nov 2026',
+        fileName: 'Ujjain_Bhasma_Aarti_Pass.pdf',
+        fileSize: '185 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'MAHAKAL-VIP-773',
+        status: 'Confirmed',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 21. Other File: 12 Jyotirlinga Complete Route Map
+      {
+        id: '00000000-0000-4000-8008-000000000021',
+        tripId,
+        title: '12 Jyotirlinga Complete Route Map',
+        docType: 'Other',
+        category: 'Other File',
+        date: 'High-Res Map',
+        fileName: 'Jyotirlinga_Circuit_Map.pdf',
+        fileSize: '620 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        status: 'Verified',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 22. Other File: Daily Puja Mantra & Stotra Sangrah
+      {
+        id: '00000000-0000-4000-8008-000000000022',
+        tripId,
+        title: 'Daily Puja Mantra & Stotra Sangrah',
+        docType: 'Other',
+        category: 'Other File',
+        date: 'Devotional Audio/Text',
+        fileName: 'Shiva_Stotra_Sangrah.pdf',
+        fileSize: '380 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        status: 'Verified',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 23. Other File: Yatra Luggage & Packing Checklist PDF
+      {
+        id: '00000000-0000-4000-8008-000000000023',
+        tripId,
+        title: 'Yatra Luggage & Packing Checklist PDF',
+        docType: 'Other',
+        category: 'Other File',
+        date: 'Checklist',
+        fileName: 'Yatra_Luggage_Checklist.pdf',
+        fileSize: '190 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        status: 'Verified',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+      // 24. Other File: Pilgrimage Expense Tracker Offline Sheet
+      {
+        id: '00000000-0000-4000-8008-000000000024',
+        tripId,
+        title: 'Pilgrimage Expense Tracker Offline Sheet',
+        docType: 'Other',
+        category: 'Other File',
+        date: 'Summary Sheet',
+        fileName: 'Expense_Ledger_Template.pdf',
+        fileSize: '240 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        status: 'Verified',
+        createdAt: '2026-10-24T00:00:00.000Z',
+        updatedAt: '2026-10-24T00:00:00.000Z',
+      },
+    ];
+    await db.documents.bulkPut(jyotirlingaSeedDocs);
+  } else if (tripId === TAMIL_NADU_TRIP_ID) {
+    const tamilNaduSeedDocs: BookingDocument[] = [
+      // 1. Train Ticket: Chennai Central → Madurai Express
+      {
+        id: '00000000-0000-4000-8009-000000000001',
+        tripId,
+        title: 'Chennai Central → Madurai Express',
+        docType: 'Train Ticket',
+        category: 'Train Ticket',
+        travelDate: '2026-12-10',
+        date: '10 Dec 2026',
+        fileName: 'Pandian_Express_Ticket.pdf',
+        fileSize: '310 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        pnr: '4591028472',
+        trainName: 'Pandian Superfast Express',
+        trainNumber: '12637',
+        fromCity: 'Chennai Central',
+        toCity: 'Madurai',
+        coachSeat: 'S3-22',
+        classType: 'Sleeper (SL)',
+        status: 'Confirmed',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      // 2. Hotel Stay: Madurai TTDC Hotel
+      {
+        id: '00000000-0000-4000-8009-000000000002',
+        tripId,
+        title: 'Madurai TTDC Hotel Stay',
+        docType: 'Hotel Receipt',
+        category: 'Hotel Booking',
+        travelDate: '2026-12-11',
+        date: '11 – 12 Dec 2026',
+        fileName: 'TTDC_Madurai_Hotel_Receipt.pdf',
+        fileSize: '390 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'TTDC-MAD-1182',
+        status: 'Confirmed',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      // 3. ID Proof: Aadhaar Card
+      {
+        id: '00000000-0000-4000-8009-000000000003',
+        tripId,
+        title: 'Aadhaar Card (Tamil Nadu Yatra Copy)',
+        docType: 'ID Proof',
+        category: 'Identity Document',
+        date: 'Valid Lifetime',
+        fileName: 'Aadhaar_Card_Copy.pdf',
+        fileSize: '208 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'UIDAI-XXXX-XXXX-9142',
+        status: 'Verified',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      // 4. Temple Pass: Madurai Meenakshi Amman Darshan Pass
+      {
+        id: '00000000-0000-4000-8009-000000000004',
+        tripId,
+        title: 'Madurai Meenakshi Special Darshan Pass',
+        docType: 'Temple Pass',
+        category: 'Temple Entry',
+        travelDate: '2026-12-11',
+        date: '11 Dec 2026',
+        fileName: 'Meenakshi_Amman_Special_Pass.pdf',
+        fileSize: '180 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'MEENAKSHI-DARSHAN-992',
+        status: 'Confirmed',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      // 5. Temple Pass: Rameswaram 22 Theerthams Holy Bath Token
+      {
+        id: '00000000-0000-4000-8009-000000000005',
+        tripId,
+        title: 'Rameswaram 22 Theerthams Bath Token',
+        docType: 'Temple Pass',
+        category: 'Temple Entry',
+        travelDate: '2026-12-12',
+        date: '12 Dec 2026',
+        fileName: 'Rameswaram_22_Theerthams_Token.pdf',
+        fileSize: '140 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'RAM-22-THEERTH-410',
+        status: 'Confirmed',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      // 6. Bus Ticket: Madurai → Rameswaram SETC Express Bus
+      {
+        id: '00000000-0000-4000-8009-000000000006',
+        tripId,
+        title: 'Madurai → Rameswaram SETC Bus',
+        docType: 'Bus Ticket',
+        category: 'Bus Ticket',
+        travelDate: '2026-12-12',
+        date: '12 Dec 2026',
+        fileName: 'SETC_Madurai_Rameswaram_Bus.pdf',
+        fileSize: '195 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'SETC-TN-9921',
+        fromCity: 'Madurai',
+        toCity: 'Rameswaram',
+        status: 'Confirmed',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      // 7. Hotel Stay: Rameswaram Temple Guest House
+      {
+        id: '00000000-0000-4000-8009-000000000007',
+        tripId,
+        title: 'Rameswaram Temple Guest House',
+        docType: 'Hotel Receipt',
+        category: 'Hotel Booking',
+        travelDate: '2026-12-12',
+        date: '12 – 13 Dec 2026',
+        fileName: 'Rameswaram_Guest_House.pdf',
+        fileSize: '345 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        bookingRef: 'RAM-GH-8821',
+        status: 'Confirmed',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      // 8. Important: Tamil Nadu Temple Guidelines & Dress Code
+      {
+        id: '00000000-0000-4000-8009-000000000008',
+        tripId,
+        title: 'Tamil Nadu Temple Guidelines & Dress Code',
+        docType: 'Other',
+        category: 'Important Document',
+        date: 'Dec 2026',
+        fileName: 'TN_HRCE_Temple_Guidelines.pdf',
+        fileSize: '220 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        status: 'Verified',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      // 9. Important: Emergency Contact & Medical Details
+      {
+        id: '00000000-0000-4000-8009-000000000009',
+        tripId,
+        title: 'Emergency Contact & Medical Details',
+        docType: 'Other',
+        category: 'Emergency Doc',
+        date: 'Always Active',
+        fileName: 'TN_Yatra_Emergency_Contact.pdf',
+        fileSize: '175 KB',
+        fileType: 'application/pdf',
+        offlineCached: true,
+        isOfflineAvailable: true,
+        status: 'Verified',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    ];
+    await db.documents.bulkPut(tamilNaduSeedDocs);
+  }
 }
 
 export interface PrototypeCleanupResult {
@@ -534,6 +1830,28 @@ export interface PrototypeCleanupResult {
  * Never clears entire tables or stores.
  */
 export async function cleanPersistedPrototypeRecords(activeTripId: string = CONFIRMED_TRIP_ID): Promise<PrototypeCleanupResult> {
+  if (activeTripId !== CONFIRMED_TRIP_ID) {
+    return {
+      deletedDocumentIds: [],
+      deletedExpenseIds: [],
+      deletedTransportIds: [],
+      deletedAccommodationIds: [],
+      deletedPlaceIds: [],
+      deletedChecklistIds: [],
+      deletedSyncQueueIds: [],
+      preservedRecordCounts: {
+        itineraryDays: 0,
+        itineraryTasks: 0,
+        transportLegs: 0,
+        accommodations: 0,
+        places: 0,
+        checklists: 0,
+        notes: 0,
+        expenses: 0,
+        documents: 0,
+      },
+    };
+  }
   const result: PrototypeCleanupResult = {
     deletedDocumentIds: [],
     deletedExpenseIds: [],
@@ -659,45 +1977,424 @@ export async function cleanPersistedPrototypeRecords(activeTripId: string = CONF
 
 export async function initializeDatabase(): Promise<Trip> {
   const existingTrips = await db.trips.toArray();
-  let active = existingTrips.find(t => t.isActive) || existingTrips[0];
-  if (!active) {
-    active = {
+  // 1. Ensure the canonical Jyotirlinga trip always exists in db.trips
+  let jyotirlingaTrip = existingTrips.find(t => t.id === CONFIRMED_TRIP_ID);
+  if (!jyotirlingaTrip) {
+    jyotirlingaTrip = {
       id: CONFIRMED_TRIP_ID,
       ...CONFIRMED_PILGRIMAGE_TRIP,
+      title: '2026 Jyotirlinga Yatra',
+      status: 'completed',
+      coverImage: '/images/flow/card1-photo.jpg',
+      tags: ['Jyotirlingas', 'Temples', 'Heritage', 'Nature'],
+      memoriesCount: 482,
+      placesCount: 19,
     };
-    await db.trips.put(active);
+    await db.trips.put(jyotirlingaTrip);
   } else {
-    // Ensure vital route properties while strictly preserving all user-set budgets and allocations
     let needsSave = false;
-    if (!active.title) {
-      active.title = 'Complete Jyotirlinga Pilgrimage';
+    if (!jyotirlingaTrip.title || jyotirlingaTrip.title === 'Complete Jyotirlinga Pilgrimage' || jyotirlingaTrip.title === 'Jyotirlinga & Sacred Temples Pilgrimage' || jyotirlingaTrip.title === 'Confirmed Jyotirlinga Yatra') {
+      jyotirlingaTrip.title = '2026 Jyotirlinga Yatra';
       needsSave = true;
     }
-    if (!active.origin) {
-      active.origin = 'Hyderabad, Telangana';
+    if (!jyotirlingaTrip.status) {
+      jyotirlingaTrip.status = 'completed';
       needsSave = true;
     }
-    if (!active.destination) {
-      active.destination = 'Khammam, Telangana';
+    if (!jyotirlingaTrip.coverImage || jyotirlingaTrip.coverImage.includes('page02-my-trips')) {
+      jyotirlingaTrip.coverImage = '/images/flow/card1-photo.jpg';
+      needsSave = true;
+    }
+    if (!jyotirlingaTrip.tags) {
+      jyotirlingaTrip.tags = ['Jyotirlingas', 'Temples', 'Heritage', 'Nature'];
+      needsSave = true;
+    }
+    if (!jyotirlingaTrip.memoriesCount) {
+      jyotirlingaTrip.memoriesCount = 482;
+      needsSave = true;
+    }
+    if (!jyotirlingaTrip.placesCount) {
+      jyotirlingaTrip.placesCount = 19;
+      needsSave = true;
+    }
+    if (!jyotirlingaTrip.totalBudget || jyotirlingaTrip.totalBudget === 0) {
+      jyotirlingaTrip.totalBudget = 10000;
+      jyotirlingaTrip.emergencyReserve = 1000;
+      jyotirlingaTrip.openingCash = 2000;
+      jyotirlingaTrip.totalUpiAmount = 7000;
       needsSave = true;
     }
     if (needsSave) {
-      await db.trips.put(active);
+      await db.trips.put(jyotirlingaTrip);
     }
   }
 
-  // Ensure genuine itinerary days, activities, planned transport, accommodations, places, and notes persist in database
-  await ensureConfirmedItinerary(active.id);
-  await ensureConfirmedTransport(active.id);
-  await ensureConfirmedAccommodation(active.id);
-  await ensureConfirmedPlaces(active.id);
-  await ensureConfirmedChecklists(active.id);
-  await ensureConfirmedNotes(active.id);
+  // 1b. Ensure the canonical 2026 Tamil Nadu Temple Yatra trip exists
+  let tamilNaduTrip = existingTrips.find(t => t.id === TAMIL_NADU_TRIP_ID);
+  if (!tamilNaduTrip) {
+    tamilNaduTrip = {
+      id: TAMIL_NADU_TRIP_ID,
+      title: '2026 Tamil Nadu Temple Yatra',
+      origin: 'Chennai / Rameswaram',
+      destination: 'Kanyakumari, Tamil Nadu',
+      startDate: '2026-12-10',
+      endDate: '2026-12-18',
+      status: 'planning',
+      coverImage: '/images/flow/page04-trip-overview.jpg',
+      description: 'Sacred Tamil Nadu Temple Yatra across Rameswaram, Madurai Meenakshi, Thanjavur Brihadisvara, and Kanyakumari.',
+      tags: ['Temples', 'Heritage', 'Coast', 'Culture'],
+      totalBudget: 12000,
+      emergencyReserve: 1500,
+      openingCash: 1500,
+      totalUpiAmount: 9000,
+      memoriesCount: 231,
+      placesCount: 4,
+      isActive: false,
+      createdAt: '2026-11-20T00:00:00.000Z',
+      updatedAt: '2026-11-20T00:00:00.000Z',
+    };
+    await db.trips.put(tamilNaduTrip);
 
-  // Perform non-destructive surgical cleanup of prototype records
-  await cleanPersistedPrototypeRecords(active.id);
+    // Seed initial 9 itinerary days for Tamil Nadu if empty
+    const tnDaysCount = await db.itineraryDays.where('tripId').equals(TAMIL_NADU_TRIP_ID).count();
+    if (tnDaysCount === 0) {
+      const tnSchedule = [
+        { day: 1, title: 'Arrival in Chennai & Train to Rameswaram', date: '2026-12-10', theme: 'Transit & Heritage' },
+        { day: 2, title: 'Rameswaram Ramanathaswamy Darshan & 22 Theerthams', date: '2026-12-11', theme: 'Jyotirlinga Darshan' },
+        { day: 3, title: 'Dhanushkodi Ruins & Ram Setu Sacred Point', date: '2026-12-12', theme: 'Coastal Heritage' },
+        { day: 4, title: 'Travel to Madurai & Evening Meenakshi Darshan', date: '2026-12-13', theme: 'Temple Architecture' },
+        { day: 5, title: 'Thiruparankundram Murugan Temple & Madurai Heritage', date: '2026-12-14', theme: 'Sacred Sites' },
+        { day: 6, title: 'Thanjavur Brihadisvara Great Living Chola Temple', date: '2026-12-15', theme: 'UNESCO World Heritage' },
+        { day: 7, title: 'Tiruchirappalli Sri Ranganathaswamy & Rockfort', date: '2026-12-16', theme: 'Ancient Griva & River Cauvery' },
+        { day: 8, title: 'Travel to Kanyakumari & Devi Kanya Kumari Darshan', date: '2026-12-17', theme: 'Triveni Sangam' },
+        { day: 9, title: 'Vivekananda Rock Memorial & Return Journey', date: '2026-12-18', theme: 'Meditation & Departure' },
+      ];
+      for (const item of tnSchedule) {
+        await db.itineraryDays.add({
+          id: `tn-day-${item.day}`,
+          tripId: TAMIL_NADU_TRIP_ID,
+          dayNumber: item.day,
+          date: item.date,
+          title: item.title,
+          subtitle: item.theme,
+          themeType: 'Temple',
+          status: 'Planned',
+          tasks: [],
+          details: '',
+          createdAt: '2026-11-20T00:00:00.000Z',
+          updatedAt: '2026-11-20T00:00:00.000Z',
+        });
+      }
+    }
+  }
 
-  return active;
+  // Ensure genuine itinerary days, activities, planned transport, accommodations, places, and notes persist for Jyotirlinga
+  await ensureConfirmedItinerary(CONFIRMED_TRIP_ID);
+  await ensureConfirmedTransport(CONFIRMED_TRIP_ID);
+  await ensureConfirmedAccommodation(CONFIRMED_TRIP_ID);
+  await ensureConfirmedAccommodation(TAMIL_NADU_TRIP_ID);
+  await ensureConfirmedPlaces(CONFIRMED_TRIP_ID);
+  await ensureConfirmedChecklists(CONFIRMED_TRIP_ID);
+  await ensureConfirmedNotes(CONFIRMED_TRIP_ID);
+
+  // Perform non-destructive surgical cleanup of prototype records for Jyotirlinga
+  await cleanPersistedPrototypeRecords(CONFIRMED_TRIP_ID);
+
+  // Ensure genuine seeded expenses for both canonical trips (isolated and independent)
+  await ensureConfirmedExpenses(CONFIRMED_TRIP_ID);
+  await ensureConfirmedExpenses(TAMIL_NADU_TRIP_ID);
+
+  // Ensure genuine seeded documents for both canonical trips (isolated and independent)
+  await ensureConfirmedDocuments(CONFIRMED_TRIP_ID);
+  await ensureConfirmedDocuments(TAMIL_NADU_TRIP_ID);
+
+  // 2. Resolve which trip is active
+  let targetActiveId: string | null = null;
+  if (typeof window !== 'undefined') {
+    try {
+      targetActiveId = localStorage.getItem('yatra_active_trip_id');
+    } catch {}
+  }
+  if (!targetActiveId) {
+    const metaActive = await db.meta.get('activeTripId');
+    targetActiveId = metaActive?.value || null;
+  }
+
+  let activeTrip = targetActiveId ? await db.trips.get(targetActiveId) : null;
+  if (!activeTrip) {
+    activeTrip = existingTrips.find(t => t.isActive) || jyotirlingaTrip;
+  }
+
+  await setActiveTripId(activeTrip.id);
+  return activeTrip;
+}
+
+/**
+ * Multi-Trip Management Utilities
+ */
+
+export async function getAllTrips(): Promise<Trip[]> {
+  const trips = await db.trips.toArray();
+  // Ensure Jyotirlinga trip is always included if database was just created
+  if (trips.length === 0) {
+    const jTrip: Trip = {
+      id: CONFIRMED_TRIP_ID,
+      ...CONFIRMED_PILGRIMAGE_TRIP,
+      status: 'active',
+    };
+    await db.trips.put(jTrip);
+    return [jTrip];
+  }
+  return trips.sort((a, b) => {
+    // Keep active trip first, or sort by createdAt descending
+    if (a.isActive && !b.isActive) return -1;
+    if (!a.isActive && b.isActive) return 1;
+    return (b.createdAt || '').localeCompare(a.createdAt || '');
+  });
+}
+
+export async function getActiveTripId(): Promise<string> {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem('yatra_active_trip_id');
+      if (saved) return saved;
+    } catch {}
+  }
+  const meta = await db.meta.get('activeTripId');
+  if (meta?.value) return meta.value;
+  const allTrips = await db.trips.toArray();
+  const active = allTrips.find(t => t.isActive) || allTrips[0];
+  return active?.id || CONFIRMED_TRIP_ID;
+}
+
+export async function setActiveTripId(tripId: string): Promise<void> {
+  const now = new Date().toISOString();
+  await db.transaction('rw', [db.trips, db.meta], async () => {
+    const trips = await db.trips.toArray();
+    for (const t of trips) {
+      const shouldBeActive = t.id === tripId;
+      if (t.isActive !== shouldBeActive) {
+        await db.trips.update(t.id, { isActive: shouldBeActive, updatedAt: now });
+      }
+    }
+    await db.meta.put({
+      key: 'activeTripId',
+      value: tripId,
+      updatedAt: now,
+    });
+  });
+
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem('yatra_active_trip_id', tripId);
+      const tripObj = await db.trips.get(tripId);
+      if (tripObj) {
+        localStorage.setItem('yatra_persisted_trip', JSON.stringify(tripObj));
+      }
+    } catch {}
+  }
+}
+
+export function calculateDaysBetween(startDateStr: string, endDateStr: string): number {
+  if (!startDateStr || !endDateStr) return 1;
+  const parts1 = startDateStr.split('-').map(Number);
+  const parts2 = endDateStr.split('-').map(Number);
+  const d1 = Date.UTC(parts1[0], parts1[1] - 1, parts1[2]);
+  const d2 = Date.UTC(parts2[0], parts2[1] - 1, parts2[2]);
+  const diffDays = Math.round((d2 - d1) / (1000 * 60 * 60 * 24)) + 1;
+  return Math.min(60, Math.max(1, diffDays));
+}
+
+export function addDaysToDateString(startDateStr: string, daysToAdd: number): string {
+  const parts = startDateStr.split('-').map(Number);
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + daysToAdd));
+  return d.toISOString().slice(0, 10);
+}
+
+import { TripLifecycleStatus } from '@/types/trip';
+
+export interface CreateCustomTripParams {
+  title: string;
+  origin: string;
+  destination: string;
+  startDate: string;
+  endDate: string;
+  totalBudget?: number;
+  emergencyReserve?: number;
+  openingCash?: number;
+  totalUpiAmount?: number;
+  travelStyle?: string;
+  notes?: string;
+  description?: string;
+  coverImage?: string;
+  tags?: string[];
+  status?: TripLifecycleStatus;
+}
+
+export async function createCustomTrip(params: CreateCustomTripParams): Promise<Trip> {
+  const newTripId = generateUUID();
+  const now = new Date().toISOString();
+  const numDays = calculateDaysBetween(params.startDate, params.endDate);
+
+  const newTrip: Trip = {
+    id: newTripId,
+    title: params.title.trim(),
+    origin: params.origin.trim(),
+    destination: params.destination.trim(),
+    startDate: params.startDate,
+    endDate: params.endDate,
+    totalBudget: params.totalBudget || 0,
+    emergencyReserve: params.emergencyReserve || 0,
+    openingCash: params.openingCash || 0,
+    totalUpiAmount: params.totalUpiAmount || 0,
+    travelStyle: params.travelStyle || 'Solo, budget-friendly pilgrimage',
+    notes: params.notes || '',
+    description: params.description || '',
+    coverImage: params.coverImage || '/images/flow/page04-trip-overview.jpg',
+    tags: params.tags || ['Pilgrimage', 'Sacred Yatra'],
+    isActive: true,
+    status: params.status || 'planning',
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // Generate blank itinerary days for the trip
+  const days: ItineraryDay[] = [];
+  for (let i = 1; i <= numDays; i++) {
+    const dayDate = addDaysToDateString(params.startDate, i - 1);
+    let dayTitle = `Day ${i}`;
+    let location = params.origin;
+    if (i === 1) {
+      dayTitle = `Day 1 · ${params.origin} Departure`;
+      location = params.origin;
+    } else if (i === numDays) {
+      dayTitle = `Day ${i} · ${params.destination} Arrival`;
+      location = params.destination;
+    } else {
+      dayTitle = `Day ${i} · Transit & Darshan`;
+      location = `${params.origin} → ${params.destination}`;
+    }
+
+    days.push({
+      id: generateUUID(),
+      tripId: newTripId,
+      dayNumber: i,
+      date: dayDate,
+      title: dayTitle,
+      location,
+      themeType: 'Temple',
+      status: 'Planned',
+      planningStatus: 'Estimated',
+      tasks: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  await db.transaction('rw', [db.trips, db.itineraryDays, db.meta, db.syncQueue], async () => {
+    // Deactivate previous active trips
+    const existing = await db.trips.toArray();
+    for (const t of existing) {
+      if (t.isActive) {
+        await db.trips.update(t.id, { isActive: false, updatedAt: now });
+      }
+    }
+    await db.trips.put(newTrip);
+    await db.itineraryDays.bulkPut(days);
+    await db.meta.put({
+      key: 'activeTripId',
+      value: newTripId,
+      updatedAt: now,
+    });
+  });
+
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem('yatra_active_trip_id', newTripId);
+      localStorage.setItem('yatra_persisted_trip', JSON.stringify(newTrip));
+    } catch {}
+  }
+
+  await queueOfflineChange('trips', 'insert', newTrip.id, newTrip);
+  return newTrip;
+}
+
+export async function deleteCustomTrip(tripId: string): Promise<boolean> {
+  if (tripId === CONFIRMED_TRIP_ID) {
+    throw new Error('The confirmed Jyotirlinga pilgrimage trip is protected and cannot be deleted.');
+  }
+
+  await db.transaction('rw', [
+    db.trips,
+    db.itineraryDays,
+    db.itineraryItems,
+    db.expenses,
+    db.bookings,
+    db.documents,
+    db.transportLegs,
+    db.accommodations,
+    db.places,
+    db.checklists,
+    db.notes,
+    db.syncQueue,
+    db.meta,
+  ], async () => {
+    await db.trips.delete(tripId);
+    await db.itineraryDays.where('tripId').equals(tripId).delete();
+    await db.itineraryItems.where('tripId').equals(tripId).delete();
+    await db.expenses.where('tripId').equals(tripId).delete();
+    await db.bookings.where('tripId').equals(tripId).delete();
+    await db.documents.where('tripId').equals(tripId).delete();
+    await db.transportLegs.where('tripId').equals(tripId).delete();
+    await db.accommodations.where('tripId').equals(tripId).delete();
+    await db.places.where('tripId').equals(tripId).delete();
+    await db.checklists.where('tripId').equals(tripId).delete();
+    await db.notes.where('tripId').equals(tripId).delete();
+
+    // Check if active trip was deleted
+    const currentActive = await db.meta.get('activeTripId');
+    if (currentActive?.value === tripId) {
+      await db.trips.update(CONFIRMED_TRIP_ID, { isActive: true, updatedAt: new Date().toISOString() });
+      await db.meta.put({
+        key: 'activeTripId',
+        value: CONFIRMED_TRIP_ID,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  });
+
+  if (typeof window !== 'undefined') {
+    try {
+      const current = localStorage.getItem('yatra_active_trip_id');
+      if (current === tripId) {
+        localStorage.setItem('yatra_active_trip_id', CONFIRMED_TRIP_ID);
+        const jTrip = await db.trips.get(CONFIRMED_TRIP_ID);
+        if (jTrip) localStorage.setItem('yatra_persisted_trip', JSON.stringify(jTrip));
+      }
+    } catch {}
+  }
+
+  await queueOfflineChange('trips', 'delete', tripId, { id: tripId });
+  return true;
+}
+
+export async function updateTripStatus(tripId: string, status: TripLifecycleStatus): Promise<Trip> {
+  const now = new Date().toISOString();
+  await db.trips.update(tripId, { status, updatedAt: now });
+  const updated = await db.trips.get(tripId);
+  if (!updated) throw new Error(`Trip ${tripId} not found`);
+
+  if (typeof window !== 'undefined') {
+    try {
+      const activeId = localStorage.getItem('yatra_active_trip_id');
+      if (activeId === tripId) {
+        localStorage.setItem('yatra_persisted_trip', JSON.stringify(updated));
+      }
+    } catch {}
+  }
+
+  await queueOfflineChange('trips', 'update', tripId, { status, updatedAt: now });
+  return updated;
 }
 
 export async function resetToDefaultData(): Promise<Trip> {
@@ -855,14 +2552,17 @@ export async function deleteSyncQueueItem(id: string): Promise<void> {
  */
 export async function getFullTripData(tripId: string) {
   let trip = await db.trips.get(tripId);
+  const allTrips = await db.trips.toArray();
   if (!trip) {
-    const allTrips = await db.trips.toArray();
-    trip = allTrips.find(t => t.isActive) || allTrips[0] || INITIAL_TRIP;
+    trip = allTrips.find(t => t.isActive) || allTrips.find(t => t.id === CONFIRMED_TRIP_ID) || allTrips[0] || INITIAL_TRIP;
     tripId = trip.id;
   }
 
+  const isConfirmedTrip = tripId === CONFIRMED_TRIP_ID;
+  const isOnlyTrip = allTrips.length <= 1;
+
   let rawDays = await db.itineraryDays.where('tripId').equals(tripId).sortBy('dayNumber');
-  if (rawDays.length === 0) {
+  if (rawDays.length === 0 && isConfirmedTrip && isOnlyTrip) {
     const allDays = await db.itineraryDays.toArray();
     if (allDays.length > 0) {
       rawDays = allDays.sort((a, b) => a.dayNumber - b.dayNumber);
@@ -870,36 +2570,36 @@ export async function getFullTripData(tripId: string) {
   }
 
   let items = await db.itineraryItems.where('tripId').equals(tripId).sortBy('sortOrder');
-  if (items.length === 0) {
+  if (items.length === 0 && isConfirmedTrip && isOnlyTrip) {
     const allItems = await db.itineraryItems.toArray();
     if (allItems.length > 0) items = allItems;
   }
 
   let expenses = await db.expenses.where('tripId').equals(tripId).reverse().sortBy('date');
-  if (expenses.length === 0) {
+  if (expenses.length === 0 && isConfirmedTrip && isOnlyTrip) {
     const allExpenses = await db.expenses.toArray();
-    if (allExpenses.length > 0) {
+    if (allExpenses.length > 0 && allExpenses.every(e => !e.tripId || e.tripId === CONFIRMED_TRIP_ID)) {
       expenses = allExpenses.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     }
   }
 
   let bookings = await db.bookings.where('tripId').equals(tripId).toArray();
-  if (bookings.length === 0) {
+  if (bookings.length === 0 && isConfirmedTrip && isOnlyTrip) {
     const allBookings = await db.bookings.toArray();
-    if (allBookings.length > 0) bookings = allBookings;
+    if (allBookings.length > 0 && allBookings.every(b => !b.tripId || b.tripId === CONFIRMED_TRIP_ID)) bookings = allBookings;
   }
 
   let documents = await db.documents.where('tripId').equals(tripId).toArray();
-  if (documents.length === 0) {
+  if (documents.length === 0 && isConfirmedTrip && isOnlyTrip) {
     const allDocs = await db.documents.toArray();
-    if (allDocs.length > 0) documents = allDocs;
+    if (allDocs.length > 0 && allDocs.every(d => !d.tripId || d.tripId === CONFIRMED_TRIP_ID)) documents = allDocs;
   }
 
   const deletedTransportIds = await getUserDeletedTransportIds();
   let transportLegs = await db.transportLegs.where('tripId').equals(tripId).toArray();
-  if (transportLegs.length === 0) {
+  if (transportLegs.length === 0 && isConfirmedTrip) {
     const allTransport = await db.transportLegs.toArray();
-    if (allTransport.length > 0) {
+    if (allTransport.length > 0 && isOnlyTrip) {
       transportLegs = allTransport;
     } else {
       const userCleared = await db.meta.get('transport_user_cleared');
@@ -913,9 +2613,9 @@ export async function getFullTripData(tripId: string) {
 
   const deletedStayIds = await getUserDeletedStayIds();
   let accommodations = await db.accommodations.where('tripId').equals(tripId).toArray();
-  if (accommodations.length === 0) {
+  if (accommodations.length === 0 && isConfirmedTrip) {
     const allStays = await db.accommodations.toArray();
-    if (allStays.length > 0) {
+    if (allStays.length > 0 && isOnlyTrip) {
       accommodations = allStays;
     } else if (deletedStayIds.size === 0) {
       accommodations = getConfirmedAccommodationStays(tripId);
@@ -925,9 +2625,9 @@ export async function getFullTripData(tripId: string) {
   accommodations = accommodations.filter(s => !deletedStayIds.has(s.id));
 
   let places = await db.places.where('tripId').equals(tripId).toArray();
-  if (places.length === 0) {
+  if (places.length === 0 && isConfirmedTrip) {
     const allPlaces = await db.places.toArray();
-    if (allPlaces.length > 0) {
+    if (allPlaces.length > 0 && isOnlyTrip) {
       places = allPlaces;
     } else {
       places = getConfirmedPlaces(tripId);
@@ -935,15 +2635,15 @@ export async function getFullTripData(tripId: string) {
   }
 
   let checklists = await db.checklists.where('tripId').equals(tripId).sortBy('sortOrder');
-  if (checklists.length === 0) {
+  if (checklists.length === 0 && isConfirmedTrip && isOnlyTrip) {
     const allChecklists = await db.checklists.toArray();
-    if (allChecklists.length > 0) checklists = allChecklists;
+    if (allChecklists.length > 0 && allChecklists.every(c => !c.tripId || c.tripId === CONFIRMED_TRIP_ID)) checklists = allChecklists;
   }
 
   let notes = await db.notes.where('tripId').equals(tripId).reverse().sortBy('updatedAt');
-  if (notes.length === 0) {
+  if (notes.length === 0 && isConfirmedTrip && isOnlyTrip) {
     const allNotes = await db.notes.toArray();
-    if (allNotes.length > 0) notes = allNotes;
+    if (allNotes.length > 0 && allNotes.every(n => !n.tripId || n.tripId === CONFIRMED_TRIP_ID)) notes = allNotes;
   }
 
   // Attach tasks to respective days

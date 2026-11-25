@@ -40,7 +40,15 @@ import {
   unrecordDeletedTransport,
   CONFIRMED_PILGRIMAGE_TRIP,
   CONFIRMED_TRIP_ID,
+  TAMIL_NADU_TRIP_ID,
   deleteSyncQueueItem,
+  getAllTrips,
+  getActiveTripId,
+  setActiveTripId,
+  createCustomTrip,
+  deleteCustomTrip,
+  updateTripStatus,
+  CreateCustomTripParams,
 } from '@/lib/db';
 import {
   CONFIRMED_ITINERARY_DAYS,
@@ -64,10 +72,18 @@ import { DocumentsView } from '@/components/views/DocumentsView';
 import { AccommodationView } from '@/components/views/AccommodationView';
 import { MoreView } from '@/components/views/MoreView';
 import { PlacesScreen } from '@/components/views/PlacesView';
+import { MyTripsView } from '@/components/views/MyTripsView';
+import { SplashView } from '@/components/views/SplashView';
+import { MyTripsLandingView } from '@/components/views/MyTripsLandingView';
+import { CreateTripView } from '@/components/views/CreateTripView';
+import { TripOverviewView } from '@/components/views/TripOverviewView';
+import { TripSwitcherView } from '@/components/views/TripSwitcherView';
+import { TripHistoryView } from '@/components/views/TripHistoryView';
 import { SyncInspectorModal } from '@/components/modals/SyncInspectorModal';
 import { SyncFailureModal } from '@/components/modals/SyncFailureModal';
 import { ConfirmModal, ConfirmModalProps } from '@/components/modals/ConfirmModal';
 import { AlertModal, AlertModalProps } from '@/components/modals/AlertModal';
+import { ProfileModal } from '@/components/modals/ProfileModal';
 import { SyncTableDetail } from '@/lib/sync';
 import {
   syncStayExpense,
@@ -86,6 +102,8 @@ import {
   ActivityModal,
   StayModal,
   NoteModal,
+  CreateTripModal,
+  TripSwitcherModal,
 } from '@/components/Modals';
 
 // Error Boundary to prevent any single view crash from freezing the application
@@ -159,6 +177,46 @@ export default function YatraApp() {
   const [places, setPlaces] = useState<Place[]>(() => getConfirmedPlaces(CONFIRMED_TRIP_ID));
   const [checklists, setChecklists] = useState<ChecklistItem[]>([]);
   const [notes, setNotes] = useState<TripNote[]>([]);
+  const [allTrips, setAllTrips] = useState<Trip[]>([
+    {
+      id: CONFIRMED_TRIP_ID,
+      ...CONFIRMED_PILGRIMAGE_TRIP,
+      title: '2026 Jyotirlinga Yatra',
+      status: 'completed',
+      coverImage: '/images/flow/page02-my-trips.jpg',
+      memoriesCount: 482,
+      placesCount: 19,
+      tags: ['Jyotirlingas', 'Temples', 'Heritage', 'Nature'],
+    },
+    {
+      id: TAMIL_NADU_TRIP_ID,
+      title: '2026 Tamil Nadu Temple Yatra',
+      origin: 'Chennai / Rameswaram',
+      destination: 'Kanyakumari, Tamil Nadu',
+      startDate: '2026-12-10',
+      endDate: '2026-12-18',
+      status: 'planning',
+      coverImage: '/images/flow/page04-trip-overview.jpg',
+      description: 'Sacred Tamil Nadu Temple Yatra across Rameswaram, Madurai Meenakshi, Thanjavur Brihadisvara, and Kanyakumari.',
+      tags: ['Temples', 'Heritage', 'Coast', 'Culture'],
+      totalBudget: 10000,
+      emergencyReserve: 1500,
+      openingCash: 1500,
+      totalUpiAmount: 7000,
+      memoriesCount: 231,
+      placesCount: 4,
+      isActive: false,
+      createdAt: '2026-11-20T00:00:00.000Z',
+      updatedAt: '2026-11-20T00:00:00.000Z',
+    },
+  ]);
+  const [isCreateTripModalOpen, setIsCreateTripModalOpen] = useState(false);
+  const [isTripSwitcherModalOpen, setIsTripSwitcherModalOpen] = useState(false);
+
+  // Application Screen Flow (Page 01 to Page 07)
+  const [appScreen, setAppScreen] = useState<
+    'splash' | 'my-trips' | 'create-trip' | 'trip-overview' | 'trip-switcher' | 'trip-history' | 'workspace'
+  >('splash');
 
   // Navigation state & Hierarchical History Stack
   interface HistoryEntry {
@@ -186,6 +244,11 @@ export default function YatraApp() {
     mode?: 'list' | 'details',
     dayIdx?: number
   ) => {
+    if (tab === 'trips' || subTab === 'trips') {
+      setAppScreen('my-trips');
+      return;
+    }
+
     const resolvedMode = tab === 'itinerary' ? (mode || (activeTab === 'itinerary' ? itineraryViewMode : 'list')) : undefined;
     const resolvedDayIdx = tab === 'itinerary' ? (dayIdx !== undefined ? dayIdx : selectedDayIndex) : undefined;
 
@@ -229,7 +292,7 @@ export default function YatraApp() {
       try {
         sessionStorage.setItem('yatra_selected_day_index', String(dayIdx));
         sessionStorage.setItem('yatra_itinerary_view_mode', 'details');
-      } catch {}
+      } catch { }
     }
     setNavHistory(prev => {
       const last = prev[prev.length - 1];
@@ -258,7 +321,7 @@ export default function YatraApp() {
     if (typeof window !== 'undefined') {
       try {
         sessionStorage.setItem('yatra_itinerary_view_mode', 'list');
-      } catch {}
+      } catch { }
     }
     setNavHistory(prev => {
       const copy = [...prev];
@@ -295,7 +358,7 @@ export default function YatraApp() {
             if (typeof prev.dayIndex === 'number') {
               sessionStorage.setItem('yatra_selected_day_index', String(prev.dayIndex));
             }
-          } catch {}
+          } catch { }
         }
       }
 
@@ -314,8 +377,8 @@ export default function YatraApp() {
         prev.tab === 'itinerary' && prev.itineraryMode === 'details' && typeof prev.dayIndex === 'number'
           ? `Day ${prev.dayIndex + 1}`
           : prev.tab === 'itinerary' && prev.itineraryMode === 'list'
-          ? 'Itinerary List'
-          : prev.tab.charAt(0).toUpperCase() + prev.tab.slice(1);
+            ? 'Itinerary List'
+            : prev.tab.charAt(0).toUpperCase() + prev.tab.slice(1);
       showToast(`Back to ${title}`);
       return;
     }
@@ -324,7 +387,12 @@ export default function YatraApp() {
       setActiveTab('home');
       setNavHistory([{ tab: 'home' }]);
       showToast('Back to Home');
+      return;
     }
+
+    // When already on Home dashboard, return to Trip Overview (Page 04)
+    setAppScreen('trip-overview');
+    showToast('Back to Trip Overview');
   };
 
   // Connectivity & Sync state
@@ -340,6 +408,7 @@ export default function YatraApp() {
 
   // Modal dialog states
   const [isTripSettingsOpen, setIsTripSettingsOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [expensePrefillDate, setExpensePrefillDate] = useState<string | undefined>();
@@ -379,7 +448,7 @@ export default function YatraApp() {
       if (typeof window !== 'undefined') {
         try {
           localStorage.setItem('yatra_persisted_trip', JSON.stringify(full.trip));
-        } catch {}
+        } catch { }
       }
     }
     setTrip(full.trip);
@@ -393,8 +462,53 @@ export default function YatraApp() {
     setChecklists(full.checklists);
     setNotes(full.notes);
 
+    const tripsList = await getAllTrips();
+    setAllTrips(tripsList);
+
     const pendingCount = await db.syncQueue.where('status').equals('pending').count();
     setPendingSyncCount(pendingCount);
+  };
+
+  const handleSwitchTrip = async (newTripId: string) => {
+    if (newTripId !== trip.id) {
+      showToast('Switching pilgrimage yatra...');
+      await setActiveTripId(newTripId);
+      await refreshLocalData(newTripId);
+    }
+    const switchedTrip = await db.trips.get(newTripId);
+    showToast(`Active Yatra: ${switchedTrip?.title || 'Switched'}`);
+  };
+
+  const handleCreateCustomTrip = async (params: CreateCustomTripParams) => {
+    const created = await createCustomTrip(params);
+    showToast(`Created yatra: ${created.title}`);
+    await refreshLocalData(created.id);
+    setIsCreateTripModalOpen(false);
+  };
+
+  const handleDeleteCustomTrip = async (tripIdToDelete: string) => {
+    if (tripIdToDelete === CONFIRMED_TRIP_ID) {
+      showToast('The Jyotirlinga pilgrimage is protected and cannot be deleted.');
+      return;
+    }
+    const tripToDelete = allTrips.find(t => t.id === tripIdToDelete);
+    setConfirmDialog({
+      isOpen: true,
+      title: 'Delete Pilgrimage Yatra',
+      message: `Are you sure you want to delete "${tripToDelete?.title || 'this trip'}"? All of its custom itinerary days, expenses, and records will be permanently removed.`,
+      confirmLabel: 'Delete Trip',
+      cancelLabel: 'Keep Trip',
+      variant: 'danger',
+      iconType: 'trash',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        await deleteCustomTrip(tripIdToDelete);
+        showToast('Trip deleted');
+        const activeId = await getActiveTripId();
+        await refreshLocalData(activeId);
+      },
+      onCancel: () => setConfirmDialog(null),
+    });
   };
 
   // Sync Inspector Modal States (Task 12)
@@ -430,7 +544,7 @@ export default function YatraApp() {
       const mapped = queue.map(q => {
         let displayTitle = '';
         if (q.entity === 'transportLegs' || q.entity === 'transport_legs') {
-          displayTitle = q.payload?.fromLocation && q.payload?.toLocation 
+          displayTitle = q.payload?.fromLocation && q.payload?.toLocation
             ? `${q.payload.fromLocation} → ${q.payload.toLocation}`
             : 'Transport Journey';
         } else if (q.entity === 'accommodations' || q.entity === 'accommodation_stays') {
@@ -458,7 +572,7 @@ export default function YatraApp() {
       });
       setSyncPendingItems(mapped);
       setPendingSyncCount(mapped.length);
-    } catch {}
+    } catch { }
   };
 
   // Synchronize with Cloud Handler
@@ -556,6 +670,10 @@ export default function YatraApp() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
+      const screenParam = params.get('screen') as any;
+      if (screenParam && ['splash', 'my-trips', 'create-trip', 'trip-overview', 'trip-switcher', 'trip-history', 'workspace'].includes(screenParam)) {
+        setAppScreen(screenParam);
+      }
       const tabParam = params.get('tab') as NavTab;
       if (tabParam && ['home', 'itinerary', 'budget', 'transport', 'accommodation', 'tickets', 'documents', 'more'].includes(tabParam)) {
         setActiveTab(tabParam === 'tickets' ? 'transport' : tabParam);
@@ -575,13 +693,20 @@ export default function YatraApp() {
       } else if (d) {
         setItineraryViewMode('details');
       }
+      if (params.get('profile') === 'open' || params.get('modal') === 'profile') {
+        setIsProfileOpen(true);
+      }
     }
   }, []);
 
-  // Guarantee that switching tabs on mobile or desktop scrolls viewport to top
+  // Guarantee that switching tabs on mobile or desktop scrolls viewport to top safely
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'instant' });
+      try {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      } catch {
+        window.scrollTo(0, 0);
+      }
     }
   }, [activeTab]);
 
@@ -599,7 +724,7 @@ export default function YatraApp() {
               setTrip(prev => ({ ...prev, ...parsed }));
             }
           }
-        } catch {}
+        } catch { }
       }
 
       const activeTrip = await initializeDatabase();
@@ -608,7 +733,7 @@ export default function YatraApp() {
       if (activeTrip.totalBudget && activeTrip.totalBudget > 0) {
         pushFullLocalStateToServer(activeTrip.id).then(serverTime => {
           if (serverTime) lastLocalSyncTimeRef.current = serverTime;
-        }).catch(() => {});
+        }).catch(() => { });
       }
 
       // Restore saved day navigation state if refreshed
@@ -647,9 +772,13 @@ export default function YatraApp() {
         }
       }
 
-      // Scroll to top immediately when active tab changes
+      // Scroll to top safely when active tab initializes
       if (typeof window !== 'undefined') {
-        window.scrollTo({ top: 0, behavior: 'instant' });
+        try {
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        } catch {
+          window.scrollTo(0, 0);
+        }
       }
 
       // Check online status
@@ -667,7 +796,7 @@ export default function YatraApp() {
               if (cloudUser) {
                 await handleCloudSync();
               }
-            } catch {}
+            } catch { }
           }, 600);
         });
         window.addEventListener('offline', () => {
@@ -839,7 +968,7 @@ export default function YatraApp() {
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem('yatra_persisted_trip', JSON.stringify(newTrip));
-      } catch {}
+      } catch { }
     }
     setTrip(newTrip);
     setPendingSyncCount(prev => prev + 1);
@@ -848,7 +977,7 @@ export default function YatraApp() {
     await pushLocalChangeToServer(newTrip.id, 'trip', 'update', newTrip);
     await pushFullLocalStateToServer(newTrip.id);
     if (cloudUser) {
-      handleCloudSync().catch(() => {});
+      handleCloudSync().catch(() => { });
     }
   };
 
@@ -1108,6 +1237,121 @@ export default function YatraApp() {
 
   const handleAddTaskToDay = (dayId: string) => {
     setActivityModalDayId(dayId);
+  };
+
+  const handleAddDay = async (dayData: Partial<ItineraryDay>) => {
+    const title = (dayData.title || '').trim();
+    const date = (dayData.date || '').trim();
+    if (!title || !date) {
+      showToast('Day title and valid date are required');
+      return;
+    }
+
+    const nextDayNum = days.length + 1;
+    const newDay: ItineraryDay = {
+      id: generateUUID(),
+      tripId: trip.id,
+      dayNumber: dayData.dayNumber || nextDayNum,
+      date,
+      title,
+      subtitle: dayData.subtitle || dayData.location || '',
+      themeType: (dayData.themeType || 'Darshan') as any,
+      details: dayData.details || '',
+      location: dayData.location || dayData.destinationCity || '',
+      status: 'Planned',
+      tasks: [],
+      originCity: dayData.originCity || '',
+      destinationCity: dayData.destinationCity || dayData.location || '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const { tasks: _tasks, ...dayRecord } = newDay;
+    await db.itineraryDays.put(dayRecord as ItineraryDay);
+    await queueOfflineChange('itineraryDays', 'insert', newDay.id, dayRecord);
+    await refreshLocalData(trip.id);
+    showToast(`Day ${newDay.dayNumber} added to itinerary`);
+  };
+
+  const handleDeleteDay = async (dayId: string) => {
+    const targetDay = days.find(d => d.id === dayId);
+    if (!targetDay) return;
+
+    setConfirmDialog({
+      isOpen: true,
+      title: `Delete Day ${targetDay.dayNumber}?`,
+      message: `Are you sure you want to delete "${targetDay.title}" and all its scheduled activities?`,
+      confirmLabel: 'Delete Day',
+      cancelLabel: 'Keep Day',
+      variant: 'danger',
+      iconType: 'trash',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        await db.itineraryItems.where('dayId').equals(dayId).delete();
+        await db.itineraryDays.delete(dayId);
+        await queueOfflineChange('itineraryDays', 'delete', dayId, { id: dayId });
+
+        // Renumber remaining days sequentially
+        const remaining = days
+          .filter(d => d.id !== dayId)
+          .sort((a, b) => a.dayNumber - b.dayNumber);
+        for (let i = 0; i < remaining.length; i++) {
+          if (remaining[i].dayNumber !== i + 1) {
+            const { tasks: _t, ...meta } = { ...remaining[i], dayNumber: i + 1, updatedAt: new Date().toISOString() };
+            await db.itineraryDays.put(meta as ItineraryDay);
+            await queueOfflineChange('itineraryDays', 'update', meta.id, meta);
+          }
+        }
+        if (selectedDayIndex >= remaining.length) {
+          setSelectedDayIndex(Math.max(0, remaining.length - 1));
+        }
+        await refreshLocalData(trip.id);
+        showToast('Day removed from itinerary');
+      },
+      onCancel: () => setConfirmDialog(null),
+    });
+  };
+
+  const handleReorderDays = async (dayId: string, direction: 'up' | 'down') => {
+    const sorted = [...days].sort((a, b) => a.dayNumber - b.dayNumber);
+    const idx = sorted.findIndex(d => d.id === dayId);
+    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= sorted.length) return;
+
+    const current = sorted[idx];
+    const adjacent = sorted[swapIdx];
+    const now = new Date().toISOString();
+
+    const { tasks: _t1, ...meta1 } = { ...current, dayNumber: adjacent.dayNumber, updatedAt: now };
+    const { tasks: _t2, ...meta2 } = { ...adjacent, dayNumber: current.dayNumber, updatedAt: now };
+
+    await db.itineraryDays.put(meta1 as ItineraryDay);
+    await db.itineraryDays.put(meta2 as ItineraryDay);
+    await queueOfflineChange('itineraryDays', 'update', meta1.id, meta1);
+    await queueOfflineChange('itineraryDays', 'update', meta2.id, meta2);
+    await refreshLocalData(trip.id);
+    showToast('Day order updated');
+  };
+
+  const handleReorderActivities = async (dayId: string, activityId: string, direction: 'up' | 'down') => {
+    const day = days.find(d => d.id === dayId);
+    if (!day || !day.tasks) return;
+    const sorted = [...day.tasks].sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
+    const idx = sorted.findIndex(t => t.id === activityId);
+    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= sorted.length) return;
+
+    const now = new Date().toISOString();
+    const reordered = [...sorted];
+    const [moved] = reordered.splice(idx, 1);
+    reordered.splice(swapIdx, 0, moved);
+
+    for (let i = 0; i < reordered.length; i++) {
+      const updatedItem: ItineraryItem = { ...reordered[i], sortOrder: i + 1, updatedAt: now };
+      await db.itineraryItems.put(updatedItem);
+      await queueOfflineChange('itineraryItems', 'update', updatedItem.id, updatedItem);
+    }
+    await refreshLocalData(trip.id);
   };
 
   const handleSaveActivity = async (
@@ -1454,8 +1698,8 @@ export default function YatraApp() {
       stayData.bookingStatus !== undefined && stayData.bookingStatus !== null && String(stayData.bookingStatus).trim() !== ''
         ? (stayData.bookingStatus as AccommodationBookingStatus)
         : stayData.status !== undefined && stayData.status !== null && String(stayData.status).trim() !== ''
-        ? (stayData.status as AccommodationBookingStatus)
-        : existing?.bookingStatus || 'Needs research';
+          ? (stayData.status as AccommodationBookingStatus)
+          : existing?.bookingStatus || 'Needs research';
 
     const newStay: AccommodationStay = {
       ...(existing || {}),
@@ -1694,8 +1938,8 @@ export default function YatraApp() {
       (placeData.isVisited
         ? 'Visited'
         : placeData.needsVerification
-        ? 'Needs verification'
-        : 'Planned');
+          ? 'Needs verification'
+          : 'Planned');
 
     const record: Place = {
       id,
@@ -1908,6 +2152,173 @@ export default function YatraApp() {
     showToast('Conflict resolved');
   };
 
+  // Dedicated Full-Screen Views (Page 01 to Page 06)
+  if (appScreen === 'splash') {
+    return (
+      <SplashView
+        onContinue={() => {
+          if (typeof window !== 'undefined') {
+            sessionStorage.setItem('yatra_splash_done', 'true');
+          }
+          setAppScreen('my-trips');
+        }}
+        autoTransitionSeconds={5}
+      />
+    );
+  }
+
+  if (appScreen === 'my-trips') {
+    return (
+      <>
+        <MyTripsLandingView
+          trips={allTrips}
+          activeTripId={trip.id}
+          onSelectTrip={handleSwitchTrip}
+          onOpenCreateTrip={() => setAppScreen('create-trip')}
+          onOpenTripHistory={() => setAppScreen('trip-history')}
+          onOpenProfile={() => setIsProfileOpen(true)}
+          onOpenTripOverview={async (tripId) => {
+            await handleSwitchTrip(tripId);
+            setAppScreen('trip-overview');
+          }}
+        />
+        <ProfileModal
+          isOpen={isProfileOpen}
+          onClose={() => setIsProfileOpen(false)}
+          trip={trip}
+          cloudUser={cloudUser}
+          isCloudConnected={Boolean(cloudUser) || syncStatus === 'synced'}
+          syncStatus={syncStatus}
+          lastSyncedAt={lastSyncedAt}
+          onSync={handleCloudSync}
+          onExportBackup={handleExportBackup}
+          onRestoreBackup={handleRestoreBackup}
+          onSelectTrip={async (tripId) => {
+            await handleSwitchTrip(tripId);
+            setAppScreen('trip-overview');
+          }}
+          onSignOut={handleCloudSignOut}
+        />
+      </>
+    );
+  }
+
+  if (appScreen === 'create-trip') {
+    return (
+      <CreateTripView
+        onBack={() => setAppScreen('my-trips')}
+        onCreateTrip={async (params) => {
+          const created = await createCustomTrip(params);
+          showToast(`Created yatra: ${created.title}`);
+          await refreshLocalData(created.id);
+          setAppScreen('trip-overview');
+        }}
+      />
+    );
+  }
+
+  if (appScreen === 'trip-overview') {
+    return (
+      <>
+        <TripOverviewView
+          trip={trip}
+          days={days}
+          expenses={expenses}
+          onBack={() => setAppScreen('my-trips')}
+          onOpenProfile={() => setIsProfileOpen(true)}
+          onEnterWorkspace={() => {
+            setActiveTab('itinerary');
+            setAppScreen('workspace');
+          }}
+          onOpenQuickAction={(tab, subTab) => {
+            setActiveTab(tab);
+            if (subTab) setActiveMoreSubTab(subTab);
+            setAppScreen('workspace');
+          }}
+          onUpdateStatus={async (newStatus) => {
+            try {
+              const updated = await updateTripStatus(trip.id, newStatus);
+              setTrip(updated);
+              setAllTrips((prev) => prev.map((t) => (t.id === trip.id ? updated : t)));
+              showToast(
+                `Trip progress updated to ${newStatus === 'completed'
+                  ? 'Completed (100%)'
+                  : newStatus === 'active'
+                    ? 'Traveling (65%)'
+                    : newStatus === 'preparing'
+                      ? 'Prepare (40%)'
+                      : 'Planning (25%)'
+                }`
+              );
+            } catch (e: any) {
+              showToast('Failed to update trip progress');
+            }
+          }}
+        />
+        <Navigation
+          activeTab="home"
+          onTabChange={(tab) => {
+            if (tab === 'home') {
+              // already on home overview
+            } else {
+              setActiveTab(tab);
+              setAppScreen('workspace');
+            }
+          }}
+          activeMoreSubTab={activeMoreSubTab}
+          onMoreSubTabChange={setActiveMoreSubTab}
+          pendingSyncCount={pendingSyncCount}
+        />
+        <ProfileModal
+          isOpen={isProfileOpen}
+          onClose={() => setIsProfileOpen(false)}
+          trip={trip}
+          cloudUser={cloudUser}
+          isCloudConnected={Boolean(cloudUser) || syncStatus === 'synced'}
+          syncStatus={syncStatus}
+          lastSyncedAt={lastSyncedAt}
+          onSync={handleCloudSync}
+          onExportBackup={handleExportBackup}
+          onRestoreBackup={handleRestoreBackup}
+          onSelectTrip={async (tripId) => {
+            await handleSwitchTrip(tripId);
+            setAppScreen('trip-overview');
+          }}
+          onSignOut={handleCloudSignOut}
+        />
+      </>
+    );
+  }
+
+  if (appScreen === 'trip-switcher') {
+    return (
+      <TripSwitcherView
+        trips={allTrips}
+        activeTripId={trip.id}
+        onBack={() => setAppScreen('workspace')}
+        onSelectTrip={async (tripId) => {
+          await handleSwitchTrip(tripId);
+          setAppScreen('trip-overview');
+        }}
+        onOpenCreateTrip={() => setAppScreen('create-trip')}
+      />
+    );
+  }
+
+  if (appScreen === 'trip-history') {
+    return (
+      <TripHistoryView
+        trips={allTrips}
+        onBack={() => setAppScreen('my-trips')}
+        onSelectTrip={handleSwitchTrip}
+        onOpenTripOverview={async (tripId) => {
+          await handleSwitchTrip(tripId);
+          setAppScreen('trip-overview');
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen gradient-mesh-bg text-[#111827] flex flex-col font-sans relative overflow-x-clip selection:bg-[#0F5B44] selection:text-white">
       {/* Ambient 3D floating light orbs */}
@@ -1937,23 +2348,7 @@ export default function YatraApp() {
         />
 
         {/* Main Content Area */}
-        <div className="flex-1 min-w-0 pb-32 sm:pb-36 lg:pb-10">
-          <Header
-            trip={trip}
-            isOnline={isOnline}
-            pendingSyncCount={pendingSyncCount}
-            isSyncing={isSyncing}
-            syncStatus={syncStatus}
-            cloudUser={cloudUser}
-            onSync={handleHeaderSync}
-            onQuickAdd={() => {
-              setEditingExpense(null);
-              setExpensePrefillDate(undefined);
-              setIsExpenseModalOpen(true);
-            }}
-            onOpenSettings={() => setIsTripSettingsOpen(true)}
-            onBack={handleHeaderBack}
-          />
+        <div className="flex-1 min-w-0 pb-32 sm:pb-36 lg:pb-10 bg-[#FAF5EA] text-[#192722] rounded-3xl">
 
           {/* Offline Mode Indicator Banner */}
           {!isOnline && (
@@ -1974,41 +2369,38 @@ export default function YatraApp() {
           {/* Active View Router */}
           <main className="mt-3 sm:mt-4">
             {activeTab === 'home' && (
-              <ViewErrorBoundary viewName="Home">
-                <HomeView
+              <ViewErrorBoundary viewName="Trip Overview">
+                <TripOverviewView
                   trip={trip}
                   days={days}
                   expenses={expenses}
-                  bookings={bookings}
-                  transportLegs={transportLegs}
-                  checklists={checklists}
-                  places={places}
-                  isOnline={isOnline}
-                  budgetCalc={budgetCalc}
-                  cloudUser={cloudUser}
-                  syncStatus={syncStatus}
-                  syncMessage={syncMessage}
-                  lastSyncedAt={lastSyncedAt}
-                  cloudRowCounts={cloudRowCounts}
-                  isSyncing={isSyncing}
-                  onSync={handleHeaderSync}
-                  onNavigateToTab={tab => navigateToTabWithHistory(tab)}
-                  onNavigateToMoreSubTab={handleNavigateToMoreSubTab}
-                  onOpenPlaceDetails={handleOpenPlaceDetails}
-                  onSelectDay={handleSelectItineraryDay}
-                  onAddExpense={() => {
-                    setEditingExpense(null);
-                    setIsExpenseModalOpen(true);
+                  onBack={() => setAppScreen('my-trips')}
+                  onOpenProfile={() => setIsProfileOpen(true)}
+                  onEnterWorkspace={() => {
+                    navigateToTabWithHistory('itinerary');
                   }}
-                  onAddTicket={() => {
-                    setEditingTicket(null);
-                    setIsTicketModalOpen(true);
+                  onOpenQuickAction={(tab, subTab) => {
+                    navigateToTabWithHistory(tab, subTab);
                   }}
-                  onAddChecklist={() => {
-                    handleAddChecklistItem('Documents');
+                  onUpdateStatus={async (newStatus) => {
+                    try {
+                      const updated = await updateTripStatus(trip.id, newStatus);
+                      setTrip(updated);
+                      setAllTrips((prev) => prev.map((t) => (t.id === trip.id ? updated : t)));
+                      showToast(
+                        `Trip progress updated to ${newStatus === 'completed'
+                          ? 'Completed (100%)'
+                          : newStatus === 'active'
+                            ? 'Traveling (65%)'
+                            : newStatus === 'preparing'
+                              ? 'Prepare (40%)'
+                              : 'Planning (25%)'
+                        }`
+                      );
+                    } catch (e: any) {
+                      showToast('Failed to update trip progress');
+                    }
                   }}
-                  onEditTripSettings={() => setIsTripSettingsOpen(true)}
-                  onToggleTask={handleToggleDayTask}
                 />
               </ViewErrorBoundary>
             )}
@@ -2022,6 +2414,9 @@ export default function YatraApp() {
                 }}
               >
                 <ItineraryView
+                  trip={trip}
+                  onBack={() => setAppScreen('trip-overview')}
+                  onOpenTripSwitcher={() => setAppScreen('trip-switcher')}
                   days={days}
                   expenses={expenses}
                   places={places}
@@ -2036,6 +2431,13 @@ export default function YatraApp() {
                   onToggleTask={handleToggleDayTask}
                   onSaveActivity={handleSaveActivity}
                   onDeleteActivity={handleDeleteActivity}
+                  onAddDay={handleAddDay}
+                  onDeleteDay={handleDeleteDay}
+                  onReorderDays={handleReorderDays}
+                  onReorderActivities={handleReorderActivities}
+                  onQuickAddPlace={() => navigateToTabWithHistory('more', 'places')}
+                  onQuickAddTransport={() => navigateToTabWithHistory('tickets')}
+                  onQuickAddNote={() => navigateToTabWithHistory('more', 'notes')}
                   onAddExpenseForDate={date => {
                     setEditingExpense(null);
                     setExpensePrefillDate(date);
@@ -2066,18 +2468,45 @@ export default function YatraApp() {
                   onDeleteExpense={handleDeleteExpense}
                   onSaveExpense={handleSaveExpense}
                   onEditTripSettings={() => setIsTripSettingsOpen(true)}
+                  onBack={() => setAppScreen('trip-overview')}
+                  onOpenTripSwitcher={() => setAppScreen('trip-switcher')}
                 />
               </ViewErrorBoundary>
             )}
 
-            {(activeTab === 'transport' || activeTab === 'tickets') && (
+            {activeTab === 'tickets' && (
+              <ViewErrorBoundary viewName="Tickets">
+                <TicketsView
+                  trip={trip}
+                  days={days}
+                  documents={documents}
+                  transportLegs={transportLegs}
+                  onSaveDocument={handleSaveDocument}
+                  onDeleteDocument={handleDeleteTicket}
+                  onDeleteTicket={handleDeleteTicket}
+                  onSelectDayIndex={handleSelectItineraryDay}
+                  onBack={() => {
+                    setActiveTab('home');
+                    setAppScreen('trip-overview');
+                  }}
+                  onOpenTripSwitcher={() => {
+                    setAppScreen('trip-switcher');
+                  }}
+                  onSaveOffline={() => {
+                    showToast('Ticket cached in local storage');
+                  }}
+                />
+              </ViewErrorBoundary>
+            )}
+
+            {activeTab === 'transport' && (
               <ViewErrorBoundary viewName="Transit &amp; Tickets">
                 <TransportView
                   trip={trip}
                   days={days}
                   transportLegs={transportLegs}
                   documents={documents}
-                  initialFilter={activeTab === 'tickets' ? 'tickets' : 'all'}
+                  initialFilter="all"
                   onSaveTransport={handleSaveTransport}
                   onDeleteTransport={handleDeleteTransport}
                   onSaveDocument={handleSaveDocument}
@@ -2089,7 +2518,7 @@ export default function YatraApp() {
                   }}
                   onSelectDayIndex={handleSelectItineraryDay}
                   onSaveOffline={() => {
-                    showToast('Ticket cached in local storage');
+                    showToast('Transport cached in local storage');
                   }}
                 />
               </ViewErrorBoundary>
@@ -2106,6 +2535,13 @@ export default function YatraApp() {
                   initialScreen="overview"
                   initialSelectedStayId={undefined}
                   onSelectDayIndex={handleSelectItineraryDay}
+                  onBack={() => {
+                    setActiveTab('home');
+                    setAppScreen('trip-overview');
+                  }}
+                  onOpenTripSwitcher={() => {
+                    setAppScreen('trip-switcher');
+                  }}
                 />
               </ViewErrorBoundary>
             )}
@@ -2119,6 +2555,13 @@ export default function YatraApp() {
                   onSaveDocument={handleSaveDocument}
                   onDeleteDocument={handleDeleteTicket}
                   onSelectDayIndex={handleSelectItineraryDay}
+                  onBack={() => {
+                    setActiveTab('home');
+                    setAppScreen('trip-overview');
+                  }}
+                  onOpenTripSwitcher={() => {
+                    setAppScreen('trip-switcher');
+                  }}
                   onSaveOffline={() => {
                     showToast('Document cached in local storage');
                   }}
@@ -2170,6 +2613,13 @@ export default function YatraApp() {
                   onCleanDataReset={handleCleanDataReset}
                   onSavePlace={handleSavePlace}
                   onDeletePlace={handleDeletePlace}
+                  onBack={() => {
+                    setActiveTab('home');
+                    setAppScreen('trip-overview');
+                  }}
+                  onOpenTripSwitcher={() => {
+                    setAppScreen('trip-switcher');
+                  }}
                 />
               </ViewErrorBoundary>
             )}
@@ -2310,6 +2760,25 @@ export default function YatraApp() {
         technicalDetails={syncFailureModal.technicalDetails}
         failedItems={syncFailureModal.failedItems}
         isRetrying={isSyncing}
+      />
+
+      {/* Global Pilgrim Profile & Settings Modal */}
+      <ProfileModal
+        isOpen={isProfileOpen}
+        onClose={() => setIsProfileOpen(false)}
+        trip={trip}
+        cloudUser={cloudUser}
+        isCloudConnected={Boolean(cloudUser) || syncStatus === 'synced'}
+        syncStatus={syncStatus}
+        lastSyncedAt={lastSyncedAt}
+        onSync={handleCloudSync}
+        onExportBackup={handleExportBackup}
+        onRestoreBackup={handleRestoreBackup}
+        onSelectTrip={async (tripId) => {
+          await handleSwitchTrip(tripId);
+          setAppScreen('trip-overview');
+        }}
+        onSignOut={handleCloudSignOut}
       />
     </div>
   );

@@ -41,6 +41,7 @@ import {
   MoreVertical,
   LogOut,
   Radio,
+  Sparkles,
 } from 'lucide-react';
 import { ConfirmModal } from '@/components/modals/ConfirmModal';
 
@@ -75,6 +76,7 @@ export interface SettingsCloudViewProps {
   onSync: () => void;
   onExportBackup?: () => void;
   onRestoreBackup?: (file: File) => void;
+  onImportBharatOne?: (file: File) => void;
   onSaveCloudSettings?: (
     url: string,
     key: string,
@@ -102,6 +104,7 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
   onSync,
   onExportBackup,
   onRestoreBackup,
+  onImportBharatOne,
   onSaveCloudSettings,
   onCloudSignOut,
   onResetData,
@@ -1433,6 +1436,47 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
           {/* Import Data */}
           <div className="space-y-2 pt-2 border-t border-gray-100">
             <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider">Import Data</h3>
+
+            {/* Import from BharatOne */}
+            <div className="p-3 rounded-2xl border border-amber-200 bg-amber-50/40 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4 text-amber-600" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <h4 className="text-xs font-bold text-gray-900">Import from BharatOne</h4>
+                    <span className="text-[9px] px-1.5 py-0.5 rounded font-semibold bg-emerald-100 text-emerald-800">
+                      AI Plan
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-gray-600">
+                    Preview &amp; import itinerary safely into your private vault
+                  </p>
+                </div>
+              </div>
+              <label className="px-3 py-1.5 rounded-xl bg-[#0F5B44] hover:bg-[#16654f] text-white text-xs font-bold cursor-pointer transition-colors shadow-xs">
+                <span>Select Plan</span>
+                <input
+                  type="file"
+                  accept=".json"
+                  className="hidden"
+                  onChange={e => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      if (onImportBharatOne) {
+                        onImportBharatOne(file);
+                      } else if (onRestoreBackup) {
+                        onRestoreBackup(file);
+                      }
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+
+            {/* Restore Full Backup */}
             <div className="p-3 rounded-2xl border border-gray-100 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <Upload className="w-5 h-5 text-teal-600" />
@@ -1450,6 +1494,7 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
                   onChange={e => {
                     const file = e.target.files?.[0];
                     if (file && onRestoreBackup) onRestoreBackup(file);
+                    e.target.value = '';
                   }}
                 />
               </label>
