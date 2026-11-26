@@ -467,8 +467,14 @@ export default function YatraApp() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  const activeTripIdRef = useRef<string>(trip.id);
+  activeTripIdRef.current = trip.id;
+
   // 1. Initial Load from IndexedDB
-  const refreshLocalData = async (tripId: string) => {
+  const refreshLocalData = async (tripId: string, force = false) => {
+    if (!force && activeTripIdRef.current && tripId !== activeTripIdRef.current) {
+      return;
+    }
     const full = await getFullTripData(tripId);
     if (full.trip) {
       if (typeof window !== 'undefined') {
@@ -497,13 +503,14 @@ export default function YatraApp() {
 
   const handleSwitchTrip = async (newTripId: string) => {
     if (newTripId !== trip.id) {
+      activeTripIdRef.current = newTripId;
       lastLocalSyncTimeRef.current = null;
       await setActiveTripId(newTripId);
-      await refreshLocalData(newTripId);
+      await refreshLocalData(newTripId, true);
       // Sync any newer server updates in the background without blocking navigation
       pullLocalServerUpdates(newTripId, null)
         .then((res) => {
-          if (res?.updated) {
+          if (res?.updated && activeTripIdRef.current === newTripId) {
             refreshLocalData(newTripId);
           }
         })
@@ -515,8 +522,9 @@ export default function YatraApp() {
 
   const handleCreateCustomTrip = async (params: CreateCustomTripParams) => {
     const created = await createCustomTrip(params);
+    activeTripIdRef.current = created.id;
     showToast(`Created yatra: ${created.title}`);
-    await refreshLocalData(created.id);
+    await refreshLocalData(created.id, true);
     pushFullLocalStateToServer(created.id).catch(() => {});
     setIsCreateTripModalOpen(false);
   };
@@ -2729,6 +2737,13 @@ export default function YatraApp() {
                   trip={trip}
                   onBack={() => setAppScreen('trip-overview')}
                   onOpenTripSwitcher={() => setAppScreen('trip-switcher')}
+                  onUpdateTripCover={async (coverUrl) => {
+                    const updated = await updateCustomTripDetails(trip.id, { coverImage: coverUrl });
+                    setTrip(updated);
+                    setAllTrips((prev) => prev.map((t) => (t.id === trip.id ? updated : t)));
+                    pushLocalChangeToServer(trip.id, 'trip', 'update', updated).catch(() => {});
+                    showToast('Itinerary cover image updated');
+                  }}
                   days={days}
                   expenses={expenses}
                   places={places}

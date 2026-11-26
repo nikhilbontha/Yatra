@@ -331,9 +331,10 @@ const MemoryCardThumb: React.FC<{
           loading="lazy"
           decoding="async"
           onError={() => {
-            if (!isVid && !triedOriginal && note.originalMediaUrl && note.originalMediaUrl !== src) {
+            const resolvedOrig = resolveLocalMediaUrl(note.originalMediaUrl);
+            if (!isVid && !triedOriginal && resolvedOrig && resolvedOrig !== src) {
               setTriedOriginal(true);
-              setSrc(note.originalMediaUrl);
+              setSrc(resolvedOrig);
             } else {
               setFailed(true);
             }
@@ -470,6 +471,8 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
 
   // Viewer, Safe Delete, Storage Manager
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [viewerFallbackSrc, setViewerFallbackSrc] = useState<Record<string, string>>({});
+  const [viewerMediaFailed, setViewerMediaFailed] = useState<Record<string, boolean>>({});
   const [expandedDayKey, setExpandedDayKey] = useState<string | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedMemoryIds, setSelectedMemoryIds] = useState<Set<string>>(new Set());
@@ -1594,7 +1597,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                     className="bg-[#FFFDF9] rounded-3xl border border-[#e2d5bd] overflow-hidden shadow-sm hover:shadow-md transition-all card-3d flex flex-col"
                   >
                     <div className="relative h-44 bg-emerald-950 overflow-hidden">
-                      <img src={item.url} alt={item.title} className="w-full h-full object-cover" />
+                      <img src={resolveLocalMediaUrl(item.url)} alt={item.title} className="w-full h-full object-cover" />
                       <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-black/55 backdrop-blur-xs text-white text-[10px] font-bold">
                         {item.source}
                       </span>
@@ -2727,15 +2730,29 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             )}
 
             {inferMediaType(activeViewerMemory) === 'video' &&
-            (activeViewerMemory.originalMediaUrl || activeViewerMemory.mediaDataUrl?.startsWith('data:video/')) ? (
+            (activeViewerMemory.originalMediaUrl || activeViewerMemory.mediaDataUrl?.startsWith('data:video/')) &&
+            !viewerMediaFailed[activeViewerMemory.id] ? (
               <video
-                key={activeViewerMemory.id}
-                src={resolveViewerMedia(activeViewerMemory, viewerIndex).src}
+                key={`${activeViewerMemory.id}-${viewerFallbackSrc[activeViewerMemory.id] || 'primary'}`}
+                src={viewerFallbackSrc[activeViewerMemory.id] || resolveViewerMedia(activeViewerMemory, viewerIndex).src}
                 poster={resolveGalleryThumb(activeViewerMemory, viewerIndex) || undefined}
                 controls
                 autoPlay
                 playsInline
                 preload="metadata"
+                onError={() => {
+                  const localVid = activeViewerMemory.mediaDataUrl?.startsWith('data:video/')
+                    ? activeViewerMemory.mediaDataUrl
+                    : '';
+                  const currentSrc =
+                    viewerFallbackSrc[activeViewerMemory.id] ||
+                    resolveViewerMedia(activeViewerMemory, viewerIndex).src;
+                  if (localVid && currentSrc !== localVid) {
+                    setViewerFallbackSrc((prev) => ({ ...prev, [activeViewerMemory.id]: localVid }));
+                  } else {
+                    setViewerMediaFailed((prev) => ({ ...prev, [activeViewerMemory.id]: true }));
+                  }
+                }}
                 className="max-h-full max-w-full rounded-2xl shadow-2xl bg-black"
               />
             ) : inferMediaType(activeViewerMemory) === 'video' ? (
@@ -2752,13 +2769,31 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                   </div>
                 )}
                 <p className="text-xs text-amber-200 font-semibold">
-                  Video preview thumbnail only — re-upload video to play full stream.
+                  {viewerMediaFailed[activeViewerMemory.id]
+                    ? 'Video stream unavailable — ensure your phone is on the same Wi-Fi as the NIKDHARA server or re-upload on this device.'
+                    : 'Video preview thumbnail only — re-upload video to play full stream.'}
                 </p>
               </div>
-            ) : resolveViewerMedia(activeViewerMemory, viewerIndex).src ? (
+            ) : (viewerFallbackSrc[activeViewerMemory.id] || resolveViewerMedia(activeViewerMemory, viewerIndex).src) &&
+              !viewerMediaFailed[activeViewerMemory.id] ? (
               <img
-                src={resolveViewerMedia(activeViewerMemory, viewerIndex).src}
+                src={viewerFallbackSrc[activeViewerMemory.id] || resolveViewerMedia(activeViewerMemory, viewerIndex).src}
                 alt={activeViewerMemory.title}
+                onError={() => {
+                  const currentSrc =
+                    viewerFallbackSrc[activeViewerMemory.id] ||
+                    resolveViewerMedia(activeViewerMemory, viewerIndex).src;
+                  const fallback =
+                    activeViewerMemory.mediaDataUrl ||
+                    activeViewerMemory.photos?.[0] ||
+                    activeViewerMemory.thumbnailUrl ||
+                    '';
+                  if (fallback && currentSrc !== fallback) {
+                    setViewerFallbackSrc((prev) => ({ ...prev, [activeViewerMemory.id]: fallback }));
+                  } else {
+                    setViewerMediaFailed((prev) => ({ ...prev, [activeViewerMemory.id]: true }));
+                  }
+                }}
                 className="max-h-full max-w-full object-contain rounded-2xl shadow-2xl"
               />
             ) : (

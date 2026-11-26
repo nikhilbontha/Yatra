@@ -16,20 +16,12 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { CreateCustomTripParams } from '@/lib/db';
+import { PRESET_COVERS } from '@/lib/preset-covers';
 
 interface CreateTripViewProps {
   onBack: () => void;
   onCreateTrip: (params: CreateCustomTripParams) => void;
 }
-
-const PRESET_COVERS = [
-  { label: 'Tamil Nadu Gopuram', url: '/images/flow/card2-photo.jpg' },
-  { label: 'Jyotirlinga Temple', url: '/images/flow/card1-photo.jpg' },
-  { label: 'Kedarnath Snow Shrine', url: '/images/flow/recent-kedarnath-clean.jpg' },
-  { label: 'Lush Valley Waterfall', url: '/images/flow/recent-lonavala-clean.jpg' },
-  { label: 'Rameswaram Temple', url: '/images/places/tn-rameswaram-ramanathaswamy.jpg' },
-  { label: 'Coastal Temple & Sea', url: '/images/places/dwarka-gomti-ghat.jpg' },
-];
 
 const BUDGET_PRESETS = [10000, 25000, 50000, 100000];
 
@@ -477,9 +469,9 @@ export const CreateTripView: React.FC<CreateTripViewProps> = ({
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <p className="text-[11px] font-bold text-[#0B3528]">Or Choose Preset Cover:</p>
-                      <span className="text-[10px] text-gray-500">6 sacred places</span>
+                      <span className="text-[10px] text-gray-500">12 Indian destinations</span>
                     </div>
-                    <div className="grid grid-cols-6 gap-1.5">
+                    <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
                       {PRESET_COVERS.map((cover) => {
                         const isCurrent = selectedCover === cover.url;
                         return (

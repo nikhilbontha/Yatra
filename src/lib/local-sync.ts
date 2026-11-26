@@ -8,7 +8,8 @@ import {
 } from './db';
 import { isCapacitorNative } from './capacitor-native';
 
-export const DEFAULT_PC_SYNC_ORIGIN = 'http://10.64.80.167:3000';
+export const DEFAULT_PC_SYNC_ORIGIN = 'http://10.218.136.167:3000';
+export const FALLBACK_PC_SYNC_ORIGINS = ['http://10.64.80.167:3000', 'http://10.0.2.2:3000'];
 export const EMULATOR_PC_SYNC_ORIGIN = 'http://10.0.2.2:3000';
 
 let resolvedNativeSyncOrigin: string | null = null;
@@ -219,11 +220,15 @@ export async function pullLocalServerUpdates(
     };
 
     res = await tryFetch(baseUrl);
-    if ((!res || !res.ok) && isCapacitorNative() && baseUrl !== EMULATOR_PC_SYNC_ORIGIN) {
-      const emuRes = await tryFetch(EMULATOR_PC_SYNC_ORIGIN);
-      if (emuRes && emuRes.ok) {
-        resolvedNativeSyncOrigin = EMULATOR_PC_SYNC_ORIGIN;
-        res = emuRes;
+    if ((!res || !res.ok) && isCapacitorNative()) {
+      for (const candidate of FALLBACK_PC_SYNC_ORIGINS) {
+        if (candidate === baseUrl) continue;
+        const altRes = await tryFetch(candidate);
+        if (altRes && altRes.ok) {
+          resolvedNativeSyncOrigin = candidate;
+          res = altRes;
+          break;
+        }
       }
     }
     if (!res || !res.ok) return { updated: false };
@@ -293,7 +298,11 @@ export async function pullLocalServerUpdates(
         const serverUpdated = serverTrip.updatedAt ? new Date(serverTrip.updatedAt).getTime() : 0;
         const localUpdated = existingTrip?.updatedAt ? new Date(existingTrip.updatedAt).getTime() : 0;
         if (!existingTrip || serverUpdated > localUpdated) {
-          await db.trips.put({ ...(existingTrip || {}), ...serverTrip });
+          await db.trips.put({
+            ...(existingTrip || {}),
+            ...serverTrip,
+            isActive: existingTrip ? existingTrip.isActive : false,
+          });
         }
       }
     }

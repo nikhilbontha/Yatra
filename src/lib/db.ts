@@ -1995,7 +1995,7 @@ export async function cleanPersistedPrototypeRecords(activeTripId: string = CONF
 }
 
 export async function ensureTamilNadu2026TripSeeded(): Promise<void> {
-  const alreadySeeded = await db.meta.get('yatra_seed_tn26_v2');
+  const alreadySeeded = await db.meta.get('yatra_seed_tn26_v4');
   if (alreadySeeded?.value === 'true') return;
 
   const allTrips = await db.trips.toArray();
@@ -2009,8 +2009,50 @@ export async function ensureTamilNadu2026TripSeeded(): Promise<void> {
 
   if (!existingByTitleOrId) {
     await db.trips.put({ ...TAMIL_NADU_2026_TRIP, id: targetTripId });
-  } else if (existingByTitleOrId.coverImage?.includes('page04-trip-overview')) {
-    await db.trips.update(targetTripId, { coverImage: '/images/places/tn-srirangam-ranganathaswamy.jpg' });
+  } else {
+    await db.trips.update(targetTripId, {
+      origin: TAMIL_NADU_2026_TRIP.origin,
+      destination: TAMIL_NADU_2026_TRIP.destination,
+      startDate: TAMIL_NADU_2026_TRIP.startDate,
+      endDate: TAMIL_NADU_2026_TRIP.endDate,
+      totalBudget: TAMIL_NADU_2026_TRIP.totalBudget,
+      targetDuration: TAMIL_NADU_2026_TRIP.targetDuration,
+      travelStyle: TAMIL_NADU_2026_TRIP.travelStyle,
+      preferredTransport: TAMIL_NADU_2026_TRIP.preferredTransport,
+      preferredAccommodation: TAMIL_NADU_2026_TRIP.preferredAccommodation,
+      description: TAMIL_NADU_2026_TRIP.description,
+      notes: TAMIL_NADU_2026_TRIP.notes,
+      placesCount: TAMIL_NADU_2026_TRIP.placesCount,
+      coverImage: existingByTitleOrId.coverImage?.includes('page04-trip-overview')
+        ? '/images/places/tn-srirangam-ranganathaswamy.jpg'
+        : existingByTitleOrId.coverImage || '/images/places/tn-srirangam-ranganathaswamy.jpg',
+      updatedAt: TAMIL_NADU_2026_TRIP.updatedAt,
+    });
+    // Migrate v2 seeded itinerary/transport/stays/places/checklists/docs to v3 (preserving user media/uploads)
+    const oldDays = await db.itineraryDays.where('tripId').equals(targetTripId).toArray();
+    for (const d of oldDays) await db.itineraryDays.delete(d.id);
+    const oldItems = await db.itineraryItems.where('tripId').equals(targetTripId).toArray();
+    for (const i of oldItems) await db.itineraryItems.delete(i.id);
+    const oldTransports = await db.transportLegs.where('tripId').equals(targetTripId).toArray();
+    for (const t of oldTransports) {
+      if (!t.pnr && !t.coachSeat) await db.transportLegs.delete(t.id);
+    }
+    const oldStays = await db.accommodations.where('tripId').equals(targetTripId).toArray();
+    for (const s of oldStays) {
+      if (!s.bookingReference && !s.address) await db.accommodations.delete(s.id);
+    }
+    const oldPlaces = await db.places.where('tripId').equals(targetTripId).toArray();
+    for (const p of oldPlaces) await db.places.delete(p.id);
+    const oldChecklists = await db.checklists.where('tripId').equals(targetTripId).toArray();
+    for (const c of oldChecklists) {
+      if (!c.isCompleted) await db.checklists.delete(c.id);
+    }
+    const oldDocs = await db.documents.where('tripId').equals(targetTripId).toArray();
+    for (const doc of oldDocs) {
+      if (!doc.fileUrl && !doc.blobData && !doc.pdfBlob && !doc.imageBlob && !doc.pnr) {
+        await db.documents.delete(doc.id);
+      }
+    }
   }
 
   // Remove any legacy non-UUID tn26-* seed IDs so Postgres UUID sync never fails
@@ -2123,7 +2165,7 @@ export async function ensureTamilNadu2026TripSeeded(): Promise<void> {
   })).filter((d) => !existingDocIds.has(d.id));
   if (missingDocs.length > 0) await db.documents.bulkPut(missingDocs);
 
-  await db.meta.put({ key: 'yatra_seed_tn26_v2', value: 'true', updatedAt: new Date().toISOString() });
+  await db.meta.put({ key: 'yatra_seed_tn26_v4', value: 'true', updatedAt: new Date().toISOString() });
 }
 
 export async function ensureJune2026TripSeeded(): Promise<void> {
@@ -2201,9 +2243,26 @@ export async function initializeDatabase(): Promise<Trip> {
     }
   }
 
-  // 1b. Ensure the canonical 2026 Tamil Nadu Temple Yatra trip shell exists (with empty data)
+  // 1b. Respect deletedTripIds tombstones offline (never resurrect deleted trips like 00000000-...-0002)
+  const deletedTripIdSet = new Set<string>();
+  if (typeof window !== 'undefined') {
+    try {
+      const rawDel = localStorage.getItem('yatra_deleted_trip_ids');
+      if (rawDel) {
+        for (const id of JSON.parse(rawDel)) {
+          if (typeof id === 'string') deletedTripIdSet.add(id);
+        }
+      }
+    } catch { }
+  }
+  for (const delId of deletedTripIdSet) {
+    if (existingTrips.some((t) => t.id === delId)) {
+      await db.trips.delete(delId);
+    }
+  }
+
   let tamilNaduTrip = existingTrips.find(t => t.id === TAMIL_NADU_TRIP_ID);
-  if (!tamilNaduTrip) {
+  if (!tamilNaduTrip && !deletedTripIdSet.has(TAMIL_NADU_TRIP_ID)) {
     tamilNaduTrip = {
       id: TAMIL_NADU_TRIP_ID,
       title: '2026 Tamil Nadu Temple Yatra',

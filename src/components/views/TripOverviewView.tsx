@@ -203,18 +203,10 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
               </span>
             </div>
 
-            {/* Right Action Icons: Bell & Avatar */}
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                className="relative w-8 h-8 rounded-full hover:bg-[#e2d5bd]/40 text-[#0c4030] flex items-center justify-center transition-colors cursor-pointer"
-                aria-label="Notifications"
-              >
-                <Bell className="w-4.5 h-4.5 stroke-[2]" />
-                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#ea580c]" />
-              </button>
+            {/* Right Action: Full Profile Avatar */}
+            <div className="flex items-center justify-end">
               <div
-                className="w-8 h-8 rounded-full overflow-hidden border-2 border-[#d4af37] shadow-xs cursor-pointer bg-amber-900 active:scale-95 transition-transform"
+                className="w-10 h-10 rounded-full overflow-hidden border-2 border-[#d4af37] shadow-sm cursor-pointer bg-amber-900 active:scale-95 transition-transform"
                 title="Pilgrim Profile & Settings"
                 role="button"
                 tabIndex={0}

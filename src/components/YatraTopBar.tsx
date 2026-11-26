@@ -73,19 +73,10 @@ export const YatraTopBar: React.FC<YatraTopBarProps> = ({
           </span>
         </div>
 
-        {/* Right Action Icons: Bell & Profile Avatar */}
-        <div className="flex items-center justify-end gap-2 w-16">
-          <button
-            type="button"
-            onClick={onOpenNotifications || onOpenProfile}
-            className="relative w-8 h-8 rounded-full hover:bg-[#e2d5bd]/40 text-[#0c4030] flex items-center justify-center transition-colors cursor-pointer"
-            aria-label="Notifications"
-          >
-            <Bell className="w-4.5 h-4.5 stroke-[2]" />
-            <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#ea580c]" />
-          </button>
+        {/* Right Action: Full Profile Avatar */}
+        <div className="flex items-center justify-end w-16">
           <div
-            className="w-8 h-8 rounded-full overflow-hidden border-2 border-[#d4af37] shadow-xs cursor-pointer bg-amber-900 active:scale-95 transition-transform shrink-0"
+            className="w-10 h-10 rounded-full overflow-hidden border-2 border-[#d4af37] shadow-sm cursor-pointer bg-amber-900 active:scale-95 transition-transform shrink-0"
             title="Pilgrim Profile & Settings"
             role="button"
             tabIndex={0}

@@ -4,9 +4,12 @@ const config: CapacitorConfig = {
   appId: 'com.nikdhara.app',
   appName: 'NIKDHARA',
   webDir: 'out',
+  server: {
+    androidScheme: 'http',
+  },
   android: {
     backgroundColor: '#FAF5EA',
-    allowMixedContent: false,
+    allowMixedContent: true,
     captureInput: true,
     webContentsDebuggingEnabled: false,
   },

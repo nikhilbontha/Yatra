@@ -65,6 +65,7 @@ import {
   addDayChecklistItemToDb,
 } from '@/lib/day-details-migration';
 import { TAMIL_NADU_TRIP_ID, CONFIRMED_TRIP_ID, db } from '@/lib/db';
+import { CoverImagePickerModal } from '@/components/modals/CoverImagePickerModal';
 
 interface ItineraryViewProps {
   days: ItineraryDay[];
@@ -95,6 +96,7 @@ interface ItineraryViewProps {
   trip?: Trip;
   onBack?: () => void;
   onOpenTripSwitcher?: () => void;
+  onUpdateTripCover?: (coverUrl: string) => Promise<void> | void;
 }
 
 export type DetailSubTab = 'plan' | 'map' | 'places' | 'notes' | 'expenses' | 'checklist';
@@ -380,6 +382,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   expenses = [],
   places = [],
   onOpenPlaceDetails,
+  onUpdateTripCover,
   selectedDayIndex = 2,
   selectedDayId,
   onSelectDayIndex,
@@ -445,6 +448,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   const [selectedJyotirlingaFilter, setSelectedJyotirlingaFilter] = useState<string>('All Jyotirlingas');
   const [searchTerm, setSearchTerm] = useState('');
   const [showSearch, setShowSearch] = useState(false);
+  const [isCoverPickerOpen, setIsCoverPickerOpen] = useState(false);
 
   // Screen 5: Add / Edit Activity Modal State
   const [activityModal, setActivityModal] = useState<{
@@ -1231,6 +1235,18 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                 >
                   <Search className="w-4 h-4 stroke-[2.2]" />
                 </button>
+
+                {onUpdateTripCover && (
+                  <button
+                    type="button"
+                    onClick={() => setIsCoverPickerOpen(true)}
+                    className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 text-white backdrop-blur-md flex items-center justify-center transition-all card-press-3d border border-white/25 shadow-sm cursor-pointer"
+                    aria-label="Change Cover Image"
+                    title="Change Cover Image"
+                  >
+                    <ImageIcon className="w-4 h-4 stroke-[2.2]" />
+                  </button>
+                )}
 
                 <button
                   onClick={() => {
@@ -3809,6 +3825,15 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
             </form>
           </div>
         </div>
+      )}
+      {onUpdateTripCover && (
+        <CoverImagePickerModal
+          isOpen={isCoverPickerOpen}
+          title="Itinerary Cover Image"
+          currentUrl={trip?.coverImage}
+          onSelect={onUpdateTripCover}
+          onClose={() => setIsCoverPickerOpen(false)}
+        />
       )}
     </div>
   );
