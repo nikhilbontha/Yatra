@@ -291,8 +291,8 @@ describe('Comprehensive End-to-End Master Project Test Suite', () => {
         })
       );
 
-      expect(html).toContain('Yatra');
-      expect(html).toContain('A Divine Journey Across India');
+      expect(html).toContain('NIKDHARA');
+      expect(html).toContain('The Journey Through Every Landscape of Bharat');
       expect(html).toContain('Sync');
       expect(html).not.toContain('Login');
     });

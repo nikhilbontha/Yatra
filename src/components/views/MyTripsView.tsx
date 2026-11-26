@@ -110,7 +110,7 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
             <div className="flex items-center gap-2">
               <span className="text-[#b47b18] text-base">🛕</span>
               <h2 className="text-lg sm:text-2xl font-black text-[#0c4030] tracking-tight font-serif">
-                My Sacred Yatras & Journeys
+                My NIKDHARA Journeys
               </h2>
             </div>
             <p className="text-xs sm:text-sm text-[#4b5563] max-w-xl font-medium">
@@ -131,7 +131,7 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
         {/* Quick Stats Strip */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-4 pt-4 border-t border-[#d4a359]/30">
           <div className="bg-white/80 rounded-2xl p-2.5 border border-[#e5ebe7] text-center">
-            <span className="block text-[10px] text-gray-500 font-bold uppercase tracking-wider">Total Yatras</span>
+            <span className="block text-[10px] text-gray-500 font-bold uppercase tracking-wider">Total Trips</span>
             <span className="text-base sm:text-lg font-black text-[#0F5B44]">{trips.length}</span>
           </div>
           <div className="bg-white/80 rounded-2xl p-2.5 border border-[#e5ebe7] text-center">
@@ -255,7 +255,7 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
               {isActive ? (
                 <div className="w-full py-2.5 px-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center justify-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>Currently Active Yatra</span>
+                  <span>Currently Active Trip</span>
                 </div>
               ) : (
                 <button
@@ -264,7 +264,7 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
                   className="w-full py-2.5 px-4 rounded-xl bg-[#0F5B44] hover:bg-[#136c52] text-white text-xs font-bold flex items-center justify-center gap-2 transition-all card-press-3d cursor-pointer shadow-xs"
                 >
                   <Compass className="w-4 h-4" />
-                  <span>Open This Yatra</span>
+                  <span>Open This Trip</span>
                 </button>
               )}
             </div>

@@ -47,6 +47,7 @@ import {
   Image as ImageIcon,
   Sun,
   MoreVertical,
+  Edit3,
   Bell,
   Milestone,
   Share2,
@@ -369,7 +370,7 @@ function getDefaultDayChecklist(dayNumber: number, originCity: string, destCity:
     { id: `dchk-${dayNumber}-5`, title: 'Temple darshan, queue protocol & pooja', icon: 'temple', isDone: false },
     { id: `dchk-${dayNumber}-6`, title: 'Satvik meal & hydration', icon: 'food', isDone: false },
     { id: `dchk-${dayNumber}-7`, title: 'Dharamshala / stay check-in or overnight transit', icon: 'hotel', isDone: false },
-    { id: `dchk-${dayNumber}-8`, title: 'Record daily expenses in Yatra app', icon: 'wallet', isDone: false },
+    { id: `dchk-${dayNumber}-8`, title: 'Record daily expenses in NIKDHARA app', icon: 'wallet', isDone: false },
     { id: `dchk-${dayNumber}-9`, title: 'Review next day schedule & train connections', icon: 'clock', isDone: false },
   ];
 }
@@ -1184,7 +1185,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
       {currentView === 'list' && (
         <div className="space-y-4 animate-in fade-in duration-200">
           {/* Top Hero Banner with Mountain Sunrise Backdrop */}
-          <div className="relative rounded-3xl overflow-hidden shadow-lg text-white min-h-[220px] sm:min-h-[250px] flex flex-col justify-between p-4 sm:p-5 pb-8 sm:pb-9 bg-stone-900 border border-amber-900/30">
+          <div className="relative rounded-3xl overflow-hidden text-white min-h-[210px] sm:min-h-[235px] flex flex-col justify-between p-4 sm:p-5 bg-stone-900 border border-amber-400/30 shadow-[0_18px_42px_-12px_rgba(12,64,48,0.38),0_6px_18px_-4px_rgba(217,119,6,0.18)] card-3d shimmer-sheen">
             {/* Background Image (Clean high-resolution photography without text or icons) */}
             <img
               src={headerBgImage}
@@ -1194,22 +1195,9 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
             {/* Gradient Dark Contrast Overlay */}
             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/25" />
 
-            {/* Top Bar: Back Button, Itinerary Title, and Action Icons */}
+            {/* Top Bar: Itinerary Title and Action Icons */}
             <div className="relative z-10 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <button
-                  onClick={() => {
-                    if (onBack) {
-                      onBack();
-                    } else {
-                      setCurrentView('list');
-                    }
-                  }}
-                  className="w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 text-white backdrop-blur-xs flex items-center justify-center transition-all active:scale-95 border border-white/20 shadow-xs"
-                  aria-label="Back"
-                >
-                  <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
-                </button>
                 <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight drop-shadow-sm">
                   Itinerary
                 </h1>
@@ -1252,11 +1240,11 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                       onEditDay(days[0]);
                     }
                   }}
-                  className="w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 text-white backdrop-blur-xs flex items-center justify-center transition-all border border-white/20 shadow-xs"
-                  aria-label="Trip Options"
-                  title="Options"
+                  className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 text-white backdrop-blur-md flex items-center justify-center transition-all card-press-3d border border-white/25 shadow-sm cursor-pointer"
+                  aria-label="Edit Trip Day"
+                  title="Edit"
                 >
-                  <MoreVertical className="w-4 h-4 stroke-[2.2]" />
+                  <Edit3 className="w-4 h-4 stroke-[2.2]" />
                 </button>
               </div>
             </div>
@@ -1507,12 +1495,6 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                     <div className="absolute top-2.5 left-2.5 bg-white/95 backdrop-blur-xs px-2.5 py-1 rounded-lg text-xs font-bold text-gray-800 shadow-sm flex items-center gap-1.5 border border-amber-100">
                       <Calendar className="w-3 h-3 text-amber-600" />
                       <span>Day {activeDay?.dayNumber || 1} of {days.length}</span>
-                    </div>
-                    {/* Carousel Dots Bottom Center */}
-                    <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-black/40 backdrop-blur-xs px-2.5 py-1 rounded-full">
-                      <span className="w-2 h-2 rounded-full bg-white shadow-xs" />
-                      <span className="w-1.5 h-1.5 rounded-full bg-white/50" />
-                      <span className="w-1.5 h-1.5 rounded-full bg-white/50" />
                     </div>
                   </div>
 

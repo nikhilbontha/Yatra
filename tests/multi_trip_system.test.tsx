@@ -101,7 +101,7 @@ describe('Multi-Trip Architecture & Trip Isolation System', () => {
     );
 
     // Verify header title
-    expect(html).toContain('My Sacred Yatras &amp; Journeys');
+    expect(html).toContain('My NIKDHARA Journeys');
 
     // Verify both trips render
     expect(html).toContain('Complete Jyotirlinga Pilgrimage');
@@ -109,11 +109,11 @@ describe('Multi-Trip Architecture & Trip Isolation System', () => {
 
     // Verify Jyotirlinga has protection badge and Active badge
     expect(html).toContain('Original Jyotirlinga Yatra');
-    expect(html).toContain('Currently Active Yatra');
+    expect(html).toContain('Currently Active Trip');
 
     // Verify Tamil Nadu trip has Planning status badge and Open button
     expect(html).toContain('Planning');
-    expect(html).toContain('Open This Yatra');
+    expect(html).toContain('Open This Trip');
     expect(html).toContain('Chennai');
     expect(html).toContain('Rameswaram');
     expect(html).toContain('9 Days');
@@ -192,10 +192,10 @@ describe('Multi-Trip Architecture & Trip Isolation System', () => {
     const html = renderToStaticMarkup(
       <SplashView onContinue={() => { }} autoTransitionSeconds={5} />
     );
-    expect(html).toContain('YATRA');
-    expect(html).toContain('Plan • Travel • Remember');
+    expect(html).toContain('NIKDHARA');
+    expect(html).toContain('The Journey Through Every Landscape of Bharat');
     expect(html).toContain('Your Journey Starts Here');
-    expect(html).toContain('Tap to enter');
+    expect(html).not.toContain('Tap to enter');
   });
 
   it('8. renders Page 02 MyTripsLandingView with Jyotirlinga, Tamil Nadu, and New Trip button', () => {
@@ -328,7 +328,10 @@ describe('Multi-Trip Architecture & Trip Isolation System', () => {
       />
     );
     expect(html).toContain('Trip History');
-    expect(html).toContain('My Past Journeys &amp; Travel Memories');
+    expect(html).toContain('My past, present &amp; future journeys');
+    expect(html).toContain('Current Trips');
+    expect(html).toContain('Completed Trips');
+    expect(html).toContain('Added Trips');
     expect(html).toContain('All Trips');
     expect(html).toContain('2026');
   });

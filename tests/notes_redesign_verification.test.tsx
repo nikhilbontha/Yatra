@@ -62,7 +62,7 @@ describe('Notes & Journal Redesign Verification (Complete Trip Isolation & Mocku
     // Trip identity & metadata
     expect(html).toContain('2026 Jyotirlinga Yatra');
     expect(html).toContain('17 Nov – 5 Dec 2026 | 19 Days | 19 Places');
-    expect(html).toContain('My Yatra Journal');
+    expect(html).toContain('My NIKDHARA Journal');
     expect(html).toContain('Notes, memories, plans and important information for your Jyotirlinga Yatra.');
 
     // Stats

@@ -9,6 +9,7 @@ import {
   Filter,
   Heart,
   MoreVertical,
+  Edit3,
   Plus,
   ArrowLeft,
   Clock,
@@ -1604,7 +1605,7 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
   // OVERVIEW SCREEN (MATCHING MOCKUP media_1795583218862_5a82e700.jpg)
   // ===========================================================================
   return (
-    <div className="min-h-screen bg-[#fbf8f2] text-gray-900 font-sans pb-16 selection:bg-emerald-100">
+    <div className="bg-[#fbf8f2] text-gray-900 font-sans pb-4 selection:bg-emerald-100">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-gray-900/90 text-white text-xs font-bold backdrop-blur-md shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-top duration-200">
@@ -1667,26 +1668,17 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
       {/* ===================================================================== */}
       {/* 1. SCENIC SUNRISE TEMPLE HEADER (NO 9:41 / 5G STATUS BAR) */}
       {/* ===================================================================== */}
-      <div className="relative w-full rounded-b-3xl overflow-hidden shadow-lg border-b border-black/10">
+      <div className="relative w-full rounded-3xl overflow-hidden text-white min-h-[210px] sm:min-h-[235px] flex flex-col justify-between bg-stone-900 border border-amber-400/30 shadow-[0_18px_42px_-12px_rgba(12,64,48,0.38),0_6px_18px_-4px_rgba(217,119,6,0.18)] card-3d shimmer-sheen">
         <div
           className="absolute inset-0 bg-cover bg-center"
           style={{ backgroundImage: `url('/images/flow/itinerary_header_clean_bg.jpg')` }}
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/55 to-black/85" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/30" />
 
-        <div className="relative z-10 px-4 pt-4 pb-5 space-y-3">
+        <div className="relative z-10 p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-3">
           {/* Top Action Bar */}
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={onBack || (() => window.history.back())}
-              className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
-              title="Go back"
-            >
-              <ChevronLeft className="w-5 h-5 stroke-[2.5]" />
-            </button>
-
-            <h1 className="text-lg sm:text-xl font-serif font-bold text-white tracking-wide">
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight drop-shadow-sm">
               Places &amp; Temples
             </h1>
 
@@ -1694,7 +1686,7 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSearchOpen(prev => !prev)}
-                className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
+                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
                 title="Search places"
               >
                 <Search className="w-4 h-4" />
@@ -1702,7 +1694,7 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
               <button
                 type="button"
                 onClick={() => showToast('All sacred places synced with cloud vault & available offline')}
-                className="relative w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
+                className="relative w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
                 title="Cloud sync"
               >
                 <Cloud className="w-4 h-4 text-emerald-200" />
@@ -1713,10 +1705,10 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleOpenAdd()}
-                className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
-                title="Add Place"
+                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
+                title="Add / Edit Place"
               >
-                <MoreVertical className="w-4 h-4" />
+                <Edit3 className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -2012,7 +2004,7 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
           <div className="flex items-center gap-1.5">
             <span className="text-amber-600 font-bold text-sm">📍</span>
             <h3 className="text-sm font-black text-gray-900 tracking-tight">
-              All Places in Your Yatra ({displayedPlaces.length})
+              All Places in Your NIKDHARA ({displayedPlaces.length})
             </h3>
           </div>
 

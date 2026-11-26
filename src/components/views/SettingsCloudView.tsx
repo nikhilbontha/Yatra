@@ -535,7 +535,7 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
                 </div>
               </div>
               <div
-                onClick={() => showToast('Yatra Pilgrimage Planner v2.4.0 (Production)')}
+                onClick={() => showToast('NIKDHARA Travel Planner v2.4.0 (Production)')}
                 className="cursor-pointer p-3.5 rounded-2xl border border-gray-100 hover:bg-gray-50 flex items-center gap-3 transition-colors"
               >
                 <div className="w-9 h-9 rounded-xl bg-gray-50 text-gray-600 flex items-center justify-center shrink-0">
@@ -1070,7 +1070,7 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
               <Upload className="w-6 h-6 text-[#0F5B44]" />
             </div>
             <div>
-              <h4 className="text-xs font-black text-gray-900">Select Yatra Backup JSON</h4>
+              <h4 className="text-xs font-black text-gray-900">Select NIKDHARA Backup JSON</h4>
               <p className="text-[10px] text-gray-500 font-medium mt-0.5">Upload a previously exported .json file</p>
             </div>
             <label className="inline-block px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0F5B44] via-[#146b51] to-teal-700 text-white text-xs font-black cursor-pointer hover:shadow-lg transition-all card-press-3d shadow-md shadow-emerald-950/20">

@@ -119,7 +119,7 @@ export const SyncFailureModal: React.FC<SyncFailureModalProps> = ({
   const DiagIcon = diag.icon;
 
   const copyTechnicalDetails = () => {
-    const textToCopy = `Yatra Cloud Sync Failure:\nReason: ${errorReason}\nDetails: ${technicalDetails || 'N/A'}\nFailed Items: ${JSON.stringify(failedItems, null, 2)}`;
+    const textToCopy = `NIKDHARA Cloud Sync Failure:\nReason: ${errorReason}\nDetails: ${technicalDetails || 'N/A'}\nFailed Items: ${JSON.stringify(failedItems, null, 2)}`;
     navigator.clipboard.writeText(textToCopy);
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);

@@ -23,6 +23,7 @@ import {
   ChevronLeft,
   ChevronRight,
   MoreVertical,
+  Edit3,
   CheckCircle,
   Clock3,
   Edit,
@@ -57,6 +58,7 @@ import {
   Ticket,
 } from 'lucide-react';
 import { ConfirmModal } from '@/components/modals/ConfirmModal';
+import { BulkSelectionBar } from '@/components/BulkSelectionBar';
 import { AlertModal } from '@/components/modals/AlertModal';
 import { DocumentViewerModal } from '@/components/modals/DocumentViewerModal';
 import { ViewAttachmentChooserModal } from '@/components/modals/ViewAttachmentChooserModal';
@@ -336,6 +338,8 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
   const [formDayId, setFormDayId] = useState<string>(
     initialScreen === 'edit' && selectedStay ? selectedStay.dayId || '' : ''
   );
+  const [staySelectionMode, setStaySelectionMode] = useState(false);
+  const [selectedStayIds, setSelectedStayIds] = useState<string[]>([]);
 
   // Sync edit form whenever selected stay changes
   React.useEffect(() => {
@@ -781,7 +785,7 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
   };
 
   return (
-    <div className="space-y-4 pb-20">
+    <div className="space-y-4 pb-4">
       {/* Hidden File Picker Input for Stay Documents (Task 10) */}
       <input
         ref={docFileInputRef}
@@ -805,26 +809,17 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
       {screen === 'overview' && (
         <div className="space-y-4 animate-in fade-in duration-150">
           {/* 1. PHOTOGRAPHY BACKDROP HERO HEADER */}
-          <div className="relative rounded-3xl overflow-hidden shadow-lg border border-amber-900/10">
+          <div className="relative rounded-3xl overflow-hidden text-white min-h-[210px] sm:min-h-[235px] flex flex-col justify-between bg-stone-900 border border-amber-400/30 shadow-[0_18px_42px_-12px_rgba(12,64,48,0.38),0_6px_18px_-4px_rgba(217,119,6,0.18)] card-3d shimmer-sheen">
             <div
               className="absolute inset-0 bg-cover bg-center"
               style={{ backgroundImage: `url('/images/flow/itinerary_header_clean_bg.jpg')` }}
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/55 to-black/85 backdrop-blur-[0.5px]" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/30" />
 
-            <div className="relative z-10 p-4 sm:p-5 text-white">
-              {/* Top Navigation Bar: Back, Title, Search, Cloud Sync, Overflow */}
-              <div className="flex items-center justify-between gap-3 mb-3">
-                <button
-                  type="button"
-                  onClick={onBack}
-                  className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md flex items-center justify-center text-white transition-all card-press-3d shrink-0 cursor-pointer"
-                  title="Go back"
-                >
-                  <ChevronLeft className="w-5 h-5 stroke-[2.5]" />
-                </button>
-
-                <h1 className="text-xl sm:text-2xl font-serif font-black tracking-tight text-white flex-1 text-center sm:text-left">
+            <div className="relative z-10 p-4 sm:p-5 text-white flex-1 flex flex-col justify-between space-y-3">
+              {/* Top Navigation Bar: Title, Search, Cloud Sync, Edit */}
+              <div className="flex items-center justify-between gap-3">
+                <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white flex-1 text-left drop-shadow-sm">
                   Accommodation
                 </h1>
 
@@ -832,7 +827,7 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setScreen('list')}
-                    className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md flex items-center justify-center text-white transition-all card-press-3d cursor-pointer"
+                    className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md flex items-center justify-center text-white border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
                     title="Search Stays"
                   >
                     <Search className="w-4 h-4" />
@@ -840,7 +835,7 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
 
                   {/* Cloud Sync Icon with green checkmark badge */}
                   <div
-                    className="relative w-9 h-9 rounded-full bg-white/20 backdrop-blur-md flex items-center justify-center text-white"
+                    className="relative w-9 h-9 rounded-full bg-black/35 backdrop-blur-md flex items-center justify-center text-white border border-white/25 shadow-sm"
                     title="Cloud Sync Active & Verified"
                   >
                     <UploadCloud className="w-4 h-4" />
@@ -852,10 +847,10 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setScreen('settings')}
-                    className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md flex items-center justify-center text-white transition-all card-press-3d cursor-pointer"
-                    title="More options"
+                    className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md flex items-center justify-center text-white border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
+                    title="Edit Stay Settings"
                   >
-                    <MoreVertical className="w-4 h-4" />
+                    <Edit3 className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -877,7 +872,9 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
                 </button>
 
                 <p className="text-xs text-white/85 font-medium">
-                  📅 {isTamilNadu ? '10 Dec – 16 Dec 2026 | 7 Days | 4 Places' : '17 Nov – 5 Dec 2026 | 19 Days | 19 Places'}
+                  📅 {trip?.startDate && trip?.endDate
+                    ? `${new Date(trip.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} – ${new Date(trip.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} | ${days.length} Days | ${displayStays.length} Stays`
+                    : `${days.length} Days | ${displayStays.length} Stays`}
                 </p>
               </div>
             </div>
@@ -934,7 +931,8 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                showToast(`Stay expenses synced: ₹${isTamilNadu ? '3,200' : '4,320'}`);
+                const totalStayCost = displayStays.reduce((sum, s) => sum + Number(s.totalAmount ?? s.estimatedCost ?? 0), 0);
+                showToast(`Stay expenses synced: ₹${totalStayCost.toLocaleString('en-IN')}`);
               }}
               className="px-3.5 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 bg-white/90 text-gray-700 border border-gray-200 hover:bg-emerald-50 transition-all card-press-3d shrink-0 cursor-pointer"
             >
@@ -957,7 +955,7 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
                 <BedDouble className="w-3.5 h-3.5" />
               </div>
               <div className="text-sm sm:text-base font-black text-gray-900 leading-tight">
-                {displayStays.length === 11 ? 11 : isTamilNadu ? 4 : 8}
+                {displayStays.length}
               </div>
               <div className="text-[9px] sm:text-[10px] text-gray-500 font-bold mt-0.5 leading-tight truncate">
                 Total Stays
@@ -976,7 +974,7 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
                 <CheckCircle className="w-3.5 h-3.5" />
               </div>
               <div className="text-sm sm:text-base font-black text-gray-900 leading-tight">
-                {isTamilNadu ? 1 : 3}
+                {displayStays.filter(s => s.bookingStatus === 'Completed' || s.bookingStatus === 'Checked out').length}
               </div>
               <div className="text-[9px] sm:text-[10px] text-gray-500 font-bold mt-0.5 leading-tight truncate">
                 Completed
@@ -994,7 +992,7 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
                 <BedDouble className="w-3.5 h-3.5" />
               </div>
               <div className="text-sm sm:text-base font-black text-gray-900 leading-tight">
-                1
+                {displayStays.filter(s => s.bookingStatus === 'Checked in').length || (displayStays.length > 0 ? 1 : 0)}
               </div>
               <div className="text-[9px] sm:text-[10px] text-gray-500 font-bold mt-0.5 leading-tight truncate">
                 Current Stay
@@ -1007,13 +1005,13 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
                 setListFilter('All');
                 setScreen('list');
               }}
-              className="bg-white/90 rounded-2xl p-2 sm:p-2.5 border border-amber-100 shadow-2xs text-center cursor-pointer hover:border-amber-300 transition-all card-press-3d"
+              className="bg-white/90 rounded-2xl p-2 sm:p-2.5 border border-amber-100 shadow-2xs text-center cursor-pointer hover:border-emerald-300 transition-all card-press-3d"
             >
               <div className="w-7 h-7 mx-auto rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center mb-1">
                 <BedDouble className="w-3.5 h-3.5" />
               </div>
               <div className="text-sm sm:text-base font-black text-gray-900 leading-tight">
-                {isTamilNadu ? 2 : 4}
+                {displayStays.filter(s => s.bookingStatus !== 'Completed' && s.bookingStatus !== 'Checked out' && s.bookingStatus !== 'Checked in').length}
               </div>
               <div className="text-[9px] sm:text-[10px] text-gray-500 font-bold mt-0.5 leading-tight truncate">
                 Upcoming
@@ -1023,7 +1021,8 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
             {/* 5. Total Stay Cost */}
             <div
               onClick={() => {
-                showToast(`Total Stay Cost: ₹${isTamilNadu ? '3,200' : '4,320'}`);
+                const totalStayCost = displayStays.reduce((sum, s) => sum + Number(s.totalAmount ?? s.estimatedCost ?? 0), 0);
+                showToast(`Total Stay Cost: ₹${totalStayCost.toLocaleString('en-IN')}`);
               }}
               className="bg-white/90 rounded-2xl p-2 sm:p-2.5 border border-amber-100 shadow-2xs text-center cursor-pointer hover:border-amber-300 transition-all card-press-3d"
             >
@@ -1031,7 +1030,7 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
                 ₹
               </div>
               <div className="text-xs sm:text-sm font-black text-gray-900 leading-tight truncate">
-                ₹{isTamilNadu ? '3,200' : '4,320'}
+                ₹{displayStays.reduce((sum, s) => sum + Number(s.totalAmount ?? s.estimatedCost ?? 0), 0).toLocaleString('en-IN')}
               </div>
               <div className="text-[8.5px] sm:text-[9.5px] text-gray-500 font-bold mt-0.5 leading-tight truncate">
                 Total Cost
@@ -1040,6 +1039,10 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
           </div>
 
           {/* 4. CURRENT STAY FEATURED HERO CARD */}
+          {displayStays.length > 0 ? (() => {
+            const heroStay = displayStays.find(s => s.bookingStatus === 'Checked in') || displayStays[0];
+            const heroCost = Number(heroStay.totalAmount ?? heroStay.estimatedCost ?? 0);
+            return (
           <div className="bg-gradient-to-br from-[#fffdfa] via-white to-[#fbf7ee] rounded-3xl border border-amber-200/80 p-3 sm:p-4 shadow-sm relative overflow-hidden">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               {/* Left & Middle: Image and Details */}
@@ -1048,11 +1051,11 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
                 <div className="relative w-28 h-24 sm:w-32 sm:h-28 rounded-2xl overflow-hidden shrink-0 shadow-xs border border-amber-100">
                   <div
                     className="absolute inset-0 bg-cover bg-center"
-                    style={{ backgroundImage: `url('/images/shirdi-room.jpg')` }}
+                    style={{ backgroundImage: `url('${heroStay.imageUrl || '/images/shirdi-room.jpg'}')` }}
                   />
                   <div className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600/90 text-white text-[9.5px] font-black uppercase tracking-wider backdrop-blur-xs shadow-xs">
                     <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                    <span>Current Stay</span>
+                    <span>{heroStay.bookingStatus || 'Planned Stay'}</span>
                   </div>
                 </div>
 
@@ -1060,49 +1063,58 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex items-center gap-1 text-xs font-black text-gray-900">
                     <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    <span className="truncate">{isTamilNadu ? 'Rameswaram' : 'Shirdi'}</span>
+                    <span className="truncate">{heroStay.city}</span>
                   </div>
                   <h3 className="text-xs sm:text-sm font-bold text-gray-800 truncate">
-                    {isTamilNadu ? 'Ramanathaswamy Temple Guest House' : 'Sai Bhakt Niwas (Dormitory)'}
+                    {heroStay.name}
                   </h3>
                   <p className="text-[11px] text-gray-500 font-medium">
-                    📅 {isTamilNadu ? '12 – 13 Dec 2026 (1 Night)' : '17 – 18 Nov 2026 (1 Night)'}
+                    📅 {heroStay.checkinDate || 'Planned'}{heroStay.checkoutDate ? ` – ${heroStay.checkoutDate}` : ''}
                   </p>
                   <p className="text-[11px] text-emerald-800 font-bold">
-                    👥 Dormitory • ₹{isTamilNadu ? '650' : '400'} / Night
+                    👥 {heroStay.stayType} • ₹{heroCost.toLocaleString('en-IN')}
                   </p>
                 </div>
               </div>
 
               {/* Right Side Buttons: Call & View Booking */}
               <div className="flex sm:flex-col items-center gap-2 shrink-0 w-full sm:w-auto justify-end pt-1 sm:pt-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const phone = isTamilNadu ? '+91 4573 221223' : '+91 2423 258500';
-                    const name = isTamilNadu ? 'Ramanathaswamy Devasthanam' : 'Sai Bhakt Niwas Reception';
-                    setCallModalInfo({ name, phone });
-                  }}
-                  className="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-full bg-white border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-2xs card-press-3d cursor-pointer"
-                >
-                  <Phone className="w-3.5 h-3.5" />
-                  <span>Call</span>
-                </button>
+                {heroStay.contactPhone && (
+                  <button
+                    type="button"
+                    onClick={() => setCallModalInfo({ name: heroStay.name, phone: heroStay.contactPhone! })}
+                    className="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-full bg-white border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-2xs card-press-3d cursor-pointer"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>Call</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
-                  onClick={() => {
-                    if (selectedStay) openStayDetails(selectedStay);
-                    else setScreen('list');
-                  }}
+                  onClick={() => openStayDetails(heroStay)}
                   className="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-full bg-[#064e3b] hover:bg-[#043327] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs card-press-3d cursor-pointer"
                 >
                   <Ticket className="w-3.5 h-3.5" />
-                  <span>View Booking</span>
+                  <span>View Stay</span>
                 </button>
               </div>
             </div>
           </div>
+            );
+          })() : (
+            <div className="bg-white/95 rounded-3xl border border-dashed border-amber-300 p-5 text-center space-y-2">
+              <p className="text-xs font-bold text-gray-700">No stays added yet for {trip?.title || 'this trip'}.</p>
+              <button
+                type="button"
+                onClick={openAddForm}
+                className="px-4 py-2 rounded-full bg-[#064e3b] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add First Stay</span>
+              </button>
+            </div>
+          )}
 
           {/* 5. ACCOMMODATION PLAN SECTION */}
           <div id="accommodation-plan-section" className="space-y-3 pt-1">
@@ -1111,7 +1123,7 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
               <div className="flex items-center gap-1.5 min-w-0">
                 <BedDouble className="w-4 h-4 text-[#064e3b]" />
                 <h2 className="text-sm sm:text-base font-bold text-gray-900 truncate">
-                  Accommodation Plan ({isTamilNadu ? '7 Days' : '19 Days'})
+                  Accommodation Plan ({displayStays.length} Stays · {days.length} Days)
                 </h2>
               </div>
 
@@ -1140,168 +1152,37 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
               </div>
             </div>
 
-            {/* Vertical Timeline List of Day-wise Stays */}
+            {/* Vertical Timeline List of Actual Trip Stays */}
             <div className="relative pl-6 space-y-3 before:absolute before:left-2.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-gray-200">
-              {(isTamilNadu ? [
-                {
-                  id: 'plan-tn-1',
-                  dayBadge: 'Day 1',
-                  badgeColor: 'bg-emerald-100 text-emerald-800',
-                  title: 'Madurai (Meenakshi Temple)',
-                  dateText: '10 – 11 Dec 2026',
-                  nightsText: '1 Night',
-                  stayName: 'TTDC Hotel Tamil Nadu, Madurai',
-                  cost: 850,
-                  status: 'completed',
-                  imageUrl: '/images/places/temple-gopuram.jpg',
-                  city: 'Madurai',
-                },
-                {
-                  id: 'plan-tn-2',
-                  dayBadge: 'Day 2',
-                  badgeColor: 'bg-orange-100 text-orange-900',
-                  title: 'Rameswaram (Ramanathaswamy)',
-                  dateText: '12 – 13 Dec 2026',
-                  nightsText: '1 Night',
-                  stayName: 'Ramanathaswamy Temple Guest House',
-                  cost: 650,
-                  status: 'current',
-                  imageUrl: '/images/shirdi-room.jpg',
-                  city: 'Rameswaram',
-                },
-                {
-                  id: 'plan-tn-3',
-                  dayBadge: 'Day 3',
-                  badgeColor: 'bg-teal-50 text-teal-800',
-                  title: 'Kanyakumari (Bhagavathy Amman)',
-                  dateText: '13 – 14 Dec 2026',
-                  nightsText: '1 Night',
-                  stayName: 'Vivekananda Kendra Lodge, Kanyakumari',
-                  cost: 900,
-                  status: 'upcoming',
-                  imageUrl: '/images/temple-lake.jpg',
-                  city: 'Kanyakumari',
-                },
-                {
-                  id: 'plan-tn-4',
-                  dayBadge: 'Day 4',
-                  badgeColor: 'bg-gray-100 text-gray-700',
-                  title: 'Tiruchendur (Subramaniya Swamy)',
-                  dateText: '14 – 15 Dec 2026',
-                  nightsText: '1 Night',
-                  stayName: 'Devasthanam Yatri Nivas, Tiruchendur',
-                  cost: 800,
-                  status: 'upcoming',
-                  imageUrl: '/images/temple-hero.jpg',
-                  city: 'Tiruchendur',
-                },
-              ] : [
-                {
-                  id: 'plan-jy-1',
-                  dayBadge: 'Day 1 – 2',
-                  badgeColor: 'bg-emerald-100 text-emerald-800',
-                  title: 'Hyderabad → Shirdi',
-                  dateText: '17 – 18 Nov 2026',
-                  nightsText: '1 Night',
-                  stayName: 'Sai Bhakt Niwas, Shirdi',
-                  cost: 400,
-                  status: 'completed',
-                  imageUrl: '/images/flow/itinerary_d1_thumb.jpg',
-                  city: 'Shirdi',
-                },
-                {
-                  id: 'plan-jy-2',
-                  dayBadge: 'Day 3',
-                  badgeColor: 'bg-emerald-100 text-emerald-800',
-                  title: 'Grishneshwar / Ellora',
-                  dateText: '19 Nov 2026',
-                  nightsText: '1 Night',
-                  stayName: 'MTDC Guest House, Ellora',
-                  cost: 800,
-                  status: 'completed',
-                  imageUrl: '/images/flow/itinerary_featured_ellora.jpg',
-                  city: 'Ellora',
-                },
-                {
-                  id: 'plan-jy-3',
-                  dayBadge: 'Day 4',
-                  badgeColor: 'bg-orange-100 text-orange-900',
-                  title: 'Nashik (Trimbakeshwar)',
-                  dateText: '20 Nov 2026',
-                  nightsText: '1 Night',
-                  stayName: 'Trimbak Devasthan Lodge',
-                  cost: 600,
-                  status: 'current',
-                  imageUrl: '/images/places/trimbakeshwar-jyotirlinga.jpg',
-                  city: 'Nashik',
-                },
-                {
-                  id: 'plan-jy-4',
-                  dayBadge: 'Day 5',
-                  badgeColor: 'bg-teal-50 text-teal-800',
-                  title: 'Bhimashankar',
-                  dateText: '21 Nov 2026',
-                  nightsText: '1 Night',
-                  stayName: 'Bhimashankar Devasthan Stay',
-                  cost: 500,
-                  status: 'upcoming',
-                  imageUrl: '/images/places/bhimashankar-jyotirlinga.jpg',
-                  city: 'Pune',
-                },
-                {
-                  id: 'plan-jy-5',
-                  dayBadge: 'Day 6',
-                  badgeColor: 'bg-gray-100 text-gray-700',
-                  title: 'Lonavala',
-                  dateText: '22 Nov 2026',
-                  nightsText: '1 Night',
-                  stayName: 'Budget Lodge, Lonavala',
-                  cost: 700,
-                  status: 'upcoming',
-                  imageUrl: '/images/flow/recent-lonavala-clean.jpg',
-                  city: 'Lonavala',
-                },
-                {
-                  id: 'plan-jy-6',
-                  dayBadge: 'Day 9 – 10',
-                  badgeColor: 'bg-gray-100 text-gray-700',
-                  title: 'Dwarka',
-                  dateText: '25 – 26 Nov 2026',
-                  nightsText: '1 Night',
-                  stayName: 'Dwarka Temple Dharamshala',
-                  cost: 600,
-                  status: 'upcoming',
-                  imageUrl: '/images/places/dwarka-dwarkadhish-temple.jpg',
-                  city: 'Dwarka',
-                },
-                {
-                  id: 'plan-jy-7',
-                  dayBadge: 'Day 11 – 12',
-                  badgeColor: 'bg-gray-100 text-gray-700',
-                  title: 'Somnath',
-                  dateText: '27 – 28 Nov 2026',
-                  nightsText: '1 Night',
-                  stayName: 'Somnath Trust Guest House',
-                  cost: 720,
-                  status: 'upcoming',
-                  imageUrl: '/images/places/somnath-jyotirlinga.jpg',
-                  city: 'Somnath',
-                },
-                {
-                  id: 'plan-jy-8',
-                  dayBadge: 'Day 13 – 14',
-                  badgeColor: 'bg-gray-100 text-gray-700',
-                  title: 'Ujjain (Mahakaleshwar)',
-                  dateText: '29 – 30 Nov 2026',
-                  nightsText: '1 Night',
-                  stayName: 'Mahakal Bhakta Niwas',
-                  cost: 0,
-                  status: 'upcoming',
-                  imageUrl: '/images/places/mahakaleshwar-jyotirlinga.jpg',
-                  city: 'Ujjain',
-                },
-              ])
-                .slice(0, isAllStaysExpanded || isTamilNadu ? 8 : 5)
+              {displayStays
+                .map((s, idx) => {
+                  const stLower = (s.bookingStatus || s.status || '').toLowerCase();
+                  const status: 'completed' | 'current' | 'upcoming' =
+                    stLower === 'completed' || stLower === 'checked out'
+                      ? 'completed'
+                      : stLower === 'checked in'
+                      ? 'current'
+                      : 'upcoming';
+                  return {
+                    id: s.id,
+                    dayBadge: `Stay ${idx + 1}`,
+                    badgeColor:
+                      status === 'completed'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : status === 'current'
+                        ? 'bg-orange-100 text-orange-900'
+                        : 'bg-teal-50 text-teal-800',
+                    title: s.city,
+                    dateText: s.checkinDate || 'Planned',
+                    nightsText: `${s.nightsCount || 1} Night${(s.nightsCount || 1) > 1 ? 's' : ''}`,
+                    stayName: s.name,
+                    cost: Number(s.totalAmount ?? s.estimatedCost ?? 0),
+                    status,
+                    imageUrl: s.imageUrl || '/images/shirdi-room.jpg',
+                    city: s.city,
+                  };
+                })
+                .slice(0, isAllStaysExpanded ? displayStays.length : 5)
                 .map((item) => {
                   return (
                     <div key={item.id} className="relative">
@@ -1519,7 +1400,7 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
                   All Stays
                 </h2>
                 <p className="text-[11px] sm:text-xs text-gray-500 font-medium mt-1">
-                  {filteredStays.length} stays · 17 Nov – 5 Dec 2026
+                  {filteredStays.length} stays{trip?.startDate && trip?.endDate ? ` · ${trip.startDate} to ${trip.endDate}` : ''}
                 </p>
               </div>
             </div>
@@ -1569,6 +1450,48 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
               </button>
             ))}
           </div>
+
+          {/* Bulk Select All / Modify / Delete */}
+          <BulkSelectionBar
+            totalCount={filteredStays.length}
+            selectedCount={selectedStayIds.length}
+            selectionMode={staySelectionMode}
+            onToggleSelectionMode={() => {
+              setStaySelectionMode(prev => !prev);
+              setSelectedStayIds([]);
+            }}
+            onSelectAll={() => setSelectedStayIds(filteredStays.map(s => s.id))}
+            onClearSelection={() => setSelectedStayIds([])}
+            modifyLabel="Stay Status"
+            modifyOptions={[
+              { label: 'Mark: Needs research', value: 'Needs research' },
+              { label: 'Mark: Option identified', value: 'Option identified' },
+              { label: 'Mark: Booking pending', value: 'Booking pending' },
+              { label: 'Mark: Booked', value: 'Booked' },
+              { label: 'Mark: Checked in', value: 'Checked in' },
+              { label: 'Mark: Completed', value: 'Completed' },
+            ]}
+            onBulkModify={async (newStatus) => {
+              if (!onSaveStay) return;
+              for (const id of selectedStayIds) {
+                const target = filteredStays.find(s => s.id === id);
+                if (target) {
+                  await onSaveStay({ ...target, bookingStatus: newStatus as any, status: newStatus as any });
+                }
+              }
+              showToast(`Updated ${selectedStayIds.length} stays to "${newStatus}"`);
+              setSelectedStayIds([]);
+              setStaySelectionMode(false);
+            }}
+            onBulkDelete={onDeleteStay ? async () => {
+              for (const id of selectedStayIds) {
+                await onDeleteStay(id);
+              }
+              showToast(`Deleted ${selectedStayIds.length} stays`);
+              setSelectedStayIds([]);
+              setStaySelectionMode(false);
+            } : undefined}
+          />
 
           {/* Grouped Date Cards matching Reference Screen 2 */}
           <div className="space-y-3 pt-1">
@@ -1628,10 +1551,31 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
                       </div>
 
                       <div
-                        onClick={() => openStayDetails(stay)}
-                        className="glass-card card-3d p-3 sm:p-3.5 rounded-2xl border border-white/90 shadow-[0_8px_20px_-4px_rgba(15,91,68,0.08)] flex items-center justify-between gap-3 cursor-pointer hover:border-emerald-200 transition-all card-press-3d"
+                        onClick={() => {
+                          if (staySelectionMode) {
+                            setSelectedStayIds(prev =>
+                              prev.includes(stay.id) ? prev.filter(x => x !== stay.id) : [...prev, stay.id]
+                            );
+                          } else {
+                            openStayDetails(stay);
+                          }
+                        }}
+                        className={`glass-card card-3d p-3 sm:p-3.5 rounded-2xl border shadow-[0_8px_20px_-4px_rgba(15,91,68,0.08)] flex items-center justify-between gap-3 cursor-pointer transition-all card-press-3d ${
+                          staySelectionMode && selectedStayIds.includes(stay.id)
+                            ? 'border-[#0F5B44] bg-emerald-50/40'
+                            : 'border-white/90 hover:border-emerald-200'
+                        }`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
+                          {staySelectionMode && (
+                            <input
+                              type="checkbox"
+                              checked={selectedStayIds.includes(stay.id)}
+                              onChange={() => {}}
+                              aria-label={`Select ${stay.name}`}
+                              className="w-4 h-4 accent-[#0F5B44] shrink-0"
+                            />
+                          )}
                           <img
                             src={stay.imageUrl || '/images/shirdi-dharamshala.jpg'}
                             alt={stay.name}

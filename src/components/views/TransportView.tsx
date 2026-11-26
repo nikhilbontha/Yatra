@@ -1997,6 +1997,16 @@ export const TransportView: React.FC<TransportViewProps> = ({
                             <span className="hidden xs:inline">Needs verification</span>
                           </span>
                         )}
+                        {leg.notes?.toUpperCase().includes('CRITICAL') && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[8.5px] font-black uppercase bg-rose-100 text-rose-800 border border-rose-200 shrink-0">
+                            CRITICAL
+                          </span>
+                        )}
+                        {leg.notes?.toUpperCase().includes('BACKUP') && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[8.5px] font-black uppercase bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
+                            Backup
+                          </span>
+                        )}
                       </div>
 
                       {/* Route: Origin -> Destination */}

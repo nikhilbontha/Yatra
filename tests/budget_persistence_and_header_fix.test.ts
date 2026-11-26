@@ -34,8 +34,8 @@ describe('Budget Persistence, Database Schemas, and Header Fixes', () => {
     // Verify SACRED YATRA badge is removed
     expect(html).not.toContain('SACRED YATRA');
 
-    // Verify A Divine Journey Across India subtitle is rendered with whitespace-nowrap and without truncate
-    expect(html).toContain('A Divine Journey Across India');
+    // Verify NIKDHARA caption is rendered with whitespace-nowrap and without truncate
+    expect(html).toContain('The Journey Through Every Landscape of Bharat');
     expect(html).toContain('whitespace-nowrap');
     expect(html).not.toContain('truncate select-none drop-shadow');
   });

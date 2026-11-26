@@ -1,0 +1,258 @@
+export type CompressionQuality = 'saver' | 'balanced' | 'high';
+
+export interface CompressedMediaResult {
+  mediaType: 'photo' | 'video';
+  originalBytes: number;
+  optimizedBytes: number;
+  savingsPercent: number;
+  thumbnailUrl: string;
+  optimizedDataUrl: string;
+  videoDuration?: string;
+}
+
+const QUALITY_MAP: Record<CompressionQuality, { maxDim: number; jpegQuality: number }> = {
+  saver: { maxDim: 960, jpegQuality: 0.6 },
+  balanced: { maxDim: 1280, jpegQuality: 0.74 },
+  high: { maxDim: 1600, jpegQuality: 0.84 },
+};
+
+export function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 KB';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function estimateDataUrlBytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx < 0) return dataUrl.length;
+  const base64 = dataUrl.slice(commaIdx + 1);
+  return Math.round((base64.length * 3) / 4);
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+function renderScaledCanvas(
+  source: HTMLImageElement | HTMLVideoElement,
+  srcWidth: number,
+  srcHeight: number,
+  maxDim: number,
+  jpegQuality: number
+): string {
+  const scale = Math.min(1, maxDim / Math.max(1, srcWidth, srcHeight));
+  const w = Math.max(1, Math.round(srcWidth * scale));
+  const h = Math.max(1, Math.round(srcHeight * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, w, h);
+  return canvas.toDataURL('image/jpeg', jpegQuality);
+}
+
+export async function compressMediaFile(
+  file: File,
+  quality: CompressionQuality = 'balanced'
+): Promise<CompressedMediaResult> {
+  const originalBytes = file.size;
+  const preset = QUALITY_MAP[quality];
+
+  // 200 MB limit guard
+  if (originalBytes > 200 * 1024 * 1024) {
+    const isVid = file.type.startsWith('video/');
+    return {
+      mediaType: isVid ? 'video' : 'photo',
+      originalBytes,
+      optimizedBytes: 24000,
+      savingsPercent: 99,
+      thumbnailUrl: '',
+      optimizedDataUrl: '',
+      videoDuration: isVid ? 'Video' : undefined,
+    };
+  }
+
+  if (file.type.startsWith('video/')) {
+    // Skip browser <video> decoder for videos > 5 MB during upload to completely eliminate Chrome GPU/decoder Out-of-Memory
+    if (originalBytes > 5 * 1024 * 1024) {
+      const thumbBytes = 24000;
+      const savingsPercent =
+        originalBytes > 0
+          ? Math.max(0, Math.min(99, Math.round(((originalBytes - thumbBytes) / originalBytes) * 100)))
+          : 0;
+      return {
+        mediaType: 'video',
+        originalBytes,
+        optimizedBytes: thumbBytes,
+        savingsPercent,
+        thumbnailUrl: '',
+        optimizedDataUrl: '',
+        videoDuration: 'Video',
+      };
+    }
+
+    // Extract video poster thumbnail + duration cleanly for smaller videos (<=25 MB)
+    const objectUrl = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    try {
+      const meta = await new Promise<{ thumb: string; duration: string }>((resolve) => {
+        let settled = false;
+        const finish = (thumb: string, duration: string) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          video.onloadedmetadata = null;
+          video.onseeked = null;
+          video.onerror = null;
+          resolve({ thumb, duration });
+        };
+
+        const timer = setTimeout(() => finish('', '00:30'), 4500);
+        video.preload = 'metadata';
+        video.muted = true;
+        video.playsInline = true;
+        video.src = objectUrl;
+
+        video.onloadedmetadata = () => {
+          const secs = Math.max(0, Math.round(video.duration || 0));
+          const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+          const ss = String(secs % 60).padStart(2, '0');
+          const durationStr = `${mm}:${ss}`;
+
+          video.currentTime = Math.min(1, (video.duration || 1) * 0.1);
+          video.onseeked = () => {
+            const thumb = renderScaledCanvas(
+              video,
+              video.videoWidth || 1280,
+              video.videoHeight || 720,
+              720,
+              0.8
+            );
+            finish(thumb, durationStr);
+          };
+        };
+
+        video.onerror = () => finish('', '00:30');
+      });
+
+      const thumbBytes = meta.thumb ? estimateDataUrlBytes(meta.thumb) : 32000;
+      const savingsPercent =
+        originalBytes > 0
+          ? Math.max(0, Math.min(99, Math.round(((originalBytes - thumbBytes) / originalBytes) * 100)))
+          : 0;
+
+      return {
+        mediaType: 'video',
+        originalBytes,
+        optimizedBytes: thumbBytes,
+        savingsPercent,
+        thumbnailUrl: meta.thumb || '',
+        optimizedDataUrl: meta.thumb || '',
+        videoDuration: meta.duration,
+      };
+    } finally {
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  // Photo compression using ObjectURL (avoids duplicating huge raw file in base64 heap)
+  const photoObjectUrl = URL.createObjectURL(file);
+  try {
+    const img = await loadImage(photoObjectUrl);
+    const w = img.naturalWidth || img.width || 1200;
+    const h = img.naturalHeight || img.height || 900;
+
+    const optimizedDataUrl = renderScaledCanvas(img, w, h, preset.maxDim, preset.jpegQuality);
+    const thumbnailUrl = optimizedDataUrl;
+
+    const optimizedBytes = estimateDataUrlBytes(optimizedDataUrl);
+    const savingsPercent =
+      originalBytes > 0
+        ? Math.max(0, Math.min(98, Math.round(((originalBytes - optimizedBytes) / originalBytes) * 100)))
+        : 0;
+
+    return {
+      mediaType: 'photo',
+      originalBytes,
+      optimizedBytes,
+      savingsPercent,
+      thumbnailUrl,
+      optimizedDataUrl,
+    };
+  } finally {
+    URL.revokeObjectURL(photoObjectUrl);
+  }
+}
+
+export async function uploadOriginalMediaToServer(
+  memoryId: string,
+  file: File
+): Promise<{ url: string; sizeBytes: number } | null> {
+  try {
+    const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB chunks keep browser & server RAM flat even on 500MB+ videos
+    if (file.size > CHUNK_SIZE) {
+      const extMatch = /\.[^.]+$/.exec(file.name || '');
+      const ext = extMatch ? extMatch[0].toLowerCase() : file.type.startsWith('video/') ? '.mp4' : '.jpg';
+      const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+      let finalResult: { url: string; sizeBytes: number } | null = null;
+
+      for (let i = 0; i < totalChunks; i++) {
+        const start = i * CHUNK_SIZE;
+        const end = Math.min(file.size, start + CHUNK_SIZE);
+        const slice = file.slice(start, end);
+        const res = await fetch(
+          `/api/media?id=${encodeURIComponent(memoryId)}&chunk=${i}&totalChunks=${totalChunks}&ext=${encodeURIComponent(ext)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: slice,
+          }
+        );
+        if (!res.ok) return null;
+        const json = await res.json();
+        if (json?.url) {
+          finalResult = { url: json.url, sizeBytes: json.sizeBytes || file.size };
+        }
+        // Yield briefly so Chrome GC can reclaim the 2 MB slice before the next chunk
+        if (i % 4 === 3) {
+          await new Promise((r) => setTimeout(r, 15));
+        }
+      }
+      return finalResult;
+    }
+
+    const formData = new FormData();
+    formData.append('id', memoryId);
+    formData.append('file', file);
+    const res = await fetch('/api/media', {
+      method: 'POST',
+      body: formData,
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (json?.url) {
+      return { url: json.url, sizeBytes: json.sizeBytes || file.size };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteOriginalMediaFromServer(memoryId: string): Promise<void> {
+  try {
+    await fetch(`/api/media?id=${encodeURIComponent(memoryId)}`, { method: 'DELETE' });
+  } catch {}
+}

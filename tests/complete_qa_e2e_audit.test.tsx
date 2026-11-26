@@ -58,7 +58,10 @@ const QA_TEST_TRIP: Trip = {
 describe('YATRA — Complete Multi-Trip Application QA Audit (All 14 Pages & Navigation)', () => {
   it('renders Pages 01–06 (Splash, My Trips, Create Trip, Trip Overview, Trip Switcher, Trip History) cleanly', () => {
     const splashHtml = renderToStaticMarkup(React.createElement(SplashView, { onContinue: () => {} }));
-    expect(splashHtml).toContain('Yatra');
+    expect(splashHtml).toContain('NIKDHARA');
+    expect(splashHtml).not.toContain('Tap to enter');
+    expect(splashHtml).toContain('object-contain');
+    expect(splashHtml).toContain('h-[100dvh]');
 
     const myTripsHtml = renderToStaticMarkup(
       React.createElement(MyTripsLandingView, {

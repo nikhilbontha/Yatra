@@ -48,9 +48,14 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
 
   const jyotirlingaTrip = trips.find((t) => t.id === CONFIRMED_TRIP_ID);
   const tamilNaduTrip = trips.find((t) => t.id === TAMIL_NADU_TRIP_ID);
-  const otherTrips = trips.filter(
-    (t) => t.id !== CONFIRMED_TRIP_ID && t.id !== TAMIL_NADU_TRIP_ID
+  const upcomingOtherTrips = trips.filter(
+    (t) => t.id !== CONFIRMED_TRIP_ID && t.id !== TAMIL_NADU_TRIP_ID && t.status !== 'completed'
   );
+  const completedTrips = trips.filter((t) => t.status === 'completed');
+  const manageTripsList = [
+    ...trips.filter((t) => t.status !== 'completed'),
+    ...completedTrips,
+  ];
 
   const calculateDaysCount = (start?: string, end?: string): number => {
     if (!start || !end) return 1;
@@ -133,7 +138,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
 
       {/* Top App Bar */}
       <header className="sticky top-0 z-30 bg-[#FAF5EA]/95 backdrop-blur-md px-4 py-2 border-b border-[#e2d5bd]/40">
-        <div className="max-w-md mx-auto flex items-center justify-between gap-3">
+        <div className="w-full sm:max-w-xl mx-auto flex items-center justify-between gap-3">
           {/* Left balance spacer to keep center brand perfectly centered */}
           <div className="w-[72px] shrink-0" aria-hidden="true" />
 
@@ -151,7 +156,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
                 <path d="M72 2 Q78 4 82 2 Q78 8 72 7 Z" fill="#ea580c" />
               </svg>
               <span className="text-xl font-black text-[#0c4030] tracking-wider font-serif leading-none">
-                YATRA
+                NIKDHARA
               </span>
             </div>
             <div className="flex items-center gap-1 mt-0.5">
@@ -159,8 +164,8 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
               <span className="text-[10px] leading-none text-[#b47b18]">🪷</span>
               <span className="w-3 h-[1px] bg-[#d4a359]/70" />
             </div>
-            <span className="text-[9px] font-semibold text-[#556960] tracking-widest uppercase mt-0.5">
-              Plan • Travel • Remember
+            <span className="text-[9px] font-semibold text-[#556960] tracking-wider uppercase mt-0.5 text-center">
+              The Journey Through Every Landscape of Bharat
             </span>
           </div>
 
@@ -195,7 +200,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
       </header>
 
       {/* Hero Panoramic Artwork Section: Backpack, My Trips title, Temple with sunrise */}
-      <section className="relative w-full max-w-md mx-auto px-3.5 pt-2 pb-1">
+      <section className="relative w-full sm:max-w-xl mx-auto px-3 sm:px-4 pt-2 pb-1">
         <div className="relative w-full aspect-[682/155] rounded-2xl overflow-hidden shadow-2xs">
           <img
             src="/images/flow/page02-hero-art.jpg"
@@ -207,7 +212,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
       </section>
 
       {/* Main Container */}
-      <main className="max-w-md mx-auto w-full px-3.5 space-y-3 pt-1">
+      <main className="w-full sm:max-w-xl mx-auto px-3 sm:px-4 space-y-3 pt-1">
         {/* 1. Trip Card: 2026 Jyotirlinga Yatra */}
         {jyotirlingaTrip && (
           <div className="relative rounded-[26px] overflow-hidden bg-[#FFFDF9] border border-[#e2d5bd] shadow-[0_2px_12px_rgba(0,0,0,0.04)] p-3 flex flex-row gap-3 transition-all hover:border-[#0c4030]/40">
@@ -252,7 +257,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
                 {/* Dates */}
                 <div className="flex items-center gap-1.5 text-[11px] text-[#556960] font-medium mt-1">
                   <Calendar className="w-3.5 h-3.5 text-[#b47b18]" />
-                  <span>17 Nov – 5 Dec 2026</span>
+                  <span>{formatDateDisplay(jyotirlingaTrip.startDate, jyotirlingaTrip.endDate)}</span>
                 </div>
 
                 {/* Status Badge */}
@@ -264,17 +269,17 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
                 <div className="flex items-center gap-1.5 text-[10.5px] text-[#4F5E56] font-semibold mt-2 flex-wrap">
                   <span className="flex items-center gap-0.5">
                     <span className="text-[#b47b18]">🛕</span>
-                    <span>19 Places</span>
+                    <span>{jyotirlingaTrip.placesCount || 19} Places</span>
                   </span>
                   <span className="text-gray-300">|</span>
                   <span className="flex items-center gap-0.5">
                     <span>📅</span>
-                    <span>19 Days</span>
+                    <span>{calculateDaysCount(jyotirlingaTrip.startDate, jyotirlingaTrip.endDate)} Days</span>
                   </span>
                   <span className="text-gray-300">|</span>
                   <span className="flex items-center gap-0.5 text-[#0B3528]">
                     <span>₹</span>
-                    <span>9,842</span>
+                    <span>{(jyotirlingaTrip.totalBudget || 0).toLocaleString('en-IN')}</span>
                   </span>
                 </div>
               </div>
@@ -282,10 +287,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
               {/* Action Button: VIEW TRIP */}
               <button
                 type="button"
-                onClick={() => {
-                  onSelectTrip(jyotirlingaTrip.id);
-                  onOpenTripOverview(jyotirlingaTrip.id);
-                }}
+                onClick={() => onOpenTripOverview(jyotirlingaTrip.id)}
                 className="mt-2.5 w-full py-2 px-3 rounded-xl bg-[#094031] hover:bg-[#0c523f] text-white text-[11.5px] font-bold tracking-wider flex items-center justify-center gap-1.5 transition-all card-press-3d cursor-pointer shadow-xs touch-manipulation"
               >
                 <span>VIEW TRIP</span>
@@ -337,7 +339,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
                 {/* Dates */}
                 <div className="flex items-center gap-1.5 text-[11px] text-[#556960] font-medium mt-1">
                   <Calendar className="w-3.5 h-3.5 text-[#b47b18]" />
-                  <span>—</span>
+                  <span>{formatDateDisplay(tamilNaduTrip.startDate, tamilNaduTrip.endDate)}</span>
                 </div>
 
                 {/* Status Badge */}
@@ -349,67 +351,79 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
                 <div className="flex items-center gap-1.5 text-[10.5px] text-[#4F5E56] font-semibold mt-2 flex-wrap">
                   <span className="flex items-center gap-0.5">
                     <span className="text-[#b47b18]">🛕</span>
-                    <span>4 Places</span>
+                    <span>{tamilNaduTrip.placesCount ?? 12} Places</span>
                   </span>
                   <span className="text-gray-300">|</span>
                   <span className="flex items-center gap-0.5">
                     <span>📅</span>
-                    <span>8–10 Days</span>
+                    <span>{calculateDaysCount(tamilNaduTrip.startDate, tamilNaduTrip.endDate)} Days</span>
                   </span>
                   <span className="text-gray-300">|</span>
-                  <span className="flex items-center gap-0.5 text-[#B55708]">
-                    <span>🎯</span>
-                    <span>Budget Plan</span>
+                  <span className="flex items-center gap-0.5 text-[#0B3528]">
+                    <span>₹</span>
+                    <span>{(tamilNaduTrip.totalBudget || 0).toLocaleString('en-IN')}</span>
                   </span>
                 </div>
               </div>
 
-              {/* Action Button: CONTINUE */}
+              {/* Action Button: VIEW TRIP */}
               <button
                 type="button"
-                onClick={() => {
-                  onSelectTrip(tamilNaduTrip.id);
-                  onOpenTripOverview(tamilNaduTrip.id);
-                }}
-                className="mt-2.5 w-full py-2 px-3 rounded-xl bg-[#BF5700] hover:bg-[#a64b00] text-white text-[11.5px] font-bold tracking-wider flex items-center justify-center gap-1.5 transition-all card-press-3d cursor-pointer shadow-xs touch-manipulation"
+                onClick={() => onOpenTripOverview(tamilNaduTrip.id)}
+                className="mt-2.5 w-full py-2 px-3 rounded-xl bg-[#094031] hover:bg-[#0c523f] text-white text-[11.5px] font-bold tracking-wider flex items-center justify-center gap-1.5 transition-all card-press-3d cursor-pointer shadow-xs touch-manipulation"
               >
-                <span>CONTINUE</span>
+                <span>VIEW TRIP</span>
                 <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
               </button>
             </div>
           </div>
         )}
 
-        {/* Additional User Custom Trips (if any) */}
-        {otherTrips.map((tripItem) => (
+        {/* Additional Active / Upcoming User Custom Trips (if any) */}
+        {upcomingOtherTrips.map((tripItem) => (
           <div
             key={tripItem.id}
             className="relative rounded-[26px] overflow-hidden bg-[#FFFDF9] border border-[#e2d5bd] shadow-[0_2px_12px_rgba(0,0,0,0.04)] p-3 flex flex-row gap-3 transition-all hover:border-[#0c4030]/40"
           >
             <div className="relative w-[42%] shrink-0 aspect-[4/3.5] rounded-2xl overflow-hidden bg-emerald-950 flex items-center justify-center text-white font-serif text-lg">
-              🛕
+              <img
+                src={tripItem.coverImage || '/images/temple-hero.jpg'}
+                alt={tripItem.title}
+                className="w-full h-full object-cover object-center"
+              />
             </div>
             <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
               <div>
-                <h3 className="text-[16px] font-black text-[#0B3528] tracking-tight font-serif leading-snug">
+                <h3 className="text-[16px] sm:text-[17px] font-black text-[#0B3528] tracking-tight font-serif leading-snug">
                   {tripItem.title}
                 </h3>
-                <p className="text-[11px] text-[#556960] mt-1">
-                  {formatDateDisplay(tripItem.startDate, tripItem.endDate)} •{' '}
-                  {calculateDaysCount(tripItem.startDate, tripItem.endDate)} Days
-                </p>
+                <div className="flex items-center gap-1.5 text-[11px] text-[#556960] font-medium mt-1">
+                  <Calendar className="w-3.5 h-3.5 text-[#b47b18]" />
+                  <span>{formatDateDisplay(tripItem.startDate, tripItem.endDate)}</span>
+                </div>
                 <div className="mt-1.5">
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-700 capitalize">
-                    {tripItem.status || 'planning'}
+                  {renderStatusBadge(tripItem.status)}
+                </div>
+                <div className="flex items-center gap-1.5 text-[10.5px] text-[#4F5E56] font-semibold mt-2 flex-wrap">
+                  <span className="flex items-center gap-0.5">
+                    <span className="text-[#b47b18]">🛕</span>
+                    <span>{tripItem.placesCount ?? 0} Places</span>
+                  </span>
+                  <span className="text-gray-300">|</span>
+                  <span className="flex items-center gap-0.5">
+                    <span>📅</span>
+                    <span>{calculateDaysCount(tripItem.startDate, tripItem.endDate)} Days</span>
+                  </span>
+                  <span className="text-gray-300">|</span>
+                  <span className="flex items-center gap-0.5 text-[#0B3528]">
+                    <span>₹</span>
+                    <span>{(tripItem.totalBudget || 0).toLocaleString('en-IN')}</span>
                   </span>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  onSelectTrip(tripItem.id);
-                  onOpenTripOverview(tripItem.id);
-                }}
+                onClick={() => onOpenTripOverview(tripItem.id)}
                 className="mt-2 w-full py-2 px-3 rounded-xl bg-[#094031] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation"
               >
                 <span>VIEW TRIP</span>
@@ -419,88 +433,110 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
           </div>
         ))}
 
-        {/* Big Action Button: ＋ NEW TRIP */}
-        <div className="pt-1">
+        {/* Big 3D Animated Action Button: + NEW TRIP (Zero uploaded image) */}
+        <div className="pt-1.5 pb-1">
           <button
             type="button"
             onClick={onOpenCreateTrip}
-            className="relative w-full aspect-[634/65] rounded-2xl overflow-hidden shadow-md shadow-emerald-950/20 transition-all card-press-3d cursor-pointer touch-manipulation block group"
+            className="group relative w-full py-3.5 px-5 rounded-2xl overflow-hidden bg-gradient-to-r from-[#094031] via-[#0F5B44] to-[#094031] text-white border border-amber-400/50 shadow-[0_6px_0_#05261c,0_12px_24px_rgba(9,64,49,0.28)] hover:-translate-y-0.5 hover:shadow-[0_8px_0_#05261c,0_16px_28px_rgba(9,64,49,0.34)] active:translate-y-1 active:shadow-[0_2px_0_#05261c] transition-all duration-200 cursor-pointer touch-manipulation flex items-center justify-center gap-2.5"
             aria-label="Plan a New Journey"
           >
-            <img
-              src="/images/flow/btn-new-trip-bg.jpg"
-              alt="+ NEW TRIP"
-              className="w-full h-full object-cover group-hover:brightness-105 transition-all"
-            />
+            {/* Animated Shimmer Sweep */}
+            <span className="pointer-events-none absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+            {/* Subtle Mountain Peak Accent */}
+            <svg
+              className="w-5 h-5 text-amber-300 group-hover:rotate-90 transition-transform duration-300 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            <span className="text-sm font-black tracking-[0.14em] uppercase font-serif drop-shadow-xs">
+              NEW TRIP
+            </span>
             <span className="sr-only">+ NEW TRIP</span>
           </button>
         </div>
 
-        {/* Recent Journeys Section */}
-        <section className="pt-3 pb-6 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <History className="w-4 h-4 text-[#8C6239]" />
-              <h4 className="text-[14px] font-extrabold text-[#0B3528] font-serif">
-                Recent Journeys
-              </h4>
+        {/* Manage Your Trips — Quick Access Current Trips (3-4 cards) */}
+        <section className="pt-3 pb-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-1 h-8 rounded-full bg-[#0c4030] shrink-0" />
+              <div className="w-8 h-8 rounded-xl bg-white border border-[#e2d5bd] flex items-center justify-center text-[#0c4030] shadow-2xs shrink-0">
+                <Compass className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h4 className="text-[15px] font-black text-[#0B3528] font-serif leading-tight truncate">
+                  Manage Your Trips
+                </h4>
+                <p className="text-[11px] text-[#556960] font-medium truncate">
+                  Create, view, and organize your NIKDHARA journeys
+                </p>
+              </div>
             </div>
             <button
               type="button"
               onClick={onOpenTripHistory}
-              className="text-[12px] font-bold text-[#B55708] hover:text-[#0c4030] flex items-center gap-0.5 cursor-pointer touch-manipulation"
+              className="px-3 py-1.5 rounded-full bg-white border border-[#d4a359]/70 hover:bg-amber-50 text-[11px] font-bold text-[#B55708] hover:text-[#0c4030] flex items-center gap-1 cursor-pointer touch-manipulation shrink-0 shadow-2xs transition-colors"
             >
-              <span>View All</span>
-              <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+              <Calendar className="w-3.5 h-3.5" />
+              <span>All Trips</span>
+              <ArrowRight className="w-3 h-3 stroke-[2.5]" />
             </button>
           </div>
+          <span className="sr-only">Recent Journeys</span>
 
-          {/* 3 Recent Cards Grid */}
-          <div className="grid grid-cols-3 gap-2">
-            {/* Kedarnath */}
-            <div
-              onClick={onOpenTripHistory}
-              className="relative aspect-[211/108] rounded-xl overflow-hidden shadow-2xs hover:shadow-xs transition-all cursor-pointer group"
-              role="button"
-              tabIndex={0}
-              aria-label="Kedarnath Yatra 2025"
-            >
-              <img
-                src="/images/flow/recent-kedarnath.jpg"
-                alt="Kedarnath Yatra 2025"
-                className="w-full h-full object-cover group-hover:scale-104 transition-transform duration-300 pointer-events-none"
-              />
-            </div>
+          {/* Manage Your Trips — Active & Completed Trips Row (Completed trips shown down here) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {manageTripsList.map((t, idx) => {
+              const year = t.startDate ? t.startDate.slice(0, 4) : '2026';
+              const isCurrent = t.id === activeTripId;
+              const isCompleted = t.status === 'completed';
+              const fallbackCover =
+                idx === 0
+                  ? '/images/flow/card1-photo.jpg'
+                  : idx === 1
+                  ? '/images/flow/card2-photo.jpg'
+                  : '/images/flow/recent-kedarnath-clean.jpg';
 
-            {/* Shirdi */}
-            <div
-              onClick={onOpenTripHistory}
-              className="relative aspect-[197/108] rounded-xl overflow-hidden shadow-2xs hover:shadow-xs transition-all cursor-pointer group"
-              role="button"
-              tabIndex={0}
-              aria-label="Shirdi Darshan 2025"
-            >
-              <img
-                src="/images/flow/recent-shirdi.jpg"
-                alt="Shirdi Darshan 2025"
-                className="w-full h-full object-cover group-hover:scale-104 transition-transform duration-300 pointer-events-none"
-              />
-            </div>
-
-            {/* Lonavala */}
-            <div
-              onClick={onOpenTripHistory}
-              className="relative aspect-[200/108] rounded-xl overflow-hidden shadow-2xs hover:shadow-xs transition-all cursor-pointer group"
-              role="button"
-              tabIndex={0}
-              aria-label="Lonavala Trip 2024"
-            >
-              <img
-                src="/images/flow/recent-lonavala.jpg"
-                alt="Lonavala Trip 2024"
-                className="w-full h-full object-cover group-hover:scale-104 transition-transform duration-300 pointer-events-none"
-              />
-            </div>
+              return (
+                <div
+                  key={t.id}
+                  onClick={() => onOpenTripOverview(t.id)}
+                  className={`relative aspect-[16/10] rounded-2xl overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer group card-press-3d border-2 ${
+                    isCurrent ? 'border-[#0c4030] ring-2 ring-[#0c4030]/25' : 'border-white/90'
+                  }`}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={t.title}
+                >
+                  <img
+                    src={t.coverImage || fallbackCover}
+                    alt={t.title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 pointer-events-none"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent pointer-events-none" />
+                  {isCompleted && (
+                    <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-emerald-600/90 text-white text-[8.5px] font-extrabold uppercase tracking-wider shadow-xs">
+                      Completed
+                    </span>
+                  )}
+                  <div className="absolute bottom-2 inset-x-2.5 text-white pointer-events-none">
+                    <p className="text-[11.5px] font-black leading-tight truncate drop-shadow-xs">
+                      {t.title}
+                    </p>
+                    <p className="text-[10px] font-bold text-amber-200 mt-0.5">{year}</p>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
       </main>

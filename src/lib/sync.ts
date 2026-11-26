@@ -99,6 +99,39 @@ function sanitizeVal(val: any): any {
   return val;
 }
 
+/**
+ * Ensure a required PostgreSQL DATE column receives a valid YYYY-MM-DD string
+ * (never an empty string "", which triggers PostgreSQL 22007).
+ */
+export function sanitizeRequiredDate(val: any, fallback: string): string {
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+      return trimmed.slice(0, 10);
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Ensure a nullable PostgreSQL DATE column receives either YYYY-MM-DD or null.
+ */
+export function sanitizeNullableDate(val: any): string | null {
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+      return trimmed.slice(0, 10);
+    }
+  }
+  return null;
+}
+
+function addDaysToIsoDate(baseIso: string, daysOffset: number): string {
+  const [y, m, d] = baseIso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + daysOffset));
+  return dt.toISOString().slice(0, 10);
+}
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -132,15 +165,21 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
   const now = new Date().toISOString();
 
   switch (tableName) {
-    case 'trips':
+    case 'trips': {
+      const fallbackStart = sanitizeRequiredDate(record.createdAt, now.slice(0, 10));
+      const safeStartDate = sanitizeRequiredDate(record.startDate, fallbackStart);
+      let safeEndDate = sanitizeRequiredDate(record.endDate, safeStartDate);
+      if (safeEndDate < safeStartDate) {
+        safeEndDate = safeStartDate;
+      }
       return {
         id: record.id,
         user_id: userId,
         title: record.title,
         origin: record.origin,
         destination: record.destination,
-        start_date: record.startDate,
-        end_date: record.endDate,
+        start_date: safeStartDate,
+        end_date: safeEndDate,
         total_budget: Number(record.totalBudget || 0),
         emergency_reserve: Number(record.emergencyReserve || 0),
         opening_cash: Number(record.openingCash || 0),
@@ -149,6 +188,7 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         created_at: record.createdAt || now,
         updated_at: record.updatedAt || now,
       };
+    }
 
     case 'budget_categories':
       return {
@@ -160,12 +200,14 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         created_at: record.createdAt || now,
       };
 
-    case 'itinerary_days':
+    case 'itinerary_days': {
+      const dayNum = Math.max(1, Number(record.dayNumber || 1));
+      const fallbackDayDate = addDaysToIsoDate('2026-06-01', dayNum - 1);
       return {
-        id: record.id,
-        trip_id: record.tripId,
-        day_number: Number(record.dayNumber),
-        date: record.date,
+        id: toDeterministicUUID(record.id),
+        trip_id: toDeterministicUUID(record.tripId || CONFIRMED_TRIP_ID),
+        day_number: dayNum,
+        date: sanitizeRequiredDate(record.date, fallbackDayDate),
         title: record.title,
         subtitle: sanitizeVal(record.subtitle),
         theme_type: record.themeType || 'Temple',
@@ -175,12 +217,13 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         created_at: record.createdAt || now,
         updated_at: record.updatedAt || now,
       };
+    }
 
     case 'itinerary_items':
       return {
-        id: canonicalizeTaskUuid(record.id),
-        trip_id: record.tripId,
-        day_id: record.dayId,
+        id: toDeterministicUUID(canonicalizeTaskUuid(record.id)),
+        trip_id: toDeterministicUUID(record.tripId || CONFIRMED_TRIP_ID),
+        day_id: record.dayId ? toDeterministicUUID(record.dayId) : null,
         title: record.title,
         item_type: record.itemType || 'Task',
         time_estimate: sanitizeVal(record.timeEstimate),
@@ -207,7 +250,7 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         id: record.id,
         trip_id: record.tripId,
         day_id: sanitizeUuid(record.dayId),
-        date: record.date,
+        date: sanitizeRequiredDate(record.date, now.slice(0, 10)),
         title: record.title,
         amount: Number(record.amount || 0),
         category: safeCategory,
@@ -229,7 +272,7 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         booking_type: record.bookingType || 'Train',
         reference_pnr: sanitizeVal(record.referencePnr),
         provider: sanitizeVal(record.provider),
-        booking_date: sanitizeVal(record.bookingDate),
+        booking_date: sanitizeNullableDate(record.bookingDate),
         departure_time: sanitizeVal(record.departureTime),
         arrival_time: sanitizeVal(record.arrivalTime),
         seat_details: sanitizeVal(record.seatDetails),
@@ -239,43 +282,58 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         updated_at: record.updatedAt || now,
       };
 
-    case 'booking_documents':
+    case 'booking_documents': {
+      const validDocTypes = ['Train Ticket', 'Bus Ticket', 'Hotel Receipt', 'ID Proof', 'Temple Pass', 'Other'];
+      const safeDocType = validDocTypes.includes(record.docType) ? record.docType : 'Other';
+      const parsedSize = Number(record.fileSize);
       return {
-        id: record.id,
-        trip_id: record.tripId,
+        id: toDeterministicUUID(record.id),
+        trip_id: toDeterministicUUID(record.tripId || CONFIRMED_TRIP_ID),
         booking_id: sanitizeUuid(record.bookingId),
         title: record.title,
-        doc_type: record.docType || 'Train Ticket',
+        doc_type: safeDocType,
         file_name: record.fileName || 'ticket.pdf',
-        file_size: record.fileSize ? Number(record.fileSize) : null,
+        file_size: Number.isFinite(parsedSize) ? Math.round(parsedSize) : null,
         file_type: sanitizeVal(record.fileType),
-        storage_path: record.storagePath || `${userId}/${record.id}.bin`,
-        travel_date: sanitizeVal(record.travelDate),
+        storage_path: record.storagePath || `${userId}/${toDeterministicUUID(record.id)}.bin`,
+        travel_date: sanitizeNullableDate(record.travelDate),
         notes: sanitizeVal(record.notes),
         created_at: record.createdAt || now,
         updated_at: record.updatedAt || now,
       };
+    }
 
-    case 'transport_legs':
+    case 'transport_legs': {
+      const validModes = ['Train', 'State Bus', 'Local Bus', 'Shared Auto', 'Walking', 'Taxi', 'Other'];
+      const safeMode = validModes.includes(record.mode) ? record.mode : 'Other';
+      const validStatuses = ['Needs verification', 'Scheduled', 'Booked', 'Completed'];
+      let safeStatus = record.status || 'Needs verification';
+      if (safeStatus === 'Confirmed') safeStatus = 'Booked';
+      if (!validStatuses.includes(safeStatus)) safeStatus = 'Needs verification';
       return {
-        id: record.id,
-        trip_id: record.tripId,
-        day_id: sanitizeUuid(record.dayId),
+        id: toDeterministicUUID(record.id),
+        trip_id: toDeterministicUUID(record.tripId || CONFIRMED_TRIP_ID),
+        day_id: record.dayId ? toDeterministicUUID(record.dayId) : null,
         from_location: record.fromLocation,
         to_location: record.toLocation,
-        mode: record.mode || 'Train',
+        mode: safeMode,
         service_number: sanitizeVal(record.serviceNumber),
         departure_time: sanitizeVal(record.departureTime),
         arrival_time: sanitizeVal(record.arrivalTime),
-        status: record.status || 'Needs verification',
+        status: safeStatus,
         needs_verification: Boolean(record.needsVerification),
         booking_ref: sanitizeVal(record.bookingRef),
         notes: sanitizeVal(record.notes),
         created_at: record.createdAt || now,
         updated_at: record.updatedAt || now,
       };
+    }
 
     case 'accommodation_stays': {
+      const validStayTypes = ['Dharamshala', 'Budget Hotel', 'Ashram', 'Dormitory', 'Night Train', 'Other'];
+      let safeStayType = record.stayType || 'Dharamshala';
+      if (safeStayType === 'Hotel' || safeStayType === 'Guest House') safeStayType = 'Budget Hotel';
+      if (!validStayTypes.includes(safeStayType)) safeStayType = 'Other';
       let encodedNotes = record.notes || '';
       const stayStatus = record.bookingStatus || record.status;
       if (stayStatus && !encodedNotes.includes(`[status:${stayStatus}]`)) {
@@ -283,13 +341,13 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         encodedNotes = encodedNotes ? `${encodedNotes} [status:${stayStatus}]` : `[status:${stayStatus}]`;
       }
       return {
-        id: record.id,
-        trip_id: record.tripId,
+        id: toDeterministicUUID(record.id),
+        trip_id: toDeterministicUUID(record.tripId || CONFIRMED_TRIP_ID),
         name: record.name,
-        stay_type: record.stayType || 'Dharamshala',
+        stay_type: safeStayType,
         city: record.city,
-        checkin_date: sanitizeVal(record.checkinDate),
-        checkout_date: sanitizeVal(record.checkoutDate),
+        checkin_date: sanitizeNullableDate(record.checkinDate),
+        checkout_date: sanitizeNullableDate(record.checkoutDate),
         estimated_cost: Number(record.estimatedCost || 0),
         contact_phone: sanitizeVal(record.contactPhone),
         address: sanitizeVal(record.address),
@@ -300,13 +358,18 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
       };
     }
 
-    case 'places':
+    case 'places': {
+      const validPlaceTypes = ['Jyotirlinga', 'Temple', 'Cave', 'Ghat', 'Viewpoint', 'Heritage', 'Transit'];
+      let safePlaceType = record.placeType || 'Jyotirlinga';
+      if (safePlaceType === 'Sightseeing') safePlaceType = 'Viewpoint';
+      else if (safePlaceType === 'City') safePlaceType = 'Heritage';
+      else if (!validPlaceTypes.includes(safePlaceType)) safePlaceType = 'Temple';
       return {
         id: toDeterministicUUID(record.id),
         trip_id: toDeterministicUUID(record.tripId || CONFIRMED_TRIP_ID),
         name: record.name,
         city: record.city,
-        place_type: record.placeType || 'Jyotirlinga',
+        place_type: safePlaceType,
         significance: sanitizeVal(record.significance),
         opening_hours: sanitizeVal(record.openingHours),
         dress_code: sanitizeVal(record.dressCode),
@@ -317,6 +380,7 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         created_at: record.createdAt || now,
         updated_at: record.updatedAt || now,
       };
+    }
 
     case 'checklist_items': {
       const validCategories = ['Documents', 'Clothing', 'Medicines', 'Electronics', 'Toiletries', 'Gear', 'Pre-Trip Preparation'];
@@ -329,8 +393,8 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         else safeCategory = 'Documents';
       }
       return {
-        id: record.id,
-        trip_id: record.tripId,
+        id: toDeterministicUUID(record.id),
+        trip_id: toDeterministicUUID(record.tripId || CONFIRMED_TRIP_ID),
         category: safeCategory,
         title: record.title,
         is_completed: Boolean(record.isCompleted),
@@ -353,8 +417,8 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         id: record.id,
         trip_id: record.tripId,
         day_id: sanitizeUuid(record.dayId),
-        title: record.title,
-        content: record.content,
+        title: (record.title || '').trim() || 'Memory',
+        content: record.content ?? '',
         category: safeCategory,
         created_at: record.createdAt || now,
         updated_at: record.updatedAt || now,
@@ -624,7 +688,7 @@ export async function safeInitialCloudImport(
   }
 
   const cloudDayIdSet = new Set((cloudDays || []).map(d => d.id));
-  const missingDays = local.days.filter(d => !cloudDayIdSet.has(d.id));
+  const missingDays = local.days.filter(d => !cloudDayIdSet.has(d.id) && !cloudDayIdSet.has(toDeterministicUUID(d.id)));
 
   // If any local days are missing from cloud, upsert only the missing days
   if (missingDays.length > 0) {
@@ -697,7 +761,7 @@ export async function safeInitialCloudImport(
     }
 
     const cloudLegIdSet = new Set((cloudLegs || []).map(l => l.id));
-    const missingLegs = local.transportLegs.filter(l => !cloudLegIdSet.has(l.id));
+    const missingLegs = local.transportLegs.filter(l => !cloudLegIdSet.has(l.id) && !cloudLegIdSet.has(toDeterministicUUID(l.id)));
 
     if (missingLegs.length > 0) {
       const legsPayload = missingLegs.map(l => formatRecordForPostgres('transport_legs', l, safeUserId));
@@ -721,7 +785,7 @@ export async function safeInitialCloudImport(
     }
 
     const cloudStayIdSet = new Set((cloudStays || []).map(s => s.id));
-    const missingStays = local.accommodations.filter(s => !cloudStayIdSet.has(s.id));
+    const missingStays = local.accommodations.filter(s => !cloudStayIdSet.has(s.id) && !cloudStayIdSet.has(toDeterministicUUID(s.id)));
 
     if (missingStays.length > 0) {
       const staysPayload = missingStays.map(s => formatRecordForPostgres('accommodation_stays', s, safeUserId));
@@ -745,7 +809,7 @@ export async function safeInitialCloudImport(
     }
 
     const cloudChkIdSet = new Set((cloudChks || []).map(c => c.id));
-    const missingChks = local.checklists.filter(c => !cloudChkIdSet.has(c.id));
+    const missingChks = local.checklists.filter(c => !cloudChkIdSet.has(c.id) && !cloudChkIdSet.has(toDeterministicUUID(c.id)));
 
     if (missingChks.length > 0) {
       const chkPayload = missingChks.map(c => formatRecordForPostgres('checklist_items', c, safeUserId));
@@ -769,15 +833,24 @@ export async function safeInitialCloudImport(
     }
 
     const cloudNoteIdSet = new Set((cloudNotes || []).map(n => n.id));
-    const missingNotes = local.notes.filter(n => !cloudNoteIdSet.has(n.id));
+    const missingNotes = local.notes.filter(n => !cloudNoteIdSet.has(n.id) && !cloudNoteIdSet.has(toDeterministicUUID(n.id)));
 
     if (missingNotes.length > 0) {
       const notesPayload = missingNotes.map(n => formatRecordForPostgres('trip_notes', n, safeUserId));
-      const { error: notesError } = await client.from('trip_notes').upsert(notesPayload, { onConflict: 'id' });
-      if (notesError) {
-        throw new Error(`Cloud sync error on 'trip_notes': ${notesError.message} (Code: ${notesError.code})`);
+      // Batch in chunks of 50 with 23503 day_id fallback so large galleries never fail payload limits or FK checks
+      for (let i = 0; i < notesPayload.length; i += 50) {
+        const chunk = notesPayload.slice(i, i + 50);
+        let { error: notesError } = await client.from('trip_notes').upsert(chunk, { onConflict: 'id' });
+        if (notesError && (notesError.code === '23503' || notesError.message?.includes('23503'))) {
+          const fallbackChunk = chunk.map(p => ({ ...p, day_id: null }));
+          const retryRes = await client.from('trip_notes').upsert(fallbackChunk, { onConflict: 'id' });
+          notesError = retryRes.error;
+        }
+        if (notesError) {
+          throw new Error(`Cloud sync error on 'trip_notes': ${notesError.message} (Code: ${notesError.code})`);
+        }
+        importedCount += chunk.length;
       }
-      importedCount += notesPayload.length;
     }
   }
 
@@ -846,7 +919,7 @@ export async function safeInitialCloudImport(
     }
 
     const cloudDocIdSet = new Set((cloudDocs || []).map(d => d.id));
-    const missingDocs = local.documents.filter(d => !cloudDocIdSet.has(d.id));
+    const missingDocs = local.documents.filter(d => !cloudDocIdSet.has(d.id) && !cloudDocIdSet.has(toDeterministicUUID(d.id)));
 
     if (missingDocs.length > 0) {
       const docPayload = missingDocs.map(d => formatRecordForPostgres('booking_documents', d, safeUserId));
@@ -892,6 +965,15 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
       .where('status')
       .anyOf(['pending', 'failed'])
       .toArray();
+
+    // Strip any legacy bloated base64 media fields from queued note payloads to prevent OOM
+    for (const qItem of allPendingOrFailed) {
+      if ((qItem.entity === 'notes' || qItem.entity === 'trip_notes') && qItem.payload && (qItem.payload.mediaDataUrl || qItem.payload.thumbnailUrl || qItem.payload.photos)) {
+        const stripped = { ...qItem.payload, mediaDataUrl: undefined, thumbnailUrl: undefined, photos: undefined };
+        qItem.payload = stripped;
+        await db.syncQueue.update(qItem.id, { payload: stripped }).catch(() => {});
+      }
+    }
 
     const pendingCount = allPendingOrFailed.length;
 
@@ -1068,7 +1150,24 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
               throw new Error(`Delete on ${tableName} failed: ${delError.message} (Code: ${delError.code || 'unknown'})`);
             }
           } else {
-            const payload = formatRecordForPostgres(tableName, item.payload, user.id);
+            let effectiveRecord = { ...(item.payload || {}), id: item.payload?.id || item.recordId };
+            if (item.entity === 'trips' && !effectiveRecord.title) {
+              const fullTrip = await db.trips.get(item.recordId);
+              if (fullTrip) {
+                effectiveRecord = { ...fullTrip, ...effectiveRecord };
+              } else {
+                await db.syncQueue.update(item.id, { status: 'synced', error: undefined });
+                syncedCount++;
+                continue;
+              }
+            } else if (item.entity === 'itineraryDays' && !effectiveRecord.title) {
+              const fullDay = await db.itineraryDays.get(item.recordId);
+              if (fullDay) {
+                effectiveRecord = { ...fullDay, ...effectiveRecord };
+              }
+            }
+
+            const payload = formatRecordForPostgres(tableName, effectiveRecord, user.id);
             let { error: upsertError } = await client.from(tableName).upsert(payload, { onConflict: 'id' });
             if (upsertError && (upsertError.code === '23503' || upsertError.message?.includes('23503'))) {
               if (payload.day_id) {

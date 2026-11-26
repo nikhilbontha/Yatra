@@ -33,6 +33,7 @@ import {
   Plane,
   QrCode,
   MoreVertical,
+  Edit3,
   Cloud,
   Maximize2,
   FileBox,
@@ -48,6 +49,7 @@ import { ConfirmModal } from '@/components/modals/ConfirmModal';
 import { AlertModal } from '@/components/modals/AlertModal';
 import { DocumentViewerModal } from '@/components/modals/DocumentViewerModal';
 import { ViewAttachmentChooserModal } from '@/components/modals/ViewAttachmentChooserModal';
+import { BulkSelectionBar } from '@/components/BulkSelectionBar';
 
 export type DocumentScreen = 'overview' | 'details' | 'add' | 'edit';
 export type DocumentSubTab = 'my_documents' | 'tickets' | 'id_proofs' | 'bookings' | 'important';
@@ -92,6 +94,8 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [docToDelete, setDocToDelete] = useState<string | null>(null);
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
+  const [docSelectionMode, setDocSelectionMode] = useState(false);
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   const [viewingDoc, setViewingDoc] = useState<BookingDocument | null>(null);
   const [chooserDoc, setChooserDoc] = useState<BookingDocument | null>(null);
   const [docViewerMode, setDocViewerMode] = useState<'image' | 'pdf'>('pdf');
@@ -999,7 +1003,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
   // MAIN OVERVIEW SCREEN (MATCHING REFERENCE MOCKUP bc2537a9.jpg)
   // ===========================================================================
   return (
-    <div className="min-h-screen bg-[#FDFBF7] text-gray-900 pb-28 select-none">
+    <div className="bg-[#FDFBF7] text-gray-900 pb-4 select-none">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-[#064e3b] text-white px-5 py-2.5 rounded-full text-xs font-bold shadow-xl border border-emerald-400/40 flex items-center gap-2 animate-in fade-in slide-in-from-top-4">
@@ -1009,41 +1013,29 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
       )}
 
       {/* HEADER WITH SCENIC TEMPLE ARTWORK BACKGROUND */}
-      <div className="relative overflow-hidden rounded-b-[2rem] shadow-lg border-b border-amber-900/10">
+      <div className="relative overflow-hidden rounded-3xl text-white min-h-[210px] sm:min-h-[235px] flex flex-col justify-between bg-stone-900 border border-amber-400/30 shadow-[0_18px_42px_-12px_rgba(12,64,48,0.38),0_6px_18px_-4px_rgba(217,119,6,0.18)] card-3d shimmer-sheen">
         {/* Clean Photography Background Artwork */}
         <div
           className="absolute inset-0 bg-cover bg-center brightness-[0.88] contrast-[1.05]"
           style={{ backgroundImage: `url('/images/flow/itinerary_header_clean_bg.jpg')` }}
         />
         {/* Ambient Gradient Overlay */}
-        <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/35 to-black/75" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/30" />
 
-        <div className="relative z-10 px-4 pt-3 pb-5 max-w-2xl mx-auto space-y-3.5">
-          {/* Top Navigation Row: Back, Title, Right Action Icons */}
-          <div className="flex items-center justify-between gap-2 pt-1">
-            {/* Back Button */}
-            <button
-              onClick={() => {
-                if (onBack) onBack();
-                else setScreen('overview');
-              }}
-              aria-label="Back"
-              className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center transition-all card-press-3d border border-white/20 shadow-xs"
-            >
-              <ChevronLeft className="w-5 h-5 stroke-[2.5]" />
-            </button>
-
+        <div className="relative z-10 p-4 sm:p-5 w-full flex-1 flex flex-col justify-between space-y-3">
+          {/* Top Navigation Row: Title & Right Action Icons */}
+          <div className="flex items-center justify-between gap-3">
             {/* Title */}
-            <h1 className="text-xl sm:text-2xl font-black text-white tracking-wide text-center drop-shadow-md font-serif">
+            <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight drop-shadow-sm">
               Documents
             </h1>
 
-            {/* Right Action Icons: Search, Cloud Sync, More */}
-            <div className="flex items-center gap-1.5">
+            {/* Right Action Icons: Search, Cloud Sync, Edit */}
+            <div className="flex items-center gap-2">
               <button
                 onClick={() => setIsSearchOpen(prev => !prev)}
                 aria-label="Search documents"
-                className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center transition-all card-press-3d border border-white/20 shadow-xs"
+                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center transition-all card-press-3d border border-white/25 shadow-sm cursor-pointer"
               >
                 <Search className="w-4 h-4 stroke-[2.3]" />
               </button>
@@ -1054,17 +1046,18 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                   showToast('All documents synced & available offline');
                 }}
                 title="Synced & Available Offline"
-                className="w-9 h-9 rounded-full bg-emerald-700/80 hover:bg-emerald-600 backdrop-blur-md text-white flex items-center justify-center transition-all card-press-3d border border-emerald-300/40 shadow-xs"
+                className="w-9 h-9 rounded-full bg-emerald-700/80 hover:bg-emerald-600 backdrop-blur-md text-white flex items-center justify-center transition-all card-press-3d border border-emerald-300/40 shadow-sm cursor-pointer"
               >
                 <Cloud className="w-4 h-4 stroke-[2.3]" />
               </button>
 
               <button
                 onClick={() => showToast('Offline vault encryption: Active')}
-                aria-label="More options"
-                className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center transition-all card-press-3d border border-white/20 shadow-xs"
+                aria-label="Edit vault options"
+                title="Edit"
+                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center transition-all card-press-3d border border-white/25 shadow-sm cursor-pointer"
               >
-                <MoreVertical className="w-4 h-4 stroke-[2.3]" />
+                <Edit3 className="w-4 h-4 stroke-[2.3]" />
               </button>
             </div>
           </div>
@@ -1175,7 +1168,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
               <div className="absolute right-0 top-1 w-10 h-13 rounded-md bg-white border border-amber-300 shadow-lg p-1 flex flex-col justify-between transform rotate-12">
                 <div className="flex items-center justify-between">
                   <Plane className="w-2.5 h-2.5 text-blue-600" />
-                  <span className="text-[5px] font-mono font-bold text-gray-600">YATRA</span>
+                  <span className="text-[5px] font-mono font-bold text-gray-600">NIKDHARA</span>
                 </div>
                 <QrCode className="w-5 h-5 text-gray-800 mx-auto" />
                 <div className="w-full h-0.5 bg-gray-200" />
@@ -1507,6 +1500,50 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
             </div>
           </div>
 
+          {/* Bulk Select All / Modify / Delete */}
+          <BulkSelectionBar
+            totalCount={filteredDocs.length}
+            selectedCount={selectedDocIds.length}
+            selectionMode={docSelectionMode}
+            onToggleSelectionMode={() => {
+              setDocSelectionMode(prev => !prev);
+              setSelectedDocIds([]);
+            }}
+            onSelectAll={() => setSelectedDocIds(filteredDocs.map(d => d.id))}
+            onClearSelection={() => setSelectedDocIds([])}
+            modifyLabel="Status"
+            modifyOptions={[
+              { label: 'Status: Confirmed', value: 'Confirmed' },
+              { label: 'Status: Planned', value: 'Planned' },
+              { label: 'Status: To Book', value: 'To Book' },
+              { label: 'Status: Verify Live', value: 'Verify Live' },
+              { label: 'Mark Offline Cached', value: 'offline' },
+            ]}
+            onBulkModify={onSaveDocument ? async (newStatus) => {
+              for (const id of selectedDocIds) {
+                const target = filteredDocs.find(d => d.id === id);
+                if (target) {
+                  if (newStatus === 'offline') {
+                    await onSaveDocument({ ...target, offlineCached: true, isOfflineAvailable: true });
+                  } else {
+                    await onSaveDocument({ ...target, status: newStatus });
+                  }
+                }
+              }
+              showToast(`Updated ${selectedDocIds.length} documents`);
+              setSelectedDocIds([]);
+              setDocSelectionMode(false);
+            } : undefined}
+            onBulkDelete={onDeleteDocument ? async () => {
+              for (const id of selectedDocIds) {
+                await onDeleteDocument(id);
+              }
+              showToast(`Deleted ${selectedDocIds.length} documents`);
+              setSelectedDocIds([]);
+              setDocSelectionMode(false);
+            } : undefined}
+          />
+
           {/* DOCUMENT CARDS LIST */}
           <div className="space-y-2">
             {filteredDocs.length === 0 ? (
@@ -1539,9 +1576,26 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                   >
                     {/* Left: Thumbnail & Document Info */}
                     <div
-                      onClick={() => setViewingDoc(doc)}
+                      onClick={() => {
+                        if (docSelectionMode) {
+                          setSelectedDocIds(prev =>
+                            prev.includes(doc.id) ? prev.filter(x => x !== doc.id) : [...prev, doc.id]
+                          );
+                        } else {
+                          setViewingDoc(doc);
+                        }
+                      }}
                       className="flex items-center gap-3 min-w-0 cursor-pointer flex-1"
                     >
+                      {docSelectionMode && (
+                        <input
+                          type="checkbox"
+                          checked={selectedDocIds.includes(doc.id)}
+                          onChange={() => {}}
+                          aria-label={`Select ${doc.title}`}
+                          className="w-4 h-4 accent-[#0F5B44] shrink-0"
+                        />
+                      )}
                       {renderDocThumbnail(doc)}
                       <div className="min-w-0 space-y-0.5">
                         <h4 className="text-xs sm:text-sm font-black text-gray-900 truncate">

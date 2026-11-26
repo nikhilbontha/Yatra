@@ -14,6 +14,7 @@ import {
   Clock,
   AlertCircle,
   MoreVertical,
+  Edit3,
   CheckCircle2,
   Trash2,
   Sparkles,
@@ -266,44 +267,99 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
   }, [trip?.id, trip?.title]);
 
   const activeTripTitle = useMemo(() => {
-    if (isTamilNaduTrip) {
-      return trip?.title || '2026 Tamil Nadu Temple Yatra';
-    }
-    return trip?.title || '2026 Jyotirlinga Yatra';
+    return trip?.title || (isTamilNaduTrip ? 'Tamil Nadu Temple Yatra 2026' : '2026 Jyotirlinga Yatra');
   }, [isTamilNaduTrip, trip?.title]);
 
   const activeTripSubtitle = useMemo(() => {
-    if (isTamilNaduTrip) {
-      return '📅 10 Dec – 17 Dec 2026 | 8 Days | 12 Places';
+    if (trip?.startDate && trip?.endDate) {
+      const start = new Date(trip.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+      const end = new Date(trip.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+      return `📅 ${start} – ${end} | ${days?.length || 0} Days`;
     }
-    return '📅 17 Nov – 5 Dec 2026 | 19 Days | 19 Places';
-  }, [isTamilNaduTrip]);
+    return isTamilNaduTrip
+      ? '📅 27 Nov – 2 Dec 2026 | 6 Days'
+      : '📅 17 Nov – 5 Dec 2026 | 19 Days';
+  }, [isTamilNaduTrip, trip?.startDate, trip?.endDate, days?.length]);
 
-  // Active items dataset
-  const baseItemsList = useMemo(() => {
-    return isTamilNaduTrip ? CANONICAL_TAMIL_NADU_ITEMS : CANONICAL_JYOTIRLINGA_ITEMS;
-  }, [isTamilNaduTrip]);
+  // Map real DB checklist records to card items (never auto-ticking items)
+  const baseItemsList = useMemo<ChecklistCardItem[]>(() => {
+    if (!checklists || checklists.length === 0) return [];
+    return checklists.map((c) => {
+      const catLower = (c.category || '').toLowerCase();
+      const subLower = (c.subcategory || '').toLowerCase();
+      const grpLower = (c.checklistGroup || '').toLowerCase();
+      let categoryKey: ChecklistCategoryKey = 'travel';
+      let categoryLabel = 'Travel Essentials';
+      let icon = '🎒';
 
-  // Local completion tracker & custom items
+      if (catLower.includes('cloth')) {
+        categoryKey = 'clothing';
+        categoryLabel = 'Clothing & Wear';
+        icon = '👕';
+      } else if (catLower.includes('med') || catLower.includes('health') || catLower.includes('toil')) {
+        categoryKey = 'medical';
+        categoryLabel = 'Health & Medical';
+        icon = '🩺';
+      } else if (catLower.includes('doc')) {
+        categoryKey = 'documents';
+        categoryLabel = 'Documents & IDs';
+        icon = '📄';
+      } else if (subLower.includes('temple') || subLower.includes('girivalam') || subLower.includes('optional')) {
+        categoryKey = 'puja';
+        categoryLabel = 'Puja & Spiritual';
+        icon = '🛕';
+      } else if (catLower.includes('elec') || catLower.includes('tech')) {
+        categoryKey = 'tech';
+        categoryLabel = 'Tech & Accessories';
+        icon = '🔋';
+      } else if (grpLower.includes('safety') || catLower.includes('safety')) {
+        categoryKey = 'safety';
+        categoryLabel = 'Safety & Emergency';
+        icon = '🛡️';
+      } else if (catLower.includes('food')) {
+        categoryKey = 'food';
+        categoryLabel = 'Food & Daily Use';
+        icon = '🍱';
+      }
+
+      let stage: 'packing' | 'pre' | 'during' | 'post' = 'packing';
+      if (grpLower.includes('before') || grpLower.includes('document') || subLower.includes('booking')) {
+        stage = 'pre';
+      } else if (grpLower.includes('daily') || subLower.includes('evening') || subLower.includes('temple')) {
+        stage = 'during';
+      }
+
+      return {
+        id: c.id,
+        tripId: c.tripId,
+        categoryKey,
+        categoryLabel,
+        title: c.title,
+        icon,
+        isCompleted: Boolean(c.isCompleted),
+        stage,
+      };
+    });
+  }, [checklists]);
+
+  // Completion tracker strictly reflects persisted DB isCompleted (false until user ticks)
   const [checkedState, setCheckedState] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
-    const dataset = isTamilNaduTrip ? CANONICAL_TAMIL_NADU_ITEMS : CANONICAL_JYOTIRLINGA_ITEMS;
-    dataset.forEach(item => {
-      initial[item.id] = item.isCompleted;
+    baseItemsList.forEach(item => {
+      initial[item.id] = Boolean(item.isCompleted);
     });
     return initial;
   });
 
-  // Re-sync when switching trip
+  // Re-sync when switching trip or when DB checklists update
   useEffect(() => {
-    const dataset = isTamilNaduTrip ? CANONICAL_TAMIL_NADU_ITEMS : CANONICAL_JYOTIRLINGA_ITEMS;
     const initial: Record<string, boolean> = {};
-    dataset.forEach(item => {
-      initial[item.id] = item.isCompleted;
+    baseItemsList.forEach(item => {
+      initial[item.id] = Boolean(item.isCompleted);
     });
     setCheckedState(initial);
     setCustomItems([]);
-  }, [isTamilNaduTrip, trip?.id]);
+  }, [baseItemsList, trip?.id]);
 
   const [customItems, setCustomItems] = useState<ChecklistCardItem[]>([]);
   const [activeStage, setActiveStage] = useState<'all' | 'packing' | 'pre' | 'during' | 'post'>('all');
@@ -332,25 +388,11 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
     return [...baseItemsList, ...customItems];
   }, [baseItemsList, customItems]);
 
-  const totalItemsCount = useMemo(() => {
-    if (isTamilNaduTrip) {
-      return allActiveItems.length;
-    }
-    // Matching mockup Jyotirlinga Yatra: 50 total items (34 packed items + 16 pending)
-    const baseTotal = 50;
-    const extraCustom = customItems.length;
-    return baseTotal + extraCustom;
-  }, [isTamilNaduTrip, allActiveItems.length, customItems.length]);
+  const totalItemsCount = allActiveItems.length;
 
   const completedItemsCount = useMemo(() => {
-    if (isTamilNaduTrip) {
-      return allActiveItems.filter(i => Boolean(checkedState[i.id])).length;
-    }
-    // Packed items completed: travel(12) + clothing(6) + medical(5) + puja(5) + tech(4) + food(2)
-    const packedKeys: ChecklistCategoryKey[] = ['travel', 'clothing', 'medical', 'puja', 'tech', 'food'];
-    const packedCompleted = allActiveItems.filter(i => packedKeys.includes(i.categoryKey) && Boolean(checkedState[i.id])).length;
-    return packedCompleted;
-  }, [isTamilNaduTrip, allActiveItems, checkedState]);
+    return allActiveItems.filter(i => Boolean(checkedState[i.id])).length;
+  }, [allActiveItems, checkedState]);
 
   const pendingItemsCount = totalItemsCount - completedItemsCount;
   const progressPercent = totalItemsCount > 0 ? Math.round((completedItemsCount / totalItemsCount) * 100) : 0;
@@ -961,7 +1003,7 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
   // MAIN OVERVIEW SCREEN (MATCHING MOCKUP media_1795586810887_e995e493.jpg)
   // ===========================================================================
   return (
-    <div className="min-h-screen bg-[#fbf8f2] text-gray-900 font-sans pb-16 selection:bg-emerald-100">
+    <div className="bg-[#fbf8f2] text-gray-900 font-sans pb-4 selection:bg-emerald-100">
       {/* Toast Alert */}
       {toastMessage && (
         <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-gray-900/90 text-white text-xs font-bold backdrop-blur-md shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-top duration-200">
@@ -1015,26 +1057,17 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
       {/* =======================================================================
           TOP SUNRISE TEMPLE HEADER (Clean high-res generated background)
       ======================================================================== */}
-      <div className="relative w-full rounded-b-3xl overflow-hidden shadow-lg border-b border-black/10">
+      <div className="relative w-full rounded-3xl overflow-hidden text-white min-h-[210px] sm:min-h-[235px] flex flex-col justify-between bg-stone-900 border border-amber-400/30 shadow-[0_18px_42px_-12px_rgba(12,64,48,0.38),0_6px_18px_-4px_rgba(217,119,6,0.18)] card-3d shimmer-sheen">
         <div
           className="absolute inset-0 bg-cover bg-center"
           style={{ backgroundImage: "url('/images/flow/itinerary_header_clean_bg.jpg')" }}
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/55 to-black/85" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/30" />
 
-        <div className="relative z-10 px-4 pt-4 pb-5 space-y-3">
+        <div className="relative z-10 p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-3">
           {/* Top navigation row */}
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={onBack ? onBack : () => {}}
-              className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
-              title="Go back"
-            >
-              <ChevronLeft className="w-5 h-5 stroke-[2.5]" />
-            </button>
-
-            <h1 className="text-lg sm:text-xl font-serif font-bold text-white tracking-wide">
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight drop-shadow-sm">
               Checklists
             </h1>
 
@@ -1042,7 +1075,7 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSearchOpen(prev => !prev)}
-                className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
+                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
                 title="Search checklists"
               >
                 <Search className="w-4 h-4" />
@@ -1050,7 +1083,7 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
 
               <button
                 type="button"
-                className="relative w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
+                className="relative w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
                 title="Cloud sync"
               >
                 <Cloud className="w-4 h-4 text-emerald-200" />
@@ -1062,10 +1095,10 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setCurrentScreen('settings')}
-                className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
-                title="Settings & options"
+                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
+                title="Edit Checklist Settings"
               >
-                <MoreVertical className="w-4 h-4" />
+                <Edit3 className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -1151,7 +1184,7 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
 
             <div className="min-w-0 flex-1">
               <h2 className="text-base sm:text-lg font-serif font-black text-gray-900 tracking-tight">
-                Yatra Checklist
+                NIKDHARA Checklist
               </h2>
               <p className="text-xs text-gray-600 mt-1 leading-relaxed">
                 {isTamilNaduTrip

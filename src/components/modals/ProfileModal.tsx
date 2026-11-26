@@ -26,6 +26,7 @@ import {
   Mail,
 } from 'lucide-react';
 import { formatRupee } from '@/lib/calculations';
+import { pushLocalProfileToServer } from '@/lib/local-sync';
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -87,21 +88,30 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
-  // Load persisted user info from localStorage if available
+  // Load persisted user info from localStorage if available & listen for cross-device updates
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const storedName = localStorage.getItem('yatra_user_name');
-      const storedBio = localStorage.getItem('yatra_user_bio');
-      const storedEmail = localStorage.getItem('yatra_user_email');
-      const storedAvatar = localStorage.getItem('yatra_user_avatar');
-      const storedOffline = localStorage.getItem('yatra_offline_access');
-      if (storedName) setUserName(storedName);
-      if (storedBio) setUserBio(storedBio);
-      if (storedEmail) setUserEmail(storedEmail);
-      else if (cloudUser?.email) setUserEmail(cloudUser.email);
-      if (storedAvatar) setUserAvatar(storedAvatar);
-      if (storedOffline !== null) setOfflineAccess(storedOffline === 'true');
-    }
+    const loadProfileFromStorage = () => {
+      if (typeof window !== 'undefined') {
+        const storedName = localStorage.getItem('yatra_user_name');
+        const storedBio = localStorage.getItem('yatra_user_bio');
+        const storedEmail = localStorage.getItem('yatra_user_email');
+        const storedAvatar = localStorage.getItem('yatra_user_avatar');
+        const storedOffline = localStorage.getItem('yatra_offline_access');
+        if (storedName) setUserName(storedName);
+        if (storedBio) setUserBio(storedBio);
+        if (storedEmail) setUserEmail(storedEmail);
+        else if (cloudUser?.email) setUserEmail(cloudUser.email);
+        if (storedAvatar) setUserAvatar(storedAvatar);
+        if (storedOffline !== null) setOfflineAccess(storedOffline === 'true');
+      }
+    };
+    loadProfileFromStorage();
+    window.addEventListener('yatra_profile_updated', loadProfileFromStorage);
+    window.addEventListener('yatra_avatar_updated', loadProfileFromStorage);
+    return () => {
+      window.removeEventListener('yatra_profile_updated', loadProfileFromStorage);
+      window.removeEventListener('yatra_avatar_updated', loadProfileFromStorage);
+    };
   }, [cloudUser]);
 
   // Calculate real device & application storage dynamically
@@ -173,10 +183,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   };
 
   const handleSaveProfile = () => {
+    const nextName = userName.trim() || 'Nikhil Bontha';
+    const nextBio = userBio.trim() || 'Pilgrim • Traveller • Creator';
     if (typeof window !== 'undefined') {
-      localStorage.setItem('yatra_user_name', userName.trim() || 'Nikhil Bontha');
-      localStorage.setItem('yatra_user_bio', userBio.trim() || 'Pilgrim • Traveller • Creator');
+      localStorage.setItem('yatra_user_name', nextName);
+      localStorage.setItem('yatra_user_bio', nextBio);
     }
+    pushLocalProfileToServer({ userName: nextName, userBio: nextBio }).catch(() => {});
     setIsEditingProfile(false);
     showToast('Profile updated successfully!');
   };
@@ -187,6 +200,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     if (typeof window !== 'undefined') {
       localStorage.setItem('yatra_offline_access', String(nextVal));
     }
+    pushLocalProfileToServer({ offlineAccess: nextVal }).catch(() => {});
     showToast(nextVal ? 'Offline caching enabled' : 'Offline caching paused');
   };
 
@@ -211,6 +225,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           localStorage.setItem('yatra_user_avatar', dataUrl);
           window.dispatchEvent(new Event('yatra_avatar_updated'));
         }
+        pushLocalProfileToServer({ userAvatar: dataUrl }).catch(() => {});
         showToast('Profile photo updated successfully!');
       }
     };
@@ -220,17 +235,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   const handleManualSyncAndRefresh = async () => {
     setIsSyncingStorage(true);
-    if (onSync) onSync();
     if (typeof window !== 'undefined') {
       const now = new Date();
       const timeStr = now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true });
       localStorage.setItem('yatra_last_cloud_sync_formatted', `Today, ${timeStr}`);
     }
     await calculateRealStorage();
-    setTimeout(() => {
-      setIsSyncingStorage(false);
+    setIsSyncingStorage(false);
+    if (onSync) {
+      onClose();
+      onSync();
+    } else {
       showToast('Storage & sync status refreshed!');
-    }, 600);
+    }
   };
 
   const handleFileRestoreChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -700,21 +717,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <span className="text-gray-400 font-normal">IndexedDB & Cache</span>
                 </div>
 
-                {/* Bottom Synced Timestamp with Real Refresh trigger */}
-                <div className="flex items-center justify-between pt-1 border-t border-gray-100 text-[10.5px]">
+                {/* Bottom Synced Timestamp with Real Refresh & Inspector trigger */}
+                <button
+                  type="button"
+                  onClick={handleManualSyncAndRefresh}
+                  className="w-full flex items-center justify-between pt-1.5 border-t border-gray-100 text-[10.5px] hover:bg-emerald-50/50 rounded-lg px-1 py-0.5 transition-colors cursor-pointer"
+                  title="Open Cloud Sync Inspector & sync now"
+                >
                   <div className="flex items-center gap-1.5 text-[#167946] font-bold">
                     <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5]" />
-                    <span>Last Synced: {formattedSyncTime()}</span>
+                    <span>Last Synced: {formattedSyncTime()} • View Sync Info</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleManualSyncAndRefresh}
-                    className="text-gray-400 hover:text-[#167946] p-1 transition-colors cursor-pointer"
-                    title="Recalculate storage & sync now"
-                  >
+                  <span className="text-gray-500 hover:text-[#167946] p-1 transition-colors">
                     <RefreshCw className={`w-3.5 h-3.5 ${isSyncingStorage ? 'animate-spin text-[#167946]' : ''}`} />
-                  </button>
-                </div>
+                  </span>
+                </button>
               </div>
 
               {/* =========================================================================
@@ -724,7 +741,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 type="button"
                 onClick={() => {
                   if (onSignOut) onSignOut();
-                  showToast('Signed out of Yatra account');
+                  showToast('Signed out of NIKDHARA account');
                   setTimeout(onClose, 800);
                 }}
                 className="w-full py-2.5 px-4 rounded-2xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100/70 text-rose-600 text-xs sm:text-[13px] font-black flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-98 touch-manipulation"
@@ -887,6 +904,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                             if (typeof window !== 'undefined') {
                               localStorage.setItem('yatra_user_email', trimmed);
                             }
+                            pushLocalProfileToServer({ userEmail: trimmed }).catch(() => {});
                             setIsEditingEmail(false);
                             showToast(`Email updated to ${trimmed}!`);
                           }}
@@ -937,18 +955,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             </div>
           )}
 
-        </div>
-
-        {/* =========================================================================
-            BOTTOM ARTWORK (Generated Soft Pine Mountains & Sunrise Mist)
-            ========================================================================= */}
-        <div className="relative w-full aspect-[682/105] overflow-hidden shrink-0 select-none pointer-events-none mt-1">
-          {/* Generated High-Resolution Bottom Landscape Image */}
-          <img
-            src="/images/flow/profile_bottom_generated_bg.jpg"
-            alt=""
-            className="w-full h-full object-cover object-bottom"
-          />
         </div>
 
       </div>

@@ -9,8 +9,19 @@ export const dynamic = 'force-dynamic';
 const SYNC_DIR = path.join(os.tmpdir(), 'yatra-local-sync');
 const SYNC_FILE = path.join(SYNC_DIR, 'sync-store.json');
 
+interface UserProfileSync {
+  userName?: string;
+  userBio?: string;
+  userEmail?: string;
+  userAvatar?: string;
+  offlineAccess?: boolean;
+  updatedAt: string;
+}
+
 interface TripSyncData {
   trip?: any;
+  itineraryDays?: any[];
+  itineraryItems?: any[];
   expenses: any[];
   accommodations: any[];
   transportLegs: any[];
@@ -21,17 +32,53 @@ interface TripSyncData {
   deletedStayIds: string[];
   deletedTransportIds: string[];
   deletedExpenseIds: string[];
+  deletedNoteIds?: string[];
   lastUpdated: string;
 }
 
 interface LocalSyncStore {
   version: number;
   lastUpdated: string;
+  profile?: UserProfileSync;
+  deletedTripIds?: string[];
   trips: Record<string, TripSyncData>;
 }
 
 let memoryStore: LocalSyncStore | null = null;
 let lastFileMtime: number = 0;
+
+function stripHeavyNoteMedia(note: any): { note: any; changed: boolean } {
+  if (!note || typeof note !== 'object') return { note, changed: false };
+  let changed = false;
+  const clean = { ...note };
+  if (
+    clean.mediaDataUrl &&
+    (clean.originalMediaUrl ||
+      (typeof clean.mediaDataUrl === 'string' &&
+        (clean.mediaDataUrl.startsWith('data:video/') || clean.mediaDataUrl.length > 150000)))
+  ) {
+    clean.mediaDataUrl = undefined;
+    changed = true;
+  }
+  if (
+    clean.thumbnailUrl &&
+    typeof clean.thumbnailUrl === 'string' &&
+    (clean.thumbnailUrl.startsWith('data:video/') || clean.thumbnailUrl.length > 100000)
+  ) {
+    clean.thumbnailUrl = undefined;
+    changed = true;
+  }
+  if (Array.isArray(clean.photos)) {
+    const filtered = clean.photos.filter(
+      (p: any) => typeof p === 'string' && !p.startsWith('data:video/') && p.length <= 150000
+    );
+    if (filtered.length !== clean.photos.length) {
+      clean.photos = filtered;
+      changed = true;
+    }
+  }
+  return { note: clean, changed };
+}
 
 function loadSyncStore(): LocalSyncStore {
   try {
@@ -39,8 +86,24 @@ function loadSyncStore(): LocalSyncStore {
       const stats = fs.statSync(SYNC_FILE);
       if (stats.mtimeMs !== lastFileMtime || !memoryStore) {
         const raw = fs.readFileSync(SYNC_FILE, 'utf-8');
-        memoryStore = JSON.parse(raw);
+        const parsed = JSON.parse(raw) as LocalSyncStore;
+        let compacted = false;
+        if (parsed && typeof parsed === 'object' && parsed.trips) {
+          for (const tripBucket of Object.values(parsed.trips)) {
+            if (Array.isArray(tripBucket?.notes)) {
+              tripBucket.notes = tripBucket.notes.map((n) => {
+                const res = stripHeavyNoteMedia(n);
+                if (res.changed) compacted = true;
+                return res.note;
+              });
+            }
+          }
+        }
+        memoryStore = parsed;
         lastFileMtime = stats.mtimeMs;
+        if (compacted && memoryStore) {
+          saveSyncStore(memoryStore);
+        }
       }
       if (memoryStore && typeof memoryStore === 'object' && memoryStore.trips) {
         return memoryStore;
@@ -66,7 +129,9 @@ function saveSyncStore(store: LocalSyncStore): void {
     if (!fs.existsSync(SYNC_DIR)) {
       fs.mkdirSync(SYNC_DIR, { recursive: true });
     }
-    fs.writeFileSync(SYNC_FILE, JSON.stringify(store, null, 2), 'utf-8');
+    const tmpFile = `${SYNC_FILE}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(store), 'utf-8');
+    fs.renameSync(tmpFile, SYNC_FILE);
     const stats = fs.statSync(SYNC_FILE);
     lastFileMtime = stats.mtimeMs;
   } catch (err) {
@@ -94,11 +159,21 @@ export async function GET(req: NextRequest) {
 
   const store = loadSyncStore();
   const tripData = store.trips[tripId];
+  const allTrips = Object.values(store.trips)
+    .map((t) => t.trip)
+    .filter(Boolean);
 
-  if (!tripData) {
+  const profileTime = store.profile?.updatedAt ? new Date(store.profile.updatedAt).getTime() : 0;
+  const tripTime = tripData?.lastUpdated ? new Date(tripData.lastUpdated).getTime() : 0;
+  const storeTime = store.lastUpdated ? new Date(store.lastUpdated).getTime() : 0;
+  const latestTime = Math.max(profileTime, tripTime, storeTime);
+  const latestIso = latestTime > 0 ? new Date(latestTime).toISOString() : store.lastUpdated;
+
+  if (!tripData && !store.profile && allTrips.length === 0) {
     return NextResponse.json(
       {
         updated: false,
+        hasServerData: false,
         serverTime: new Date().toISOString(),
         lastUpdated: store.lastUpdated,
         message: 'No server data recorded yet for this trip',
@@ -107,16 +182,16 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  // If client's timestamp is equal to or newer than server's last updated time, return not updated
-  if (since && tripData.lastUpdated) {
+  // If client's timestamp is equal to or newer than server's latest update time, return not updated
+  if (since && latestTime > 0) {
     const sinceTime = new Date(since).getTime();
-    const serverTime = new Date(tripData.lastUpdated).getTime();
-    if (!isNaN(sinceTime) && !isNaN(serverTime) && sinceTime >= serverTime) {
+    if (!isNaN(sinceTime) && sinceTime >= latestTime) {
       return NextResponse.json(
         {
           updated: false,
+          hasServerData: Boolean(tripData || store.profile),
           serverTime: new Date().toISOString(),
-          lastUpdated: tripData.lastUpdated,
+          lastUpdated: latestIso,
         },
         { headers: CORS_HEADERS }
       );
@@ -126,9 +201,13 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(
     {
       updated: true,
+      hasServerData: Boolean(tripData || store.profile),
       serverTime: new Date().toISOString(),
-      lastUpdated: tripData.lastUpdated,
-      data: tripData,
+      lastUpdated: latestIso,
+      data: tripData || null,
+      profile: store.profile || null,
+      deletedTripIds: store.deletedTripIds || [],
+      allTrips,
     },
     { headers: CORS_HEADERS }
   );
@@ -141,8 +220,36 @@ export async function POST(req: NextRequest) {
     const store = loadSyncStore();
     const now = new Date().toISOString();
 
+    // 0. Handle profile-only or bundled profile updates
+    if (body.profile && typeof body.profile === 'object') {
+      const incoming = body.profile as UserProfileSync;
+      const incomingTs = incoming.updatedAt ? new Date(incoming.updatedAt).getTime() : Date.now();
+      const existingTs = store.profile?.updatedAt ? new Date(store.profile.updatedAt).getTime() : 0;
+      if (!store.profile || incomingTs >= existingTs) {
+        store.profile = {
+          ...(store.profile || {}),
+          ...incoming,
+          updatedAt: incoming.updatedAt || now,
+        };
+      }
+      if (!body.tripId && !body.fullData && !body.delta && !body.change) {
+        store.lastUpdated = now;
+        saveSyncStore(store);
+        return NextResponse.json(
+          {
+            success: true,
+            serverTime: now,
+            lastUpdated: now,
+          },
+          { headers: CORS_HEADERS }
+        );
+      }
+    }
+
     if (!store.trips[tripId]) {
       store.trips[tripId] = {
+        itineraryDays: [],
+        itineraryItems: [],
         expenses: [],
         accommodations: [],
         transportLegs: [],
@@ -218,13 +325,20 @@ export async function POST(req: NextRequest) {
         current.documents = mergeEntities(current.documents, fd.documents);
       }
       if (Array.isArray(fd.notes)) {
-        current.notes = mergeEntities(current.notes, fd.notes);
+        const cleanNotes = fd.notes.map((n: any) => stripHeavyNoteMedia(n).note);
+        current.notes = mergeEntities(current.notes, cleanNotes, current.deletedNoteIds || []);
       }
       if (Array.isArray(fd.checklists)) {
         current.checklists = mergeEntities(current.checklists, fd.checklists);
       }
       if (Array.isArray(fd.places)) {
         current.places = mergeEntities(current.places, fd.places);
+      }
+      if (Array.isArray(fd.itineraryDays)) {
+        current.itineraryDays = mergeEntities(current.itineraryDays || [], fd.itineraryDays);
+      }
+      if (Array.isArray(fd.itineraryItems)) {
+        current.itineraryItems = mergeEntities(current.itineraryItems || [], fd.itineraryItems);
       }
     }
 
@@ -280,10 +394,16 @@ export async function POST(req: NextRequest) {
       } else if (entity === 'notes') {
         if (action === 'delete') {
           current.notes = (current.notes || []).filter(x => x.id !== id);
+          if (!current.deletedNoteIds) current.deletedNoteIds = [];
+          if (id && !current.deletedNoteIds.includes(id)) current.deletedNoteIds.push(id);
         } else if (item && item.id) {
-          const idx = (current.notes || []).findIndex(x => x.id === item.id);
-          if (idx >= 0) current.notes[idx] = item;
-          else current.notes.push(item);
+          const cleanItem = stripHeavyNoteMedia(item).note;
+          const idx = (current.notes || []).findIndex(x => x.id === cleanItem.id);
+          if (idx >= 0) current.notes[idx] = cleanItem;
+          else current.notes.push(cleanItem);
+          if (Array.isArray(current.deletedNoteIds)) {
+            current.deletedNoteIds = current.deletedNoteIds.filter(x => x !== cleanItem.id);
+          }
         }
       } else if (entity === 'checklists') {
         if (action === 'delete') {
@@ -301,16 +421,51 @@ export async function POST(req: NextRequest) {
           if (idx >= 0) current.places[idx] = item;
           else current.places.push(item);
         }
-      } else if ((entity === 'trip' || entity === 'trips') && item) {
-        current.trip = {
-          ...(current.trip || {}),
-          ...item,
-          totalBudget: item.totalBudget !== undefined ? item.totalBudget : current.trip?.totalBudget,
-          totalUpiAmount: item.totalUpiAmount !== undefined ? item.totalUpiAmount : current.trip?.totalUpiAmount,
-          emergencyReserve: item.emergencyReserve !== undefined ? item.emergencyReserve : current.trip?.emergencyReserve,
-          openingCash: item.openingCash !== undefined ? item.openingCash : current.trip?.openingCash,
-          updatedAt: item.updatedAt || now,
-        };
+      } else if (entity === 'itineraryDays') {
+        if (action === 'delete') {
+          current.itineraryDays = (current.itineraryDays || []).filter(x => x.id !== id);
+        } else if (item && item.id) {
+          const list = current.itineraryDays || [];
+          const idx = list.findIndex(x => x.id === item.id);
+          if (idx >= 0) list[idx] = item;
+          else list.push(item);
+          current.itineraryDays = list;
+        }
+      } else if (entity === 'itineraryItems') {
+        if (action === 'delete') {
+          current.itineraryItems = (current.itineraryItems || []).filter(x => x.id !== id);
+        } else if (item && item.id) {
+          const list = current.itineraryItems || [];
+          const idx = list.findIndex(x => x.id === item.id);
+          if (idx >= 0) list[idx] = item;
+          else list.push(item);
+          current.itineraryItems = list;
+        }
+      } else if (entity === 'trip' || entity === 'trips') {
+        if (action === 'delete') {
+          const delId = id || tripId;
+          if (delId) {
+            delete store.trips[delId];
+            store.deletedTripIds = Array.from(new Set([...(store.deletedTripIds || []), delId]));
+          }
+          store.lastUpdated = now;
+          saveSyncStore(store);
+          return NextResponse.json(
+            { success: true, serverTime: now, lastUpdated: now },
+            { headers: CORS_HEADERS }
+          );
+        } else if (item) {
+          store.deletedTripIds = (store.deletedTripIds || []).filter((x) => x !== tripId);
+          current.trip = {
+            ...(current.trip || {}),
+            ...item,
+            totalBudget: item.totalBudget !== undefined ? item.totalBudget : current.trip?.totalBudget,
+            totalUpiAmount: item.totalUpiAmount !== undefined ? item.totalUpiAmount : current.trip?.totalUpiAmount,
+            emergencyReserve: item.emergencyReserve !== undefined ? item.emergencyReserve : current.trip?.emergencyReserve,
+            openingCash: item.openingCash !== undefined ? item.openingCash : current.trip?.openingCash,
+            updatedAt: item.updatedAt || now,
+          };
+        }
       }
     }
 

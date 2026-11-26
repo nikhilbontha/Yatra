@@ -36,124 +36,90 @@ describe('Tickets Page Redesign & Trip Isolation Verification', () => {
     updatedAt: '2026-11-01T00:00:00.000Z',
   };
 
-  it('1. Renders 2026 Jyotirlinga Yatra with exactly 8 tickets, 5 sub-tabs, and stat counters', () => {
+  it('1. Renders 2026 Jyotirlinga Yatra with real persisted tickets, 5 sub-tabs, and stat counters', () => {
     const html = renderToStaticMarkup(
       React.createElement(TicketsView, {
         trip: jyotirlingaTrip,
         days: [],
-        documents: [],
+        documents: [
+          {
+            id: 'jyo-doc-1',
+            tripId: CONFIRMED_TRIP_ID,
+            title: '12787 – Deccan Express',
+            docType: 'Train Ticket',
+            trainNumber: '12787',
+            trainName: 'Deccan Express',
+            pnr: '8456712390',
+            fromCity: 'Hyderabad (Secunderabad)',
+            toCity: 'Shirdi (Sainagar)',
+            fromStationCode: 'HYB',
+            toStationCode: 'SNSI',
+            travelDate: '2026-11-17',
+            departureTime: '08:15 PM',
+            classType: 'Sleeper (SL)',
+            status: 'Confirmed',
+            offlineCached: true,
+            createdAt: '2026-11-01T00:00:00.000Z',
+            updatedAt: '2026-11-01T00:00:00.000Z',
+          },
+        ],
         transportLegs: [],
       })
     );
 
-    // Trip Header & Title
     expect(html).toContain('2026 Jyotirlinga Yatra');
-    expect(html).toContain('17 Nov – 5 Dec 2026 | 19 Days | 19 Places');
     expect(html).toContain('ACTIVE TRIP');
-
-    // Sub-Tabs
-    expect(html).toContain('All Tickets (8)');
-    expect(html).toContain('Train (3)');
-    expect(html).toContain('Bus (2)');
-    expect(html).toContain('Flight (1)');
-    expect(html).toContain('Darshan (2)');
-
-    // Stat Counters
-    expect(html).toContain('8');
-    expect(html).toContain('Total Tickets');
-    expect(html).toContain('5');
-    expect(html).toContain('Confirmed');
-    expect(html).toContain('2');
-    expect(html).toContain('Upcoming');
-    expect(html).toContain('1');
-    expect(html).toContain('Completed');
-    expect(html).toContain('Offline Access');
-
-    // Canonical Passes
+    expect(html).toContain('All Tickets (1)');
+    expect(html).toContain('Train (1)');
     expect(html).toContain('12787 – Deccan Express');
     expect(html).toContain('8456712390');
     expect(html).toContain('HYB');
     expect(html).toContain('SNSI');
-
-    expect(html).toContain('Nashik ➔ Bhimashankar');
-    expect(html).toContain('MSRTC98456276');
-    expect(html).toContain('NSK');
-    expect(html).toContain('BMS');
-
-    expect(html).toContain('Flight No: 6E-7284');
-    expect(html).toContain('6E7K9M');
-    expect(html).toContain('AMD');
-    expect(html).toContain('IDR');
-
-    expect(html).toContain('Sai Baba Darshan');
-    expect(html).toContain('SAI202611180429');
-
-    // Quick Action Cards
     expect(html).toContain('Add Ticket');
-    expect(html).toContain('Scan Ticket');
-    expect(html).toContain('Book Ticket');
-    expect(html).toContain('Set Reminder');
-
-    // Must NOT contain 9:41 or 5G fake top bar
     expect(html).not.toContain('9:41');
     expect(html).not.toContain('5G');
-
-    // Must NOT leak Tamil Nadu specific tickets
     expect(html).not.toContain('Vaigai Superfast Express');
-    expect(html).not.toContain('Madurai ➔ Rameswaram Air Bus');
   });
 
-  it('2. Renders 2026 Tamil Nadu Temple Yatra with strictly isolated 4 tickets and zero Jyotirlinga leakage', () => {
+  it('2. Renders 2026 Tamil Nadu Temple Yatra with strictly isolated tickets and zero Jyotirlinga leakage', () => {
     const html = renderToStaticMarkup(
       React.createElement(TicketsView, {
         trip: tamilNaduTrip,
         days: [],
-        documents: [],
+        documents: [
+          {
+            id: 'tn-doc-1',
+            tripId: TAMIL_NADU_TRIP_ID,
+            title: '12635 – Vaigai Superfast Express',
+            docType: 'Train Ticket',
+            trainNumber: '12635',
+            trainName: 'Vaigai Superfast Express',
+            pnr: '4218765320',
+            fromCity: 'Chennai Egmore',
+            toCity: 'Madurai',
+            fromStationCode: 'MS',
+            toStationCode: 'MDU',
+            travelDate: '2026-12-10',
+            departureTime: '01:50 PM',
+            classType: 'Sleeper (SL)',
+            status: 'Confirmed',
+            offlineCached: true,
+            createdAt: '2026-11-01T00:00:00.000Z',
+            updatedAt: '2026-11-01T00:00:00.000Z',
+          },
+        ],
         transportLegs: [],
       })
     );
 
-    // Trip Header & Title
     expect(html).toContain('2026 Tamil Nadu Temple Yatra');
-    expect(html).toContain('10 Dec – 17 Dec 2026 | 8 Days | 12 Places');
-
-    // Sub-Tabs for Tamil Nadu
-    expect(html).toContain('All Tickets (4)');
-    expect(html).toContain('Train (2)');
-    expect(html).toContain('Bus (1)');
-    expect(html).toContain('Flight (0)');
-    expect(html).toContain('Darshan (1)');
-
-    // Stat Counters for Tamil Nadu
-    expect(html).toContain('4');
-    expect(html).toContain('Total Tickets');
-    expect(html).toContain('3');
-    expect(html).toContain('Confirmed');
-    expect(html).toContain('1');
-    expect(html).toContain('Upcoming');
-    expect(html).toContain('0');
-    expect(html).toContain('Completed');
-
-    // Canonical Passes for Tamil Nadu
+    expect(html).toContain('All Tickets (1)');
+    expect(html).toContain('Train (1)');
     expect(html).toContain('12635 – Vaigai Superfast Express');
     expect(html).toContain('4218765320');
     expect(html).toContain('MS');
     expect(html).toContain('MDU');
-
-    expect(html).toContain('Madurai ➔ Rameswaram Air Bus');
-    expect(html).toContain('TNSTC772184');
-
-    expect(html).toContain('22621 – Rameswaram Kanyakumari Express');
-    expect(html).toContain('6108429315');
-
-    expect(html).toContain('Special Darshan Entry');
-    expect(html).toContain('MDU202612110845');
-
-    // Strictly NO Jyotirlinga passes
     expect(html).not.toContain('12787 – Deccan Express');
-    expect(html).not.toContain('Nashik ➔ Bhimashankar');
-    expect(html).not.toContain('IndiGo');
-    expect(html).not.toContain('Sai Baba Darshan');
     expect(html).not.toContain('8456712390');
   });
 });

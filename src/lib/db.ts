@@ -39,6 +39,25 @@ import {
   CONFIRMED_CHECKLIST_ITEMS,
   getConfirmedChecklistItems,
 } from './itinerary-data';
+import {
+  TAMIL_NADU_2026_TRIP_ID,
+  TAMIL_NADU_2026_TRIP,
+  TAMIL_NADU_2026_ITINERARY_DAYS,
+  TAMIL_NADU_2026_TRANSPORT_LEGS,
+  TAMIL_NADU_2026_ACCOMMODATIONS,
+  TAMIL_NADU_2026_PLACES,
+  TAMIL_NADU_2026_CHECKLISTS,
+  TAMIL_NADU_2026_NOTES,
+  TAMIL_NADU_2026_DOCUMENTS,
+} from './tamil-nadu-2026-seed';
+import {
+  JUNE_2026_TRIP_ID,
+  JUNE_2026_TRIP,
+  JUNE_2026_ITINERARY_DAYS,
+  JUNE_2026_PLACES,
+} from './june-2026-seed';
+
+export { TAMIL_NADU_2026_TRIP_ID, JUNE_2026_TRIP_ID };
 
 export class YatraDatabase extends Dexie {
   trips!: Table<Trip, string>;
@@ -1975,6 +1994,172 @@ export async function cleanPersistedPrototypeRecords(activeTripId: string = CONF
   return result;
 }
 
+export async function ensureTamilNadu2026TripSeeded(): Promise<void> {
+  const alreadySeeded = await db.meta.get('yatra_seed_tn26_v2');
+  if (alreadySeeded?.value === 'true') return;
+
+  const allTrips = await db.trips.toArray();
+  const existingByTitleOrId = allTrips.find(
+    (t) =>
+      t.id === TAMIL_NADU_2026_TRIP_ID ||
+      t.title.trim().toLowerCase() === 'tamil nadu temple yatra 2026'
+  );
+
+  const targetTripId = existingByTitleOrId ? existingByTitleOrId.id : TAMIL_NADU_2026_TRIP_ID;
+
+  if (!existingByTitleOrId) {
+    await db.trips.put({ ...TAMIL_NADU_2026_TRIP, id: targetTripId });
+  }
+
+  // Remove any legacy non-UUID tn26-* seed IDs so Postgres UUID sync never fails
+  const legacyPrefix = 'tn26-';
+  for (const tbl of [
+    db.itineraryDays,
+    db.itineraryItems,
+    db.transportLegs,
+    db.accommodations,
+    db.places,
+    db.checklists,
+    db.notes,
+    db.documents,
+  ]) {
+    const rows = await tbl.where('tripId').equals(targetTripId).toArray();
+    for (const r of rows) {
+      if (typeof r.id === 'string' && r.id.startsWith(legacyPrefix)) {
+        await tbl.delete(r.id);
+      }
+    }
+  }
+
+  // Insert only missing days, items, transport, stays, places, checklists, notes, documents (with valid deterministic UUIDs)
+  const existingDays = await db.itineraryDays.where('tripId').equals(targetTripId).toArray();
+  const existingDayIds = new Set(existingDays.map((d) => d.id));
+  const missingDays = TAMIL_NADU_2026_ITINERARY_DAYS.map((d) => ({
+    ...d,
+    id: toDeterministicUUID(d.id),
+    tripId: targetTripId,
+  })).filter((d) => !existingDayIds.has(d.id));
+  if (missingDays.length > 0) await db.itineraryDays.bulkPut(missingDays);
+
+  const existingItems = await db.itineraryItems.where('tripId').equals(targetTripId).toArray();
+  const existingItemIds = new Set(existingItems.map((i) => i.id));
+  const allSeedItems = TAMIL_NADU_2026_ITINERARY_DAYS.flatMap((d) => d.tasks || []).map((i) => ({
+    ...i,
+    id: toDeterministicUUID(i.id),
+    dayId: toDeterministicUUID(i.dayId),
+    tripId: targetTripId,
+  }));
+  const missingItems = allSeedItems.filter((i) => !existingItemIds.has(i.id));
+  if (missingItems.length > 0) await db.itineraryItems.bulkPut(missingItems);
+
+  const existingTransport = await db.transportLegs.where('tripId').equals(targetTripId).toArray();
+  const existingTransportIds = new Set(existingTransport.map((t) => t.id));
+  const missingTransport = TAMIL_NADU_2026_TRANSPORT_LEGS.map((t) => ({
+    ...t,
+    id: toDeterministicUUID(t.id),
+    dayId: t.dayId ? toDeterministicUUID(t.dayId) : undefined,
+    tripId: targetTripId,
+  })).filter((t) => !existingTransportIds.has(t.id));
+  if (missingTransport.length > 0) await db.transportLegs.bulkPut(missingTransport);
+
+  const existingStays = await db.accommodations.where('tripId').equals(targetTripId).toArray();
+  const existingStayIds = new Set(existingStays.map((s) => s.id));
+  const missingStays = TAMIL_NADU_2026_ACCOMMODATIONS.map((s) => ({
+    ...s,
+    id: toDeterministicUUID(s.id),
+    dayId: s.dayId ? toDeterministicUUID(s.dayId) : undefined,
+    tripId: targetTripId,
+  })).filter((s) => !existingStayIds.has(s.id));
+  if (missingStays.length > 0) await db.accommodations.bulkPut(missingStays);
+
+  const existingPlaces = await db.places.where('tripId').equals(targetTripId).toArray();
+  const existingPlaceIds = new Set(existingPlaces.map((p) => p.id));
+  const seedPlacesWithIds = TAMIL_NADU_2026_PLACES.map((p) => ({
+    ...p,
+    id: toDeterministicUUID(p.id),
+    dayId: p.dayId ? toDeterministicUUID(p.dayId) : undefined,
+    tripId: targetTripId,
+  }));
+  const missingPlaces = seedPlacesWithIds.filter((p) => !existingPlaceIds.has(p.id));
+  if (missingPlaces.length > 0) await db.places.bulkPut(missingPlaces);
+  for (const existingPlace of existingPlaces) {
+    if (!existingPlace.imageUrl) {
+      const seedMatch = seedPlacesWithIds.find((sp) => sp.id === existingPlace.id);
+      if (seedMatch?.imageUrl) {
+        await db.places.update(existingPlace.id, { imageUrl: seedMatch.imageUrl });
+      }
+    }
+  }
+
+  const existingChecklists = await db.checklists.where('tripId').equals(targetTripId).toArray();
+  const existingChecklistIds = new Set(existingChecklists.map((c) => c.id));
+  const missingChecklists = TAMIL_NADU_2026_CHECKLISTS.map((c) => ({
+    ...c,
+    id: toDeterministicUUID(c.id),
+    dayId: c.dayId ? toDeterministicUUID(c.dayId) : undefined,
+    tripId: targetTripId,
+  })).filter((c) => !existingChecklistIds.has(c.id));
+  if (missingChecklists.length > 0) await db.checklists.bulkPut(missingChecklists);
+
+  const existingNotes = await db.notes.where('tripId').equals(targetTripId).toArray();
+  const existingNoteIds = new Set(existingNotes.map((n) => n.id));
+  const missingNotes = TAMIL_NADU_2026_NOTES.map((n) => ({
+    ...n,
+    id: toDeterministicUUID(n.id),
+    dayId: n.dayId ? toDeterministicUUID(n.dayId) : undefined,
+    tripId: targetTripId,
+  })).filter((n) => !existingNoteIds.has(n.id));
+  if (missingNotes.length > 0) await db.notes.bulkPut(missingNotes);
+
+  const existingDocs = await db.documents.where('tripId').equals(targetTripId).toArray();
+  const existingDocIds = new Set(existingDocs.map((d) => d.id));
+  const missingDocs = TAMIL_NADU_2026_DOCUMENTS.map((d) => ({
+    ...d,
+    id: toDeterministicUUID(d.id),
+    dayId: d.dayId ? toDeterministicUUID(d.dayId) : undefined,
+    tripId: targetTripId,
+  })).filter((d) => !existingDocIds.has(d.id));
+  if (missingDocs.length > 0) await db.documents.bulkPut(missingDocs);
+
+  await db.meta.put({ key: 'yatra_seed_tn26_v2', value: 'true', updatedAt: new Date().toISOString() });
+}
+
+export async function ensureJune2026TripSeeded(): Promise<void> {
+  const alreadySeeded = await db.meta.get('yatra_seed_june26_v1');
+  if (alreadySeeded?.value === 'true') return;
+
+  const allTrips = await db.trips.toArray();
+  const existing = allTrips.find(
+    (t) =>
+      t.id === JUNE_2026_TRIP_ID ||
+      t.title.trim().toLowerCase() === 'june 2026 — north & east india pilgrimage'
+  );
+
+  const targetTripId = existing ? existing.id : JUNE_2026_TRIP_ID;
+
+  if (!existing) {
+    await db.trips.put({ ...JUNE_2026_TRIP, id: targetTripId });
+  }
+
+  const existingDays = await db.itineraryDays.where('tripId').equals(targetTripId).toArray();
+  const existingDayIds = new Set(existingDays.map((d) => d.id));
+  const missingDays = JUNE_2026_ITINERARY_DAYS.map((d) => ({
+    ...d,
+    tripId: targetTripId,
+  })).filter((d) => !existingDayIds.has(d.id));
+  if (missingDays.length > 0) await db.itineraryDays.bulkPut(missingDays);
+
+  const existingPlaces = await db.places.where('tripId').equals(targetTripId).toArray();
+  const existingPlaceIds = new Set(existingPlaces.map((p) => p.id));
+  const missingPlaces = JUNE_2026_PLACES.map((p) => ({
+    ...p,
+    tripId: targetTripId,
+  })).filter((p) => !existingPlaceIds.has(p.id));
+  if (missingPlaces.length > 0) await db.places.bulkPut(missingPlaces);
+
+  await db.meta.put({ key: 'yatra_seed_june26_v1', value: 'true', updatedAt: new Date().toISOString() });
+}
+
 export async function initializeDatabase(): Promise<Trip> {
   const existingTrips = await db.trips.toArray();
   // 1. Ensure the canonical Jyotirlinga trip always exists in db.trips
@@ -1987,8 +2172,8 @@ export async function initializeDatabase(): Promise<Trip> {
       status: 'completed',
       coverImage: '/images/flow/card1-photo.jpg',
       tags: ['Jyotirlingas', 'Temples', 'Heritage', 'Nature'],
-      memoriesCount: 482,
-      placesCount: 19,
+      memoriesCount: 0,
+      placesCount: 0,
     };
     await db.trips.put(jyotirlingaTrip);
   } else {
@@ -2009,27 +2194,12 @@ export async function initializeDatabase(): Promise<Trip> {
       jyotirlingaTrip.tags = ['Jyotirlingas', 'Temples', 'Heritage', 'Nature'];
       needsSave = true;
     }
-    if (!jyotirlingaTrip.memoriesCount) {
-      jyotirlingaTrip.memoriesCount = 482;
-      needsSave = true;
-    }
-    if (!jyotirlingaTrip.placesCount) {
-      jyotirlingaTrip.placesCount = 19;
-      needsSave = true;
-    }
-    if (!jyotirlingaTrip.totalBudget || jyotirlingaTrip.totalBudget === 0) {
-      jyotirlingaTrip.totalBudget = 10000;
-      jyotirlingaTrip.emergencyReserve = 1000;
-      jyotirlingaTrip.openingCash = 2000;
-      jyotirlingaTrip.totalUpiAmount = 7000;
-      needsSave = true;
-    }
     if (needsSave) {
       await db.trips.put(jyotirlingaTrip);
     }
   }
 
-  // 1b. Ensure the canonical 2026 Tamil Nadu Temple Yatra trip exists
+  // 1b. Ensure the canonical 2026 Tamil Nadu Temple Yatra trip shell exists (with empty data)
   let tamilNaduTrip = existingTrips.find(t => t.id === TAMIL_NADU_TRIP_ID);
   if (!tamilNaduTrip) {
     tamilNaduTrip = {
@@ -2043,70 +2213,80 @@ export async function initializeDatabase(): Promise<Trip> {
       coverImage: '/images/flow/page04-trip-overview.jpg',
       description: 'Sacred Tamil Nadu Temple Yatra across Rameswaram, Madurai Meenakshi, Thanjavur Brihadisvara, and Kanyakumari.',
       tags: ['Temples', 'Heritage', 'Coast', 'Culture'],
-      totalBudget: 12000,
-      emergencyReserve: 1500,
-      openingCash: 1500,
-      totalUpiAmount: 9000,
-      memoriesCount: 231,
-      placesCount: 4,
+      totalBudget: 0,
+      emergencyReserve: 0,
+      openingCash: 0,
+      totalUpiAmount: 0,
+      memoriesCount: 0,
+      placesCount: 0,
       isActive: false,
       createdAt: '2026-11-20T00:00:00.000Z',
       updatedAt: '2026-11-20T00:00:00.000Z',
     };
     await db.trips.put(tamilNaduTrip);
-
-    // Seed initial 9 itinerary days for Tamil Nadu if empty
-    const tnDaysCount = await db.itineraryDays.where('tripId').equals(TAMIL_NADU_TRIP_ID).count();
-    if (tnDaysCount === 0) {
-      const tnSchedule = [
-        { day: 1, title: 'Arrival in Chennai & Train to Rameswaram', date: '2026-12-10', theme: 'Transit & Heritage' },
-        { day: 2, title: 'Rameswaram Ramanathaswamy Darshan & 22 Theerthams', date: '2026-12-11', theme: 'Jyotirlinga Darshan' },
-        { day: 3, title: 'Dhanushkodi Ruins & Ram Setu Sacred Point', date: '2026-12-12', theme: 'Coastal Heritage' },
-        { day: 4, title: 'Travel to Madurai & Evening Meenakshi Darshan', date: '2026-12-13', theme: 'Temple Architecture' },
-        { day: 5, title: 'Thiruparankundram Murugan Temple & Madurai Heritage', date: '2026-12-14', theme: 'Sacred Sites' },
-        { day: 6, title: 'Thanjavur Brihadisvara Great Living Chola Temple', date: '2026-12-15', theme: 'UNESCO World Heritage' },
-        { day: 7, title: 'Tiruchirappalli Sri Ranganathaswamy & Rockfort', date: '2026-12-16', theme: 'Ancient Griva & River Cauvery' },
-        { day: 8, title: 'Travel to Kanyakumari & Devi Kanya Kumari Darshan', date: '2026-12-17', theme: 'Triveni Sangam' },
-        { day: 9, title: 'Vivekananda Rock Memorial & Return Journey', date: '2026-12-18', theme: 'Meditation & Departure' },
-      ];
-      for (const item of tnSchedule) {
-        await db.itineraryDays.add({
-          id: `tn-day-${item.day}`,
-          tripId: TAMIL_NADU_TRIP_ID,
-          dayNumber: item.day,
-          date: item.date,
-          title: item.title,
-          subtitle: item.theme,
-          themeType: 'Temple',
-          status: 'Planned',
-          tasks: [],
-          details: '',
-          createdAt: '2026-11-20T00:00:00.000Z',
-          updatedAt: '2026-11-20T00:00:00.000Z',
-        });
-      }
-    }
   }
 
-  // Ensure genuine itinerary days, activities, planned transport, accommodations, places, and notes persist for Jyotirlinga
+  // One-time cleanup: remove all temporary/demo data across trips while keeping ONLY 2026 Jyotirlinga Yatra Itinerary
+  const cleanOriginalMeta = await db.meta.get('yatra_clean_original_v1');
+  if (!cleanOriginalMeta?.value) {
+    await db.expenses.clear();
+    await db.bookings.clear();
+    await db.documents.clear();
+    await db.transportLegs.clear();
+    await db.accommodations.clear();
+    await db.places.clear();
+    await db.checklists.clear();
+    await db.notes.clear();
+    await db.itineraryDays.where('tripId').notEqual(CONFIRMED_TRIP_ID).delete();
+    await db.itineraryItems.where('tripId').notEqual(CONFIRMED_TRIP_ID).delete();
+    for (const t of await db.trips.toArray()) {
+      await db.trips.update(t.id, {
+        totalBudget: 0,
+        emergencyReserve: 0,
+        openingCash: 0,
+        totalUpiAmount: 0,
+        memoriesCount: 0,
+        placesCount: 0,
+      });
+    }
+    await db.meta.put({ key: 'yatra_clean_original_v1', value: 'true', updatedAt: new Date().toISOString() });
+  }
+
+  // One-time cleanup: remove any duplicate "Confirmed Jyotirlinga Yatra" trip & ensure accurate placesCount
+  const cleanDupMeta = await db.meta.get('yatra_clean_jyotirlinga_dup_v1');
+  if (!cleanDupMeta?.value) {
+    const curTrips = await db.trips.toArray();
+    for (const t of curTrips) {
+      if (t.id !== CONFIRMED_TRIP_ID && (t.title || '').trim().toLowerCase() === 'confirmed jyotirlinga yatra') {
+        await db.trips.delete(t.id);
+        if (typeof window !== 'undefined') {
+          try {
+            const raw = localStorage.getItem('yatra_deleted_trip_ids');
+            const arr: string[] = raw ? JSON.parse(raw) : [];
+            if (!arr.includes(t.id)) {
+              arr.push(t.id);
+              localStorage.setItem('yatra_deleted_trip_ids', JSON.stringify(arr));
+            }
+          } catch {}
+        }
+      }
+    }
+    await db.trips.update(CONFIRMED_TRIP_ID, { placesCount: 19 }).catch(() => {});
+    await db.trips.update(TAMIL_NADU_2026_TRIP_ID, { placesCount: 10 }).catch(() => {});
+    await db.meta.put({ key: 'yatra_clean_jyotirlinga_dup_v1', value: 'true', updatedAt: new Date().toISOString() });
+  }
+
+  // Preserve ONLY the 2026 Jyotirlinga Yatra Itinerary
   await ensureConfirmedItinerary(CONFIRMED_TRIP_ID);
-  await ensureConfirmedTransport(CONFIRMED_TRIP_ID);
-  await ensureConfirmedAccommodation(CONFIRMED_TRIP_ID);
-  await ensureConfirmedAccommodation(TAMIL_NADU_TRIP_ID);
-  await ensureConfirmedPlaces(CONFIRMED_TRIP_ID);
-  await ensureConfirmedChecklists(CONFIRMED_TRIP_ID);
-  await ensureConfirmedNotes(CONFIRMED_TRIP_ID);
+
+  // Seed Tamil Nadu Temple Yatra 2026 (idempotent, non-destructive)
+  await ensureTamilNadu2026TripSeeded();
+
+  // Seed June 2026 North & East India Pilgrimage (idempotent, non-destructive)
+  await ensureJune2026TripSeeded();
 
   // Perform non-destructive surgical cleanup of prototype records for Jyotirlinga
   await cleanPersistedPrototypeRecords(CONFIRMED_TRIP_ID);
-
-  // Ensure genuine seeded expenses for both canonical trips (isolated and independent)
-  await ensureConfirmedExpenses(CONFIRMED_TRIP_ID);
-  await ensureConfirmedExpenses(TAMIL_NADU_TRIP_ID);
-
-  // Ensure genuine seeded documents for both canonical trips (isolated and independent)
-  await ensureConfirmedDocuments(CONFIRMED_TRIP_ID);
-  await ensureConfirmedDocuments(TAMIL_NADU_TRIP_ID);
 
   // 2. Resolve which trip is active
   let targetActiveId: string | null = null;
@@ -2227,6 +2407,8 @@ export interface CreateCustomTripParams {
   notes?: string;
   description?: string;
   coverImage?: string;
+  tripSource?: 'yatra' | 'manual';
+  tripType?: string;
   tags?: string[];
   status?: TripLifecycleStatus;
 }
@@ -2251,9 +2433,11 @@ export async function createCustomTrip(params: CreateCustomTripParams): Promise<
     notes: params.notes || '',
     description: params.description || '',
     coverImage: params.coverImage || '/images/flow/page04-trip-overview.jpg',
+    tripSource: params.tripSource || 'yatra',
+    tripType: params.tripType || 'Pilgrimage',
     tags: params.tags || ['Pilgrimage', 'Sacred Yatra'],
     isActive: true,
-    status: params.status || 'planning',
+    status: params.status || (params.tripSource === 'manual' ? 'completed' : 'planning'),
     createdAt: now,
     updatedAt: now,
   };
@@ -2365,6 +2549,12 @@ export async function deleteCustomTrip(tripId: string): Promise<boolean> {
 
   if (typeof window !== 'undefined') {
     try {
+      const rawDel = localStorage.getItem('yatra_deleted_trip_ids');
+      const delArr: string[] = rawDel ? JSON.parse(rawDel) : [];
+      if (!delArr.includes(tripId)) {
+        delArr.push(tripId);
+        localStorage.setItem('yatra_deleted_trip_ids', JSON.stringify(delArr));
+      }
       const current = localStorage.getItem('yatra_active_trip_id');
       if (current === tripId) {
         localStorage.setItem('yatra_active_trip_id', CONFIRMED_TRIP_ID);
@@ -2393,8 +2583,130 @@ export async function updateTripStatus(tripId: string, status: TripLifecycleStat
     } catch {}
   }
 
-  await queueOfflineChange('trips', 'update', tripId, { status, updatedAt: now });
+  await queueOfflineChange('trips', 'update', tripId, updated);
   return updated;
+}
+
+export async function updateCustomTripDetails(tripId: string, updates: Partial<Trip>): Promise<Trip> {
+  const now = new Date().toISOString();
+  const payload: Partial<Trip> = {
+    ...updates,
+    updatedAt: now,
+  };
+  await db.trips.update(tripId, payload);
+  const updated = await db.trips.get(tripId);
+  if (!updated) throw new Error(`Trip ${tripId} not found`);
+
+  if (typeof window !== 'undefined') {
+    try {
+      const activeId = localStorage.getItem('yatra_active_trip_id');
+      if (activeId === tripId) {
+        localStorage.setItem('yatra_persisted_trip', JSON.stringify(updated));
+      }
+    } catch {}
+  }
+
+  await queueOfflineChange('trips', 'update', tripId, updated);
+  return updated;
+}
+
+export interface TripHistoryStatsEntry {
+  photos: number;
+  videos: number;
+  places: number;
+  notes: number;
+  daysTotal: number;
+  daysCompleted: number;
+}
+
+export async function getAllTripHistoryStats(): Promise<Record<string, TripHistoryStatsEntry>> {
+  const [allTrips, allNotes, allPlaces, allDays] = await Promise.all([
+    db.trips.toArray(),
+    db.notes.toArray(),
+    db.places.toArray(),
+    db.itineraryDays.toArray(),
+  ]);
+
+  const map: Record<string, TripHistoryStatsEntry> = {};
+  for (const t of allTrips) {
+    map[t.id] = { photos: 0, videos: 0, places: 0, notes: 0, daysTotal: 0, daysCompleted: 0 };
+  }
+
+  for (const n of allNotes) {
+    const entry = map[n.tripId];
+    if (!entry) continue;
+    entry.notes += 1;
+    if (n.mediaType === 'video') {
+      entry.videos += 1;
+    } else if (n.mediaType === 'photo' || (n.photos && n.photos.length > 0) || n.mediaDataUrl || n.thumbnailUrl) {
+      entry.photos += 1;
+    }
+  }
+
+  for (const p of allPlaces) {
+    const entry = map[p.tripId];
+    if (entry) entry.places += 1;
+  }
+
+  for (const d of allDays) {
+    const entry = map[d.tripId];
+    if (!entry) continue;
+    entry.daysTotal += 1;
+    if (d.status === 'Completed') {
+      entry.daysCompleted += 1;
+    }
+  }
+
+  return map;
+}
+
+export async function duplicateCustomTrip(sourceTripId: string): Promise<Trip> {
+  const source = await db.trips.get(sourceTripId);
+  if (!source) throw new Error('Source trip not found');
+
+  const newTripId = generateUUID();
+  const now = new Date().toISOString();
+
+  const duplicated: Trip = {
+    ...source,
+    id: newTripId,
+    title: `${source.title} (Copy)`,
+    isActive: false,
+    status: source.status === 'archived' ? 'planning' : source.status,
+    isArchived: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const [days, places] = await Promise.all([
+    db.itineraryDays.where('tripId').equals(sourceTripId).toArray(),
+    db.places.where('tripId').equals(sourceTripId).toArray(),
+  ]);
+
+  await db.transaction('rw', [db.trips, db.itineraryDays, db.places], async () => {
+    await db.trips.put(duplicated);
+    for (const d of days) {
+      await db.itineraryDays.put({
+        ...d,
+        id: generateUUID(),
+        tripId: newTripId,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    for (const p of places) {
+      await db.places.put({
+        ...p,
+        id: generateUUID(),
+        tripId: newTripId,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+  });
+
+  await queueOfflineChange('trips', 'insert', newTripId, duplicated);
+  return duplicated;
 }
 
 export async function resetToDefaultData(): Promise<Trip> {
@@ -2474,6 +2786,11 @@ export async function queueOfflineChange(
   payload: any
 ): Promise<void> {
   const now = new Date().toISOString();
+  // Strip heavy base64 media fields from syncQueue payloads for notes (Supabase trip_notes only stores text metadata)
+  const sanitizedPayload =
+    (entity === 'notes' || entity === 'trip_notes') && payload && typeof payload === 'object'
+      ? { ...payload, mediaDataUrl: undefined, thumbnailUrl: undefined, photos: undefined }
+      : payload;
 
   // Check if there is already an uncompleted syncQueue entry for this record
   const existingItems = await db.syncQueue
@@ -2494,7 +2811,7 @@ export async function queueOfflineChange(
       } else {
         // Action is update: keep action as 'insert' with freshest merged payload
         await db.syncQueue.update(existing.id, {
-          payload,
+          payload: sanitizedPayload,
           timestamp: now,
           status: 'pending',
           error: undefined,
@@ -2515,7 +2832,7 @@ export async function queueOfflineChange(
         return;
       } else {
         await db.syncQueue.update(existing.id, {
-          payload,
+          payload: sanitizedPayload,
           timestamp: now,
           status: 'pending',
           error: undefined,
@@ -2532,7 +2849,7 @@ export async function queueOfflineChange(
     entity,
     action,
     recordId,
-    payload,
+    payload: sanitizedPayload,
     timestamp: now,
     status: 'pending',
     retryCount: 0,
@@ -2597,40 +2914,29 @@ export async function getFullTripData(tripId: string) {
 
   const deletedTransportIds = await getUserDeletedTransportIds();
   let transportLegs = await db.transportLegs.where('tripId').equals(tripId).toArray();
-  if (transportLegs.length === 0 && isConfirmedTrip) {
+  if (transportLegs.length === 0 && isConfirmedTrip && isOnlyTrip) {
     const allTransport = await db.transportLegs.toArray();
-    if (allTransport.length > 0 && isOnlyTrip) {
+    if (allTransport.length > 0 && allTransport.every(l => !l.tripId || l.tripId === CONFIRMED_TRIP_ID)) {
       transportLegs = allTransport;
-    } else {
-      const userCleared = await db.meta.get('transport_user_cleared');
-      if (!userCleared?.value && deletedTransportIds.size === 0) {
-        transportLegs = getConfirmedTransportLegs(tripId);
-        await db.transportLegs.bulkPut(transportLegs);
-      }
     }
   }
   transportLegs = transportLegs.filter(l => !deletedTransportIds.has(l.id));
 
   const deletedStayIds = await getUserDeletedStayIds();
   let accommodations = await db.accommodations.where('tripId').equals(tripId).toArray();
-  if (accommodations.length === 0 && isConfirmedTrip) {
+  if (accommodations.length === 0 && isConfirmedTrip && isOnlyTrip) {
     const allStays = await db.accommodations.toArray();
-    if (allStays.length > 0 && isOnlyTrip) {
+    if (allStays.length > 0 && allStays.every(s => !s.tripId || s.tripId === CONFIRMED_TRIP_ID)) {
       accommodations = allStays;
-    } else if (deletedStayIds.size === 0) {
-      accommodations = getConfirmedAccommodationStays(tripId);
-      await db.accommodations.bulkPut(accommodations);
     }
   }
   accommodations = accommodations.filter(s => !deletedStayIds.has(s.id));
 
   let places = await db.places.where('tripId').equals(tripId).toArray();
-  if (places.length === 0 && isConfirmedTrip) {
+  if (places.length === 0 && isConfirmedTrip && isOnlyTrip) {
     const allPlaces = await db.places.toArray();
-    if (allPlaces.length > 0 && isOnlyTrip) {
+    if (allPlaces.length > 0 && allPlaces.every(p => !p.tripId || p.tripId === CONFIRMED_TRIP_ID)) {
       places = allPlaces;
-    } else {
-      places = getConfirmedPlaces(tripId);
     }
   }
 

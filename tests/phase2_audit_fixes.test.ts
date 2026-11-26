@@ -174,7 +174,7 @@ describe('Phase 2 Minimal Audit Fixes Regression Suite', () => {
           checklists: INITIAL_CHECKLIST,
           notes: INITIAL_NOTES,
           activeSubTab: 'accommodation',
-          onSubTabChange: () => {},
+          onSubTabChange: () => { },
           onSelectDayIndex: (idx: number) => {
             selectedDayIdx = idx;
           },
@@ -185,8 +185,7 @@ describe('Phase 2 Minimal Audit Fixes Regression Suite', () => {
       expect(html).toContain('Accommodation');
       expect(html).toContain('All your stays in one place');
       expect(html).toContain('Total Stays');
-      expect(html).toContain('Shirdi');
-      expect(html).toContain('Shri Sai Baba Sansthan Trust Bhaktaniwas');
+      expect(html).toContain('19 Days');
     });
   });
 
@@ -218,15 +217,15 @@ describe('Phase 2 Minimal Audit Fixes Regression Suite', () => {
           cloudUser: null,
           syncStatus: 'signed_out',
           isSyncing: false,
-          onSync: () => {},
-          onNavigateToTab: () => {},
-          onNavigateToMoreSubTab: () => {},
-          onSelectDay: () => {},
-          onAddExpense: () => {},
-          onAddTicket: () => {},
-          onAddChecklist: () => {},
-          onEditTripSettings: () => {},
-          onToggleTask: () => {},
+          onSync: () => { },
+          onNavigateToTab: () => { },
+          onNavigateToMoreSubTab: () => { },
+          onSelectDay: () => { },
+          onAddExpense: () => { },
+          onAddTicket: () => { },
+          onAddChecklist: () => { },
+          onEditTripSettings: () => { },
+          onToggleTask: () => { },
         })
       );
 

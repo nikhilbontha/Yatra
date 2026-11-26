@@ -66,7 +66,7 @@ export const TripSwitcherView: React.FC<TripSwitcherViewProps> = ({
                   <path d="M72 2 Q78 4 82 2 Q78 8 72 7 Z" fill="#ea580c" />
                 </svg>
                 <span className="text-lg font-black text-[#0c4030] tracking-wider font-serif leading-none">
-                  YATRA
+                  NIKDHARA
                 </span>
               </div>
               <span className="text-[8.5px] font-semibold text-[#556960] tracking-widest uppercase">
@@ -191,7 +191,7 @@ export const TripSwitcherView: React.FC<TripSwitcherViewProps> = ({
         <div className="relative w-full aspect-16/7 rounded-3xl overflow-hidden border border-[#d4a359]/30 shadow-2xs bg-gradient-to-t from-emerald-50 to-amber-50 flex items-end justify-center">
           <img
             src="/images/flow/page05-switch-trip.jpg"
-            alt="Yatra Mountain Sunrise"
+            alt="NIKDHARA Mountain Sunrise"
             className="w-full h-full object-cover object-bottom opacity-85"
           />
         </div>

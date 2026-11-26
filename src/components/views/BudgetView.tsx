@@ -9,6 +9,7 @@ import {
   Trip,
 } from '@/types/trip';
 import { formatRupee, generateExpensesCSV } from '@/lib/calculations';
+import { BulkSelectionBar } from '@/components/BulkSelectionBar';
 import {
   Wallet,
   Coins,
@@ -33,6 +34,7 @@ import {
   ChevronDown,
   Settings,
   MoreVertical,
+  Edit3,
   Camera,
   Check,
   X,
@@ -208,6 +210,8 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
   const [showReserveModal, setShowReserveModal] = useState(false);
   const [reserveInput, setReserveInput] = useState<string>(String(trip.emergencyReserve || 1000));
   const [lightboxReceiptUrl, setLightboxReceiptUrl] = useState<string | null>(null);
+  const [expSelectionMode, setExpSelectionMode] = useState(false);
+  const [selectedExpenseIds, setSelectedExpenseIds] = useState<string[]>([]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -746,7 +750,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
   }, [trip.id]);
 
   return (
-    <div className="w-full max-w-full space-y-4 pb-12 overflow-x-hidden bg-[#FAF5EA] text-[#192722]">
+    <div className="w-full max-w-full space-y-4 pb-4 overflow-x-hidden bg-[#FAF5EA] text-[#192722]">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#0B3528] text-white px-5 py-2.5 rounded-full text-xs font-bold shadow-2xl border border-amber-400/30 flex items-center gap-2 animate-in fade-in zoom-in-95">
@@ -789,39 +793,24 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
       {/* ========================================================================= */}
       {/* 1. TOP HEADER BANNER (Exact Mockup Match with Clean Sacred Architecture) */}
       {/* ========================================================================= */}
-      <div className="relative w-full rounded-3xl shadow-lg border border-emerald-950/20">
+      <div className="relative w-full rounded-3xl overflow-hidden text-white min-h-[210px] sm:min-h-[235px] flex flex-col justify-between bg-stone-900 border border-amber-400/30 shadow-[0_18px_42px_-12px_rgba(12,64,48,0.38),0_6px_18px_-4px_rgba(217,119,6,0.18)] card-3d shimmer-sheen">
         {/* Background Image Layer */}
         <div
           className="absolute inset-0 rounded-3xl bg-cover bg-center transition-all duration-500 overflow-hidden"
           style={{ backgroundImage: `url(${headerBgImage})` }}
         />
         {/* Sacred Gradient Darkening for Text Contrast */}
-        <div className="absolute inset-0 rounded-3xl bg-gradient-to-b from-black/70 via-black/40 to-black/80 backdrop-blur-[1px]" />
+        <div className="absolute inset-0 rounded-3xl bg-gradient-to-t from-black/85 via-black/45 to-black/30" />
 
-        <div className="relative z-10 p-4 sm:p-6 text-white space-y-4">
-          {/* Top Bar with Back, Title & Action Icons */}
-          <div className="flex items-center justify-between">
+        <div className="relative z-10 p-4 sm:p-5 text-white flex-1 flex flex-col justify-between space-y-3">
+          {/* Top Bar with Title & Action Icons */}
+          <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  if (activeSubTab !== 'overview') {
-                    setActiveSubTab('overview');
-                  } else if (onBack) {
-                    onBack();
-                  }
-                }}
-                className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md flex items-center justify-center text-white transition-all shadow-sm active:scale-95"
-                title="Back"
-                aria-label="Back"
-              >
-                <ChevronLeft className="w-5 h-5 stroke-[2.5]" />
-              </button>
               <div>
-                <h1 className="text-xl sm:text-2xl font-serif font-black tracking-tight text-white drop-shadow-sm">
+                <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white drop-shadow-sm">
                   Budget &amp; Expenses
                 </h1>
-                <p className="text-[11px] text-amber-100/90 font-medium">Track your trip expenses</p>
+                <span className="sr-only">Track your trip expenses</span>
               </div>
             </div>
 
@@ -829,26 +818,26 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveSubTab('reports')}
-                className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md flex items-center justify-center text-white transition-all shadow-sm active:scale-95"
+                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md flex items-center justify-center text-white transition-all card-press-3d border border-white/25 shadow-sm cursor-pointer"
                 title="Financial Reports"
               >
-                <BarChart3 className="w-5 h-5 text-white/90" />
+                <BarChart3 className="w-4 h-4 text-white/95" />
               </button>
               <button
                 type="button"
                 onClick={handleExportCSV}
-                className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md flex items-center justify-center text-white transition-all shadow-sm active:scale-95"
+                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md flex items-center justify-center text-white transition-all card-press-3d border border-white/25 shadow-sm cursor-pointer"
                 title="Download CSV Report"
               >
-                <CloudDownload className="w-5 h-5 text-white/90" />
+                <CloudDownload className="w-4 h-4 text-white/95" />
               </button>
               <button
                 type="button"
                 onClick={onEditTripSettings}
-                className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md flex items-center justify-center text-white transition-all shadow-sm active:scale-95"
-                title="Trip Budget Settings"
+                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md flex items-center justify-center text-white transition-all card-press-3d border border-white/25 shadow-sm cursor-pointer"
+                title="Edit Trip Budget Settings"
               >
-                <MoreVertical className="w-5 h-5 text-white/90" />
+                <Edit3 className="w-4 h-4 text-white/95" />
               </button>
             </div>
           </div>
@@ -1745,23 +1734,89 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             </button>
           </div>
 
-          {/* Expenses List */}
-          <div className="space-y-2.5">
-            {expenses
-              .filter(exp => {
-                const matchesSearch =
-                  searchTerm.trim() === '' ||
-                  exp.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                  (exp.notes && exp.notes.toLowerCase().includes(searchTerm.toLowerCase()));
-                const matchesCat = categoryFilter === 'All' || exp.category === categoryFilter;
-                return matchesSearch && matchesCat;
-              })
-              .map(exp => (
-                <div
-                  key={exp.id}
-                  className="bg-white rounded-2xl p-3.5 border border-gray-200 shadow-sm hover:shadow-md transition-all flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
+          {/* Bulk Select All / Modify / Delete */}
+          {(() => {
+            const visibleExpenses = expenses.filter(exp => {
+              const matchesSearch =
+                searchTerm.trim() === '' ||
+                exp.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                (exp.notes && exp.notes.toLowerCase().includes(searchTerm.toLowerCase()));
+              const matchesCat = categoryFilter === 'All' || exp.category === categoryFilter;
+              return matchesSearch && matchesCat;
+            });
+            return (
+              <>
+                <BulkSelectionBar
+                  totalCount={visibleExpenses.length}
+                  selectedCount={selectedExpenseIds.length}
+                  selectionMode={expSelectionMode}
+                  onToggleSelectionMode={() => {
+                    setExpSelectionMode(prev => !prev);
+                    setSelectedExpenseIds([]);
+                  }}
+                  onSelectAll={() => setSelectedExpenseIds(visibleExpenses.map(e => e.id))}
+                  onClearSelection={() => setSelectedExpenseIds([])}
+                  modifyLabel="Category"
+                  modifyOptions={[
+                    { label: 'Category: Transport', value: 'Transport' },
+                    { label: 'Category: Accommodation', value: 'Accommodation' },
+                    { label: 'Category: Food', value: 'Food' },
+                    { label: 'Category: Temple / donation', value: 'Temple / donation' },
+                    { label: 'Category: Sightseeing', value: 'Sightseeing' },
+                    { label: 'Category: Shopping', value: 'Shopping' },
+                    { label: 'Category: Other', value: 'Other' },
+                  ]}
+                  onBulkModify={onSaveExpense ? async (newCat) => {
+                    for (const id of selectedExpenseIds) {
+                      const target = visibleExpenses.find(e => e.id === id);
+                      if (target) {
+                        await onSaveExpense({ ...target, category: newCat as ExpenseCategory });
+                      }
+                    }
+                    showToast(`Updated ${selectedExpenseIds.length} expenses to ${newCat}`);
+                    setSelectedExpenseIds([]);
+                    setExpSelectionMode(false);
+                  } : undefined}
+                  onBulkDelete={async () => {
+                    for (const id of selectedExpenseIds) {
+                      onDeleteExpense(id);
+                    }
+                    showToast(`Deleted ${selectedExpenseIds.length} expenses`);
+                    setSelectedExpenseIds([]);
+                    setExpSelectionMode(false);
+                  }}
+                />
+
+                {/* Expenses List */}
+                <div className="space-y-2.5">
+                  {visibleExpenses.map(exp => (
+                    <div
+                      key={exp.id}
+                      onClick={() => {
+                        if (expSelectionMode) {
+                          setSelectedExpenseIds(prev =>
+                            prev.includes(exp.id) ? prev.filter(x => x !== exp.id) : [...prev, exp.id]
+                          );
+                        }
+                      }}
+                      className={`bg-white rounded-2xl p-3.5 border shadow-sm hover:shadow-md transition-all flex items-center justify-between gap-3 ${
+                        expSelectionMode ? 'cursor-pointer' : ''
+                      } ${
+                        expSelectionMode && selectedExpenseIds.includes(exp.id)
+                          ? 'border-[#0F5B44] bg-emerald-50/40'
+                          : 'border-gray-200'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        {expSelectionMode && (
+                          <input
+                            type="checkbox"
+                            checked={selectedExpenseIds.includes(exp.id)}
+                            onChange={() => {}}
+                            aria-label={`Select ${exp.title}`}
+                            className="w-4 h-4 accent-[#0F5B44] shrink-0"
+                          />
+                        )}
                     <div
                       className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-white shadow-xs"
                       style={{ backgroundColor: CATEGORY_COLORS[exp.category] || '#0D9488' }}
@@ -1814,7 +1869,10 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                   </div>
                 </div>
               ))}
-          </div>
+                </div>
+              </>
+            );
+          })()}
         </div>
       )}
 

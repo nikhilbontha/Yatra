@@ -221,7 +221,7 @@ export const Navigation: React.FC<NavigationProps> = ({
     { id: 'transport' as MoreSubTab, label: 'Transit & Tickets', icon: Train },
     { id: 'documents' as MoreSubTab, label: 'Pilgrimage Document Vault', icon: FileText },
     { id: 'checklists' as MoreSubTab, label: 'Checklists', icon: CheckSquare },
-    { id: 'notes' as MoreSubTab, label: 'Notes & Journal', icon: FileText },
+    { id: 'notes' as MoreSubTab, label: 'Trip Memories', icon: FileText },
     { id: 'backup' as MoreSubTab, label: 'Backup & Restore', icon: ShieldCheck },
     { id: 'settings' as MoreSubTab, label: 'Cloud & Sync', icon: Settings },
   ];
@@ -244,12 +244,12 @@ export const Navigation: React.FC<NavigationProps> = ({
       <aside className="hidden lg:flex flex-col w-64 glass-card rounded-3xl p-5 border border-white/80 shadow-[0_16px_40px_-10px_rgba(15,91,68,0.12)] self-start sticky top-6 max-h-[calc(100vh-3rem)] overflow-y-auto no-scrollbar shrink-0 z-30">
         {/* App Branding */}
         <div className="flex items-center gap-3 px-3 py-3 mb-5 bg-gradient-to-br from-emerald-50/90 via-teal-50/70 to-emerald-100/40 rounded-2xl border border-emerald-200/60 shadow-xs">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#0F5B44] via-[#146b51] to-teal-600 flex items-center justify-center text-white font-bold text-lg shadow-md shadow-emerald-900/25 ring-2 ring-emerald-300/50">
+          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#0F5B44] via-[#146b51] to-teal-600 flex items-center justify-center text-white font-bold text-lg shadow-md shadow-emerald-900/25 ring-2 ring-emerald-300/50 shrink-0">
             🕉
           </div>
           <div>
-            <h2 className="font-black text-[#0F5B44] text-base leading-tight">Yatra</h2>
-            <p className="text-[11px] text-emerald-800/80 font-bold">My Pilgrimage Planner</p>
+            <h2 className="font-black text-[#0F5B44] text-base leading-tight tracking-wide font-serif">NIKDHARA</h2>
+            <p className="text-[10px] text-emerald-800/80 font-bold leading-tight">The Journey Through Every Landscape of Bharat</p>
           </div>
         </div>
 
@@ -327,7 +327,7 @@ export const Navigation: React.FC<NavigationProps> = ({
           MOBILE BOTTOM FLOATING PILL DOCK (EXACT MATCH OF UPLOADED MOCKUP)
       ======================================================================== */}
       <nav
-        className="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-1.25rem)] max-w-lg sm:max-w-xl md:max-w-2xl z-40 bg-white/95 sm:bg-white/92 backdrop-blur-xl border-2 border-[#16654F]/25 rounded-full p-1.5 sm:p-2 shadow-[0_12px_36px_-6px_rgba(15,91,68,0.22)] select-none transition-all safe-bottom"
+        className="fixed bottom-[max(0.6rem,env(safe-area-inset-bottom))] sm:bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-1rem)] max-w-lg sm:max-w-xl md:max-w-2xl z-40 bg-white/95 sm:bg-white/92 backdrop-blur-xl border-2 border-[#16654F]/25 rounded-full p-1.5 sm:p-2 shadow-[0_12px_36px_-6px_rgba(15,91,68,0.22)] select-none transition-all"
         aria-label="Bottom Navigation"
       >
         {/* Subtle Mountain & Temple Shikhara Watermark Silhouette (Matching Mockup Background) */}

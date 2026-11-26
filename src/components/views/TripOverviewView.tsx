@@ -4,10 +4,18 @@ import React, { useState, useEffect } from 'react';
 import { Trip, ItineraryDay, Expense, TripLifecycleStatus } from '@/types/trip';
 import {
   Calendar,
+  CalendarCheck,
   Clock,
   ArrowLeft,
   Bell,
   Edit3,
+  Camera,
+  Wallet,
+  FileText,
+  BedDouble,
+  Ticket,
+  MapPin,
+  CheckSquare,
 } from 'lucide-react';
 import { formatRupee } from '@/lib/calculations';
 import { NavTab, MoreSubTab } from '@/components/Navigation';
@@ -136,7 +144,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
     trip.id === '00000000-0000-4000-8000-000000000002';
 
   return (
-    <div className="relative min-h-screen bg-[#FAF5EA] text-[#192722] flex flex-col justify-between select-none overflow-x-hidden pb-28 sm:pb-32">
+    <div className="relative min-h-screen bg-[#FAF5EA] text-[#192722] flex flex-col justify-between select-none overflow-x-hidden pb-6">
       {/* Corner Mandalas matching authentic aesthetic */}
       <div className="absolute top-0 left-0 w-28 h-28 opacity-25 pointer-events-none rotate-12 z-0">
         <img
@@ -156,7 +164,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
       <div className="relative w-full z-10 flex-1 flex flex-col">
         {/* Top App Bar matching Page 02 & Page 04 mockups */}
         <header className="sticky top-0 z-30 bg-[#FAF5EA]/95 backdrop-blur-md px-4 py-2 border-b border-[#e2d5bd]/40">
-          <div className="max-w-md mx-auto flex items-center justify-between gap-3">
+          <div className="w-full sm:max-w-xl mx-auto flex items-center justify-between gap-3">
             {/* Unique Premium Back Button */}
             <button
               type="button"
@@ -182,7 +190,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                   <path d="M72 2 Q78 4 82 2 Q78 8 72 7 Z" fill="#ea580c" />
                 </svg>
                 <span className="text-xl font-black text-[#0c4030] tracking-wider font-serif leading-none">
-                  YATRA
+                  NIKDHARA
                 </span>
               </div>
               <div className="flex items-center gap-1 mt-0.5">
@@ -232,7 +240,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
         </div>
 
         {/* Main Content Area */}
-        <main className="max-w-md mx-auto w-full px-3.5 space-y-2.5 pb-2">
+        <main className="w-full sm:max-w-xl mx-auto px-3 sm:px-4 space-y-2.5 pb-2">
           {/* =========================================================================
               CARD 1: HERO CARD (Title, Dates, Best Temple Emblem & Coastal Artwork)
               ========================================================================= */}
@@ -476,79 +484,105 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
           </div>
 
           {/* =========================================================================
-              QUICK ACTIONS SECTION (Perfect Illustrated 4x2 Grid With Documents)
+              QUICK ACTIONS SECTION (3D Animated 4x2 Sacred Card Grid)
               ========================================================================= */}
-          <div className="relative w-full aspect-[632/312] overflow-hidden select-none">
-            <img
-              src="/images/flow/qa_section_exact_docs.jpg"
-              alt="Quick Actions: Itinerary, Budget, Documents, Accommodation, Tickets, Places, Checklist, Notes"
-              className="w-full h-full object-cover pointer-events-none select-none"
-            />
+          <section className="space-y-2.5 pt-1 select-none">
+            <div className="flex items-center justify-between px-0.5">
+              <h3 className="text-sm sm:text-base font-black text-[#0B3528] font-serif tracking-tight">
+                Quick Actions
+              </h3>
+              <span className="text-[10.5px] font-bold text-[#9a6312] uppercase tracking-wider">
+                Tap to Open
+              </span>
+            </div>
 
-            {/* Hidden semantic text for tests & accessibility */}
-            <span className="sr-only">Quick Actions</span>
-            <span className="sr-only">Documents</span>
+            <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
+              {[
+                {
+                  id: 'itinerary',
+                  label: 'Itinerary',
+                  icon: CalendarCheck,
+                  onClick: () => onOpenQuickAction('itinerary'),
+                },
+                {
+                  id: 'budget',
+                  label: 'Budget',
+                  icon: Wallet,
+                  onClick: () => onOpenQuickAction('budget'),
+                },
+                {
+                  id: 'documents',
+                  label: 'Documents',
+                  icon: FileText,
+                  onClick: () => onOpenQuickAction('documents'),
+                },
+                {
+                  id: 'accommodation',
+                  label: 'Stay',
+                  srLabel: 'Accommodation',
+                  icon: BedDouble,
+                  onClick: () => onOpenQuickAction('accommodation'),
+                },
+                {
+                  id: 'tickets',
+                  label: 'Tickets',
+                  icon: Ticket,
+                  onClick: () => onOpenQuickAction('tickets'),
+                },
+                {
+                  id: 'places',
+                  label: 'Places',
+                  icon: MapPin,
+                  onClick: () => onOpenQuickAction('more', 'places'),
+                },
+                {
+                  id: 'checklist',
+                  label: 'Checklist',
+                  icon: CheckSquare,
+                  onClick: () => onOpenQuickAction('more', 'checklists'),
+                },
+                {
+                  id: 'memories',
+                  label: 'Memories',
+                  srLabel: 'Notes',
+                  icon: Camera,
+                  onClick: () => onOpenQuickAction('more', 'notes'),
+                },
+              ].map((action, idx) => {
+                const Icon = action.icon;
+                return (
+                  <button
+                    key={action.id}
+                    type="button"
+                    onClick={action.onClick}
+                    aria-label={action.srLabel || action.label}
+                    title={action.srLabel || action.label}
+                    className="group relative rounded-2xl overflow-hidden bg-gradient-to-b from-[#FFFDF8] via-[#FCF6E8] to-[#F4E6CA] border border-[#e2d1b1] py-3 px-1.5 flex flex-col items-center justify-center gap-1.5 shadow-[0_5px_0_#d9c6a3,0_8px_16px_rgba(12,64,48,0.08)] hover:-translate-y-1 hover:shadow-[0_7px_0_#d9c6a3,0_12px_22px_rgba(12,64,48,0.14)] active:translate-y-1 active:shadow-[0_2px_0_#d9c6a3] transition-all duration-200 cursor-pointer touch-manipulation shimmer-sheen"
+                    style={{ animationDelay: `${idx * 40}ms` }}
+                  >
+                    {/* Subtle Bottom Scenic Hills Accent */}
+                    <svg
+                      viewBox="0 0 120 26"
+                      preserveAspectRatio="none"
+                      className="absolute bottom-0 inset-x-0 w-full h-4 text-[#0c4030]/10 fill-current pointer-events-none"
+                      aria-hidden="true"
+                    >
+                      <path d="M0,26 L0,16 Q25,6 55,15 T120,11 L120,26 Z" />
+                    </svg>
 
-            {/* Row 1 Touch Overlays */}
-            <button
-              type="button"
-              onClick={() => onOpenQuickAction('itinerary')}
-              className="absolute left-[0.3%] top-[15.4%] w-[23.4%] h-[38.5%] rounded-[16px] cursor-pointer touch-manipulation focus:outline-none focus:ring-2 focus:ring-amber-500/50 active:scale-95 transition-transform"
-              aria-label="Itinerary"
-              title="Itinerary"
-            />
-            <button
-              type="button"
-              onClick={() => onOpenQuickAction('budget')}
-              className="absolute left-[25.6%] top-[15.4%] w-[23.4%] h-[38.5%] rounded-[16px] cursor-pointer touch-manipulation focus:outline-none focus:ring-2 focus:ring-amber-500/50 active:scale-95 transition-transform"
-              aria-label="Budget"
-              title="Budget"
-            />
-            <button
-              type="button"
-              onClick={() => onOpenQuickAction('documents')}
-              className="absolute left-[50.9%] top-[15.4%] w-[23.4%] h-[38.5%] rounded-[16px] cursor-pointer touch-manipulation focus:outline-none focus:ring-2 focus:ring-amber-500/50 active:scale-95 transition-transform"
-              aria-label="Documents"
-              title="Documents"
-            />
-            <button
-              type="button"
-              onClick={() => onOpenQuickAction('accommodation')}
-              className="absolute left-[76.3%] top-[15.4%] w-[23.4%] h-[38.5%] rounded-[16px] cursor-pointer touch-manipulation focus:outline-none focus:ring-2 focus:ring-amber-500/50 active:scale-95 transition-transform"
-              aria-label="Accommodation"
-              title="Accommodation"
-            />
+                    <div className="relative z-10 w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-amber-50 to-orange-100/90 border border-amber-300/70 flex items-center justify-center text-[#c05606] shadow-2xs group-hover:scale-110 group-hover:rotate-3 transition-transform duration-200">
+                      <Icon className="w-4.5 h-4.5 sm:w-5 sm:h-5 stroke-[2.2]" />
+                    </div>
 
-            {/* Row 2 Touch Overlays */}
-            <button
-              type="button"
-              onClick={() => onOpenQuickAction('tickets')}
-              className="absolute left-[0.3%] top-[60.3%] w-[23.4%] h-[38.5%] rounded-[16px] cursor-pointer touch-manipulation focus:outline-none focus:ring-2 focus:ring-amber-500/50 active:scale-95 transition-transform"
-              aria-label="Tickets"
-              title="Tickets"
-            />
-            <button
-              type="button"
-              onClick={() => onOpenQuickAction('more', 'places')}
-              className="absolute left-[25.6%] top-[60.3%] w-[23.4%] h-[38.5%] rounded-[16px] cursor-pointer touch-manipulation focus:outline-none focus:ring-2 focus:ring-amber-500/50 active:scale-95 transition-transform"
-              aria-label="Places"
-              title="Places"
-            />
-            <button
-              type="button"
-              onClick={() => onOpenQuickAction('more', 'checklists')}
-              className="absolute left-[50.9%] top-[60.3%] w-[23.4%] h-[38.5%] rounded-[16px] cursor-pointer touch-manipulation focus:outline-none focus:ring-2 focus:ring-amber-500/50 active:scale-95 transition-transform"
-              aria-label="Checklist"
-              title="Checklist"
-            />
-            <button
-              type="button"
-              onClick={() => onOpenQuickAction('more', 'notes')}
-              className="absolute left-[76.3%] top-[60.3%] w-[23.4%] h-[38.5%] rounded-[16px] cursor-pointer touch-manipulation focus:outline-none focus:ring-2 focus:ring-amber-500/50 active:scale-95 transition-transform"
-              aria-label="Notes"
-              title="Notes"
-            />
-          </div>
+                    <span className="relative z-10 text-[10.5px] sm:text-xs font-extrabold text-[#0B3528] leading-none tracking-tight truncate max-w-full">
+                      {action.label}
+                    </span>
+                    {action.srLabel && <span className="sr-only">{action.srLabel}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
         </main>
       </div>
     </div>

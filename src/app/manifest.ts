@@ -2,9 +2,9 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Yatra — My Pilgrimage Planner',
-    short_name: 'Yatra',
-    description: 'Personal solo Jyotirlinga pilgrimage travel manager with private cloud sync and offline access.',
+    name: 'NIKDHARA — The Journey Through Every Landscape of Bharat',
+    short_name: 'NIKDHARA',
+    description: 'NIKDHARA — The Journey Through Every Landscape of Bharat. Offline-first travel & pilgrimage manager with cloud sync.',
     start_url: '/',
     display: 'standalone',
     background_color: '#f6f7f3',

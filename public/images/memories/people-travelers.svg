@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f766e"/>
+      <stop offset="55%" stop-color="#d97706"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0c4a6e"/>
+      <stop offset="100%" stop-color="#064e3b"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="165" fill="url(#sky)"/>
+  <circle cx="200" cy="118" r="46" fill="#fde68a" opacity="0.88"/>
+  <path d="M0 148 L35 125 L60 138 L95 105 L120 132 L150 148 Z" fill="#064e3b" opacity="0.45"/>
+  <path d="M270 148 L305 102 L340 130 L375 118 L400 148 Z" fill="#064e3b" opacity="0.45"/>
+  <rect y="160" width="400" height="80" fill="url(#water)"/>
+  <ellipse cx="200" cy="182" rx="85" ry="7" fill="#fde68a" opacity="0.35"/>
+  <ellipse cx="200" cy="198" rx="58" ry="4" fill="#fde68a" opacity="0.25"/>
+  <!-- Three pilgrim silhouettes at sunrise ghat -->
+  <circle cx="156" cy="112" r="14" fill="#052e16"/>
+  <path d="M134 164 C134 134 178 134 178 164 Z" fill="#052e16"/>
+  <circle cx="202" cy="104" r="16" fill="#052e16"/>
+  <path d="M176 164 C176 128 228 128 228 164 Z" fill="#052e16"/>
+  <circle cx="248" cy="114" r="14" fill="#052e16"/>
+  <path d="M226 164 C226 136 270 136 270 164 Z" fill="#052e16"/>
+</svg>

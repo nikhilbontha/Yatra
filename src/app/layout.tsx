@@ -3,13 +3,13 @@ import Script from 'next/script';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Yatra — My Pilgrimage Planner',
-  description: 'Production-ready personal pilgrimage travel manager for solo Jyotirlinga pilgrimage from Hyderabad to Khammam (17 Nov – 5 Dec 2026).',
+  title: 'NIKDHARA — The Journey Through Every Landscape of Bharat',
+  description: 'NIKDHARA — The Journey Through Every Landscape of Bharat. Personal travel, pilgrimage, itinerary, budget, tickets, and memory manager.',
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'Yatra',
+    title: 'NIKDHARA',
   },
   icons: {
     icon: '/icons/icon-192.svg',

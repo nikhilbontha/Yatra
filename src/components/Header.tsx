@@ -101,7 +101,7 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <img
                 src="/images/sacred-temple-emblem.jpg"
-                alt="Yatra Sacred Temple Emblem - Click to go back"
+                alt="NIKDHARA Sacred Temple Emblem - Click to go back"
                 className="w-full h-full object-cover group-hover:brightness-105 transition-all"
               />
             </button>
@@ -111,7 +111,7 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="flex items-center gap-1 sm:gap-2 flex-wrap">
                 {/* Brand Name */}
                 <h1 className="text-lg sm:text-2xl font-black text-[#0c4030] tracking-tight leading-none font-serif">
-                  Yatra
+                  NIKDHARA
                 </h1>
 
                 {/* Sacred Saffron Tilak Mark */}
@@ -134,7 +134,7 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="flex items-center gap-1 mt-0.5 sm:mt-1 whitespace-nowrap">
                 <span className="text-[#cba052] text-[8px] sm:text-[10px] leading-none shrink-0 select-none">✦</span>
                 <p className="text-[10px] xs:text-[11.5px] sm:text-[13px] font-bold text-[#b47b18] tracking-tight leading-none font-serif select-none whitespace-nowrap drop-shadow-[0_1px_1px_rgba(255,255,255,0.7)]">
-                  A Divine Journey Across India
+                  The Journey Through Every Landscape of Bharat
                 </p>
                 <span className="text-[#cba052] text-[8px] sm:text-[10px] leading-none shrink-0 select-none">✦</span>
                 {/* Accessible fallback for screen readers and search */}

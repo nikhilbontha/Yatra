@@ -139,6 +139,11 @@ export interface Trip {
   tags?: string[];
   memoriesCount?: number;
   placesCount?: number;
+  videosCount?: number;
+  notesCount?: number;
+  tripSource?: 'yatra' | 'manual';
+  tripType?: string;
+  isArchived?: boolean;
   isActive: boolean;
   status?: TripLifecycleStatus;
   coverImage?: string;
@@ -502,6 +507,19 @@ export interface TripNote {
   rating?: number;
   latitude?: number;
   longitude?: number;
+  mediaType?: 'photo' | 'video' | 'story';
+  memoryAlbum?: 'temples' | 'places' | 'food' | 'travel' | 'people';
+  mediaDataUrl?: string;
+  thumbnailUrl?: string;
+  originalMediaUrl?: string;
+  originalSizeBytes?: number;
+  optimizedSizeBytes?: number;
+  compressionQuality?: 'saver' | 'balanced' | 'high';
+  albumName?: string;
+  isFavorite?: boolean;
+  localDeleted?: boolean;
+  videoDuration?: string;
+  dayNumber?: number;
   createdAt: string;
   updatedAt: string;
 }

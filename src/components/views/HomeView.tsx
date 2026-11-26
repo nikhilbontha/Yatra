@@ -349,7 +349,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             onClick={onOpenTripSwitcher}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#d4a359] text-[#b47b18] hover:text-[#0c4030] hover:bg-amber-50/80 text-xs font-bold transition-all card-press-3d shrink-0 cursor-pointer shadow-2xs touch-manipulation"
           >
-            <span>Switch Yatra</span>
+            <span>Switch Trip</span>
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>

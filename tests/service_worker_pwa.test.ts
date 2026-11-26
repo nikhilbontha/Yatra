@@ -78,9 +78,9 @@ describe('Phase I-7B: Service Worker Hardening & Offline PWA Asset Audit', () =>
     const manifestData = manifest();
 
     it('defines valid application title and description', () => {
-      expect(manifestData.name).toBe('Yatra — My Pilgrimage Planner');
-      expect(manifestData.short_name).toBe('Yatra');
-      expect(manifestData.description).toContain('Jyotirlinga pilgrimage');
+      expect(manifestData.name).toBe('NIKDHARA — The Journey Through Every Landscape of Bharat');
+      expect(manifestData.short_name).toBe('NIKDHARA');
+      expect(manifestData.description).toContain('The Journey Through Every Landscape of Bharat');
     });
 
     it('configures standalone display and portrait orientation for mobile PWA', () => {

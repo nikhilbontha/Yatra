@@ -17,6 +17,7 @@ import {
   Trash2,
   Edit2,
   MoreVertical,
+  Edit3,
   Camera,
   UploadCloud,
   ChevronRight,
@@ -908,7 +909,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
   // EMPTY STATE (Required by tests/notes_render.test.ts when notes array is empty)
   if (notes && notes.length === 0 && !isTamilNaduTrip && currentScreen === 'overview') {
     return (
-      <div className="bg-[#FAF8F5] min-h-screen text-gray-800 pb-24">
+      <div className="bg-[#FAF8F5] text-gray-800 pb-4">
         {/* Header */}
         <div className="relative w-full overflow-hidden bg-emerald-950 px-4 pt-6 pb-6 shadow-md">
           <div className="flex items-center justify-between relative z-10 text-white">
@@ -981,9 +982,8 @@ export const NotesView: React.FC<NotesViewProps> = ({
             <button
               key={cat}
               onClick={() => setActiveCategoryFilter(cat)}
-              className={`px-3 py-1 rounded-full font-bold whitespace-nowrap cursor-pointer ${
-                activeCategoryFilter === cat ? 'bg-[#0F5B44] text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              }`}
+              className={`px-3 py-1 rounded-full font-bold whitespace-nowrap cursor-pointer ${activeCategoryFilter === cat ? 'bg-[#0F5B44] text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                }`}
             >
               {cat}
             </button>
@@ -1399,7 +1399,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
   // SCREEN 1: OVERVIEW (EXACT MOCKUP DESIGN FROM ATTACHED IMAGE)
   // ============================================================================
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-gray-900 pb-28 relative">
+    <div className="bg-[#FAF8F5] text-gray-900 pb-4 relative">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 bg-gray-900/90 text-white text-xs font-bold rounded-full shadow-lg backdrop-blur-xs flex items-center gap-2 animate-fade-in">
@@ -1428,9 +1428,8 @@ export const NotesView: React.FC<NotesViewProps> = ({
           <button
             key={screen.key}
             onClick={() => setCurrentScreen(screen.key as NotesScreen)}
-            className={`px-2.5 py-0.5 rounded-md whitespace-nowrap cursor-pointer transition-all ${
-              currentScreen === screen.key ? 'bg-amber-400 text-gray-950 font-bold' : 'hover:bg-white/10 text-emerald-100'
-            }`}
+            className={`px-2.5 py-0.5 rounded-md whitespace-nowrap cursor-pointer transition-all ${currentScreen === screen.key ? 'bg-amber-400 text-gray-950 font-bold' : 'hover:bg-white/10 text-emerald-100'
+              }`}
           >
             {screen.label}
           </button>
@@ -1440,7 +1439,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
       {/* =======================================================================
           TOP SUNRISE HEADER (NO 9:41 or 5G STATUS BAR)
       ======================================================================== */}
-      <div className="relative w-full overflow-hidden shadow-lg">
+      <div className="relative w-full rounded-3xl overflow-hidden text-white min-h-[210px] sm:min-h-[235px] flex flex-col justify-between bg-stone-900 border border-amber-400/30 shadow-[0_18px_42px_-12px_rgba(12,64,48,0.38),0_6px_18px_-4px_rgba(217,119,6,0.18)] card-3d shimmer-sheen">
         {/* Background Artwork */}
         <div className="absolute inset-0 z-0">
           <img
@@ -1449,20 +1448,13 @@ export const NotesView: React.FC<NotesViewProps> = ({
             className="w-full h-full object-cover object-center"
           />
           {/* Ambient gradient overlay */}
-          <div className="absolute inset-0 bg-linear-to-b from-black/80 via-black/55 to-black/85" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/30" />
         </div>
 
         {/* Action Bar */}
-        <div className="relative z-10 px-4 pt-4 pb-3 flex items-center justify-between text-white">
+        <div className="relative z-10 p-4 sm:p-5 flex items-center justify-between text-white">
           <div className="flex items-center gap-3">
-            <button
-              onClick={onBack}
-              className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md flex items-center justify-center text-white transition-all cursor-pointer border border-white/15"
-              aria-label="Back"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-            <h1 className="text-xl sm:text-2xl font-serif font-black tracking-tight text-white drop-shadow-sm">
+            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white drop-shadow-sm">
               Notes &amp; Journal
             </h1>
           </div>
@@ -1470,12 +1462,12 @@ export const NotesView: React.FC<NotesViewProps> = ({
           <div className="flex items-center gap-2">
             <button
               onClick={() => setCurrentScreen('all')}
-              className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md flex items-center justify-center text-white transition-all cursor-pointer border border-white/15"
+              className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md flex items-center justify-center text-white transition-all card-press-3d cursor-pointer border border-white/25 shadow-sm"
               aria-label="Search Notes"
             >
               <Search className="w-4 h-4" />
             </button>
-            <div className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center text-emerald-400 border border-white/15 relative">
+            <div className="w-9 h-9 rounded-full bg-black/35 backdrop-blur-md flex items-center justify-center text-emerald-400 border border-white/25 shadow-sm relative">
               <UploadCloud className="w-4 h-4" />
               <div className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border border-black flex items-center justify-center">
                 <Check className="w-1.5 h-1.5 text-white" />
@@ -1483,10 +1475,11 @@ export const NotesView: React.FC<NotesViewProps> = ({
             </div>
             <button
               onClick={() => setCurrentScreen('settings')}
-              className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md flex items-center justify-center text-white transition-all cursor-pointer border border-white/15"
-              aria-label="Settings"
+              className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md flex items-center justify-center text-white transition-all card-press-3d cursor-pointer border border-white/25 shadow-sm"
+              aria-label="Edit Notes Settings"
+              title="Edit"
             >
-              <MoreVertical className="w-4 h-4" />
+              <Edit3 className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -1528,11 +1521,10 @@ export const NotesView: React.FC<NotesViewProps> = ({
               <button
                 key={tab.key}
                 onClick={() => setActiveSubTab(tab.key)}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer shadow-2xs ${
-                  isSel
-                    ? 'bg-[#0F5B44] text-white shadow-xs'
-                    : 'bg-white text-gray-700 border border-[#e2d7c5] hover:bg-gray-50'
-                }`}
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer shadow-2xs ${isSel
+                  ? 'bg-[#0F5B44] text-white shadow-xs'
+                  : 'bg-white text-gray-700 border border-[#e2d7c5] hover:bg-gray-50'
+                  }`}
               >
                 <Icon className={`w-3.5 h-3.5 ${isSel ? 'text-white' : 'text-gray-500'}`} />
                 <span>{tab.label}</span>
@@ -1554,7 +1546,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
               {/* Gold Temple Stamp */}
               <div className="text-amber-300 text-lg sm:text-xl">🏛</div>
               <div className="text-[10px] sm:text-[11px] font-serif font-black text-amber-200 tracking-tight leading-tight mt-1">
-                Yatra<br />Journal
+                NIKDHARA<br />Journal
               </div>
               {/* Embossed Border */}
               <div className="absolute inset-1 border border-amber-300/30 rounded-lg pointer-events-none" />
@@ -1565,7 +1557,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
 
             <div className="min-w-0 flex-1">
               <h2 className="text-base sm:text-lg font-serif font-black text-gray-900 tracking-tight">
-                My Yatra Journal
+                My NIKDHARA Journal
               </h2>
               <p className="text-xs text-gray-600 mt-1 leading-relaxed">
                 {isTamilNaduTrip
@@ -1616,11 +1608,10 @@ export const NotesView: React.FC<NotesViewProps> = ({
               <button
                 key={pill.key}
                 onClick={() => setActiveCategoryFilter(pill.key)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                  isSel
-                    ? 'bg-[#0F5B44] text-white shadow-xs'
-                    : 'bg-white text-gray-700 border border-[#e2d7c5] hover:bg-gray-50'
-                }`}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${isSel
+                  ? 'bg-[#0F5B44] text-white shadow-xs'
+                  : 'bg-white text-gray-700 border border-[#e2d7c5] hover:bg-gray-50'
+                  }`}
               >
                 <Icon className={`w-3.5 h-3.5 ${isSel ? 'text-white' : 'text-gray-500'}`} />
                 <span>{pill.label}</span>
@@ -1670,20 +1661,18 @@ export const NotesView: React.FC<NotesViewProps> = ({
                   <button
                     key={f.key}
                     onClick={() => setActiveFolder(f.key as NoteFolderKey)}
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                      isSel
-                        ? 'bg-[#EBF5EF] text-[#0F5B44] font-bold shadow-2xs'
-                        : 'text-gray-700 hover:bg-gray-50'
-                    }`}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${isSel
+                      ? 'bg-[#EBF5EF] text-[#0F5B44] font-bold shadow-2xs'
+                      : 'text-gray-700 hover:bg-gray-50'
+                      }`}
                   >
                     <div className="flex items-center gap-2.5 truncate">
                       <Icon className={`w-4 h-4 shrink-0 ${isSel ? 'text-[#0F5B44]' : 'text-gray-500'}`} />
                       <span className="truncate">{f.label}</span>
                     </div>
                     <span
-                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                        isSel ? 'bg-[#0F5B44] text-white' : 'text-gray-500'
-                      }`}
+                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${isSel ? 'bg-[#0F5B44] text-white' : 'text-gray-500'
+                        }`}
                     >
                       {f.count}
                     </span>
@@ -1745,18 +1734,16 @@ export const NotesView: React.FC<NotesViewProps> = ({
               <div className="flex items-center gap-1 bg-white p-1 rounded-2xl border border-[#e2d7c5] shadow-2xs">
                 <button
                   onClick={() => setViewMode('grid')}
-                  className={`p-1.5 rounded-xl cursor-pointer transition-all ${
-                    viewMode === 'grid' ? 'bg-[#0F5B44] text-white shadow-2xs' : 'text-gray-500 hover:bg-gray-100'
-                  }`}
+                  className={`p-1.5 rounded-xl cursor-pointer transition-all ${viewMode === 'grid' ? 'bg-[#0F5B44] text-white shadow-2xs' : 'text-gray-500 hover:bg-gray-100'
+                    }`}
                   title="Grid View"
                 >
                   <LayoutGrid className="w-4 h-4" />
                 </button>
                 <button
                   onClick={() => setViewMode('list')}
-                  className={`p-1.5 rounded-xl cursor-pointer transition-all ${
-                    viewMode === 'list' ? 'bg-[#0F5B44] text-white shadow-2xs' : 'text-gray-500 hover:bg-gray-100'
-                  }`}
+                  className={`p-1.5 rounded-xl cursor-pointer transition-all ${viewMode === 'list' ? 'bg-[#0F5B44] text-white shadow-2xs' : 'text-gray-500 hover:bg-gray-100'
+                    }`}
                   title="List View"
                 >
                   <List className="w-4 h-4" />
@@ -1816,9 +1803,8 @@ export const NotesView: React.FC<NotesViewProps> = ({
                         >
                           <button
                             onClick={() => handleTogglePin(note)}
-                            className={`p-1 rounded-lg hover:bg-gray-100 transition-colors ${
-                              isNotePinned ? 'text-rose-500' : 'text-gray-400'
-                            }`}
+                            className={`p-1 rounded-lg hover:bg-gray-100 transition-colors ${isNotePinned ? 'text-rose-500' : 'text-gray-400'
+                              }`}
                             title={isNotePinned ? 'Unpin' : 'Pin'}
                           >
                             <Pin className="w-3.5 h-3.5" />

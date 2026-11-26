@@ -36,6 +36,7 @@ import {
   Bell,
   Camera,
   MoreVertical,
+  Edit3,
   Cloud,
   Share2,
 } from 'lucide-react';
@@ -49,6 +50,7 @@ import { DocumentViewerModal } from '@/components/modals/DocumentViewerModal';
 import { ViewAttachmentChooserModal } from '@/components/modals/ViewAttachmentChooserModal';
 import { resolveTicketTransitDetails } from '@/lib/tickets-helper';
 import { CONFIRMED_TRIP_ID, TAMIL_NADU_TRIP_ID } from '@/lib/db';
+import { BulkSelectionBar } from '@/components/BulkSelectionBar';
 
 export type TicketScreen = 'overview' | 'details' | 'add' | 'edit';
 export type TicketCategoryFilter = 'all' | 'train' | 'bus' | 'flight' | 'darshan';
@@ -650,6 +652,8 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
   const [showBookModal, setShowBookModal] = useState(false);
   const [showReminderModal, setShowReminderModal] = useState(false);
   const [selectedReminderOption, setSelectedReminderOption] = useState('2 hours before');
+  const [ticketSelectionMode, setTicketSelectionMode] = useState(false);
+  const [selectedTicketIds, setSelectedTicketIds] = useState<string[]>([]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -672,61 +676,66 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
     return tripId === TAMIL_NADU_TRIP_ID || tripTitle.includes('tamil nadu') || tripTitle.includes('tamilnadu');
   }, [trip?.id, trip?.title]);
 
-  // Combine seeded base tickets with any user-uploaded documents for this specific trip
+  // Show real persisted ticket/pass documents strictly scoped by trip.id (no hardcoded fake passes)
   const isolatedTickets = useMemo(() => {
-    const baseList: IsolatedTicketItem[] = isTamilNaduTrip ? TAMIL_NADU_TICKETS : JYOTIRLINGA_TICKETS;
-
-    // Filter documents strictly by trip
+    const activeTripId = trip?.id || CONFIRMED_TRIP_ID;
     const userTripDocs = documents.filter(doc => {
-      if (isTamilNaduTrip) {
-        return doc.tripId === TAMIL_NADU_TRIP_ID || (doc.title && doc.title.toLowerCase().includes('tamil'));
-      }
-      return doc.tripId === (trip?.id || CONFIRMED_TRIP_ID) || !doc.tripId;
+      const matchesTrip = doc.tripId === activeTripId || (!doc.tripId && activeTripId === CONFIRMED_TRIP_ID);
+      if (!matchesTrip) return false;
+      const dt = (doc.docType || doc.type || doc.category || '').toLowerCase();
+      if (dt === 'id proof' || dt === 'hotel receipt') return false;
+      return true;
     });
 
-    // Merge any user docs that aren't already represented in baseList
-    const extraTickets: IsolatedTicketItem[] = [];
-    userTripDocs.forEach(d => {
-      const isAlreadyInBase = baseList.some(
-        b => (Boolean(d.pnr) && b.pnr === d.pnr) || b.id === d.id || (Boolean(d.title) && b.serviceNumber === d.title)
-      );
-      if (!isAlreadyInBase) {
-        const docTypeLower = (d.docType || d.type || d.category || '').toLowerCase();
-        const isBus = docTypeLower.includes('bus');
-        const isFlight = docTypeLower.includes('flight') || docTypeLower.includes('plane');
-        const isDarshan = docTypeLower.includes('darshan') || docTypeLower.includes('temple') || docTypeLower.includes('pass');
-        const cat: 'train' | 'bus' | 'flight' | 'darshan' = isFlight ? 'flight' : isBus ? 'bus' : isDarshan ? 'darshan' : 'train';
+    return userTripDocs.map(d => {
+      const docTypeLower = (d.docType || d.type || d.category || '').toLowerCase();
+      const isBus = docTypeLower.includes('bus');
+      const isFlight = docTypeLower.includes('flight') || docTypeLower.includes('plane');
+      const isDarshan = docTypeLower.includes('darshan') || docTypeLower.includes('temple') || docTypeLower.includes('pass');
+      const cat: 'train' | 'bus' | 'flight' | 'darshan' = isFlight ? 'flight' : isBus ? 'bus' : isDarshan ? 'darshan' : 'train';
+      const rawStatus = (d.status || 'Planned').toLowerCase();
+      const ticketStatus: 'Confirmed' | 'Upcoming' | 'Completed' =
+        rawStatus.includes('confirm') ? 'Confirmed' : rawStatus.includes('complet') ? 'Completed' : 'Upcoming';
 
-        extraTickets.push({
-          id: d.id,
-          tripId: d.tripId || (isTamilNaduTrip ? TAMIL_NADU_TRIP_ID : CONFIRMED_TRIP_ID),
-          category: cat,
-          categoryLabel: d.docType || (cat === 'train' ? 'Train Ticket' : cat === 'bus' ? 'Bus Ticket' : 'Travel Ticket'),
-          status: 'Confirmed',
-          serviceType: d.trainName || d.title || 'Pilgrimage Transit',
-          serviceNumber: d.title || (d.trainNumber ? `${d.trainNumber} – ${d.trainName}` : 'Travel Pass'),
-          pnr: d.pnr || d.bookingRef,
-          ticketNo: d.pnr || d.bookingRef,
-          passNo: d.pnr || d.bookingRef,
-          fromCode: (d.fromCity || 'DEP').slice(0, 3).toUpperCase(),
-          fromCity: d.fromCity || 'Departure Point',
-          toCode: (d.toCity || 'ARR').slice(0, 3).toUpperCase(),
-          toCity: d.toCity || 'Arrival Point',
-          travelDate: formatDateDisplay(d.travelDate || d.date) || 'Scheduled',
-          departureTime: d.departureTime || d.checkInTime || 'Scheduled',
-          classType: d.classType || 'Reserved',
-          coach: d.coachSeat ? d.coachSeat.split('-')[0] : undefined,
-          seat: d.coachSeat || 'Assigned',
-          qrValue: d.pnr || d.bookingRef || d.id,
-          codeType: 'qr',
-          headerColor: cat === 'train' ? 'bg-[#1e3a8a]' : cat === 'bus' ? 'bg-[#881337]' : cat === 'darshan' ? 'bg-gradient-to-r from-amber-700 to-yellow-600' : 'bg-[#0F5B44]',
-          imagePath: cat === 'bus' ? '/images/flow/ticket_msrtc_bus.jpg' : cat === 'darshan' ? '/images/temple-gopuram.jpg' : '/images/flow/ticket_train_engine.jpg',
-        });
-      }
+      return {
+        id: d.id,
+        tripId: d.tripId || activeTripId,
+        category: cat,
+        categoryLabel: d.docType || (cat === 'train' ? 'Train Ticket' : cat === 'bus' ? 'Bus Ticket' : 'Travel Ticket'),
+        status: ticketStatus,
+        serviceType: d.trainName || d.title || 'Pilgrimage Transit',
+        serviceNumber: d.title || (d.trainNumber ? `${d.trainNumber} – ${d.trainName}` : 'Travel Pass'),
+        pnr: d.pnr || d.bookingRef,
+        ticketNo: d.pnr || d.bookingRef,
+        passNo: d.pnr || d.bookingRef,
+        fromCode: d.fromStationCode || (d.fromCity || 'DEP').slice(0, 3).toUpperCase(),
+        fromCity: d.fromCity || 'Departure Point',
+        toCode: d.toStationCode || (d.toCity || 'ARR').slice(0, 3).toUpperCase(),
+        toCity: d.toCity || 'Arrival Point',
+        travelDate: formatDateDisplay(d.travelDate || d.date) || 'Scheduled',
+        departureTime: d.departureTime || d.checkInTime || 'Scheduled',
+        classType: d.classType || 'Reserved',
+        coach: d.coachSeat ? d.coachSeat.split('-')[0] : undefined,
+        seat: d.coachSeat || 'To Book',
+        qrValue: d.pnr || d.bookingRef || d.id,
+        codeType: 'qr' as const,
+        headerColor:
+          cat === 'train'
+            ? 'bg-[#1e3a8a]'
+            : cat === 'bus'
+            ? 'bg-[#881337]'
+            : cat === 'darshan'
+            ? 'bg-gradient-to-r from-amber-700 to-yellow-600'
+            : 'bg-[#0F5B44]',
+        imagePath:
+          cat === 'bus'
+            ? '/images/flow/ticket_msrtc_bus.jpg'
+            : cat === 'darshan'
+            ? '/images/temple-gopuram.jpg'
+            : '/images/flow/ticket_train_engine.jpg',
+      } as IsolatedTicketItem;
     });
-
-    return [...baseList, ...extraTickets];
-  }, [isTamilNaduTrip, documents, trip?.id]);
+  }, [documents, trip?.id]);
 
   // Filtered tickets based on sub-tab and search
   const displayedTickets = useMemo(() => {
@@ -1585,7 +1594,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
   // OVERVIEW SCREEN (MATCHING MOCKUP media_1795579495039_52c4cbdc.jpg)
   // ===========================================================================
   return (
-    <div className="min-h-screen bg-[#FAF5EA] text-[#192722] font-sans pb-16 selection:bg-emerald-100">
+    <div className="bg-[#FAF5EA] text-[#192722] font-sans pb-4 selection:bg-emerald-100">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-gray-900/90 text-white text-xs font-bold backdrop-blur-md shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-top duration-200">
@@ -1630,29 +1639,20 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
       {/* ===================================================================== */}
       {/* 1. SCENIC SUNRISE TEMPLE HEADER (NO 9:41 / 5G STATUS BAR) */}
       {/* ===================================================================== */}
-      <div className="px-4 pt-3">
-        <div className="relative w-full rounded-3xl overflow-hidden shadow-lg border border-emerald-950/15">
+      <div>
+        <div className="relative w-full rounded-3xl overflow-hidden text-white min-h-[210px] sm:min-h-[235px] flex flex-col justify-between bg-stone-900 border border-amber-400/30 shadow-[0_18px_42px_-12px_rgba(12,64,48,0.38),0_6px_18px_-4px_rgba(217,119,6,0.18)] card-3d shimmer-sheen">
           <div
             className="absolute inset-0 bg-cover bg-center"
             style={{
               backgroundImage: `url('${isTamilNaduTrip ? '/images/temple-gopuram.jpg' : '/images/flow/itinerary_header_clean_bg.jpg'}')`,
             }}
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/40 to-black/80 backdrop-blur-[1px]" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/30" />
 
-        <div className="relative z-10 px-4 pt-4 pb-5 space-y-3">
+        <div className="relative z-10 p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-3">
           {/* Top Action Bar */}
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={onBack || (() => window.history.back())}
-              className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
-              title="Go back"
-            >
-              <ChevronLeft className="w-5 h-5 stroke-[2.5]" />
-            </button>
-
-            <h1 className="text-lg sm:text-xl font-serif font-bold text-white tracking-wide">
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight drop-shadow-sm">
               Tickets
             </h1>
 
@@ -1660,7 +1660,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSearchOpen(prev => !prev)}
-                className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
+                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
                 title="Search tickets"
               >
                 <Search className="w-4 h-4" />
@@ -1671,7 +1671,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                   if (onSaveOffline) onSaveOffline();
                   showToast('All pilgrimage tickets synced with cloud vault & available 100% offline');
                 }}
-                className="relative w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
+                className="relative w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
                 title="Cloud sync"
               >
                 <Cloud className="w-4 h-4 text-emerald-200" />
@@ -1682,10 +1682,10 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
               <button
                 type="button"
                 onClick={() => openAddForm()}
-                className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
-                title="Options"
+                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
+                title="Add / Edit Ticket"
               >
-                <MoreVertical className="w-4 h-4" />
+                <Edit3 className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -1849,6 +1849,48 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
       {/* 4. PHYSICAL E-TICKET BOARDING PASSES WITH PERFORATIONS */}
       {/* ===================================================================== */}
       <div className="px-4 pt-3 space-y-3.5">
+        <BulkSelectionBar
+          totalCount={displayedTickets.length}
+          selectedCount={selectedTicketIds.length}
+          selectionMode={ticketSelectionMode}
+          onToggleSelectionMode={() => {
+            setTicketSelectionMode(prev => !prev);
+            setSelectedTicketIds([]);
+          }}
+          onSelectAll={() => setSelectedTicketIds(displayedTickets.map(t => t.id))}
+          onClearSelection={() => setSelectedTicketIds([])}
+          modifyLabel="Status"
+          modifyOptions={[
+            { label: 'Status: Confirmed', value: 'Confirmed' },
+            { label: 'Status: To Book', value: 'To Book' },
+            { label: 'Status: Planned', value: 'Planned' },
+            { label: 'Status: Waitlisted', value: 'Waitlisted' },
+            { label: 'Status: Cancelled', value: 'Cancelled' },
+          ]}
+          onBulkModify={onSaveDocument ? async (newStatus) => {
+            let updated = 0;
+            for (const id of selectedTicketIds) {
+              const doc = documents.find(d => d.id === id);
+              if (doc) {
+                await onSaveDocument({ ...doc, status: newStatus });
+                updated++;
+              }
+            }
+            showToast(updated > 0 ? `Updated ${updated} tickets to "${newStatus}"` : 'Select uploaded ticket records to modify');
+            setSelectedTicketIds([]);
+            setTicketSelectionMode(false);
+          } : undefined}
+          onBulkDelete={(onDeleteDocument || onDeleteTicket) ? async () => {
+            const handler = onDeleteDocument || onDeleteTicket;
+            if (!handler) return;
+            for (const id of selectedTicketIds) {
+              await handler(id);
+            }
+            showToast(`Deleted ${selectedTicketIds.length} tickets`);
+            setSelectedTicketIds([]);
+            setTicketSelectionMode(false);
+          } : undefined}
+        />
         {displayedTickets.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-[#e2d7c5] bg-white p-8 text-center space-y-3">
             <Ticket className="w-10 h-10 text-gray-400 mx-auto" />
@@ -1871,8 +1913,32 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
             return (
               <div
                 key={ticket.id}
-                className="relative rounded-2xl border border-[#e2d7c5] bg-white shadow-sm hover:shadow-md transition-all overflow-hidden"
+                onClick={() => {
+                  if (ticketSelectionMode) {
+                    setSelectedTicketIds(prev =>
+                      prev.includes(ticket.id) ? prev.filter(x => x !== ticket.id) : [...prev, ticket.id]
+                    );
+                  }
+                }}
+                className={`relative rounded-2xl border bg-white shadow-sm hover:shadow-md transition-all overflow-hidden ${
+                  ticketSelectionMode ? 'cursor-pointer' : ''
+                } ${
+                  ticketSelectionMode && selectedTicketIds.includes(ticket.id)
+                    ? 'border-[#0F5B44] ring-2 ring-[#0F5B44]/25'
+                    : 'border-[#e2d7c5]'
+                }`}
               >
+                {ticketSelectionMode && (
+                  <div className="absolute top-2.5 right-2.5 z-20 bg-white/95 rounded-lg p-1 shadow-sm border border-gray-200">
+                    <input
+                      type="checkbox"
+                      checked={selectedTicketIds.includes(ticket.id)}
+                      onChange={() => {}}
+                      aria-label={`Select ${ticket.serviceType}`}
+                      className="w-4 h-4 accent-[#0F5B44]"
+                    />
+                  </div>
+                )}
                 <div className="flex flex-col md:flex-row">
                   {/* Left Branding Stub */}
                   <div className="relative w-full md:w-52 flex flex-col justify-between shrink-0 bg-gray-50 border-b md:border-b-0 md:border-r border-[#e8dfd1]">
@@ -2056,13 +2122,9 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => {
-                          const docToDelete = documents.find(d => d.id === ticket.id);
-                          if (docToDelete) {
-                            setTicketToDelete(ticket.id);
-                          } else {
-                            showToast('This canonical pass cannot be removed from circuit.');
-                          }
+                        onClick={e => {
+                          e.stopPropagation();
+                          setTicketToDelete(ticket.id);
                         }}
                         className="p-1 rounded-lg text-gray-400 hover:text-rose-600 transition-colors cursor-pointer"
                         title="Delete ticket"
