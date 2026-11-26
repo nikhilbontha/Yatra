@@ -67,6 +67,7 @@ import { executeCleanDataReset, CLEAN_EMPTY_TRIP } from '@/lib/clean-reset';
 import { TAMIL_NADU_2026_TRIP } from '@/lib/tamil-nadu-2026-seed';
 import { JUNE_2026_TRIP } from '@/lib/june-2026-seed';
 import { getSupabaseClient, resetSupabaseClientInstance } from '@/lib/supabase';
+import { initCapacitorChrome, registerCapacitorBackHandler } from '@/lib/capacitor-native';
 import { Header } from '@/components/Header';
 import { YatraTopBar } from '@/components/YatraTopBar';
 import { Navigation, NavTab, MoreSubTab } from '@/components/Navigation';
@@ -965,40 +966,110 @@ export default function YatraApp() {
   // Reference timestamp to track synchronization with the local Next.js server
   const lastLocalSyncTimeRef = useRef<string | null>(null);
 
+  const backStateRef = useRef({
+    appScreen,
+    navHistoryLength: navHistory.length,
+    isProfileOpen,
+    isCreateTripModalOpen,
+    noteModalOpen: noteModalState.isOpen,
+    handleHeaderBack,
+  });
+  backStateRef.current = {
+    appScreen,
+    navHistoryLength: navHistory.length,
+    isProfileOpen,
+    isCreateTripModalOpen,
+    noteModalOpen: noteModalState.isOpen,
+    handleHeaderBack,
+  };
+
+  useEffect(() => {
+    initCapacitorChrome();
+    return registerCapacitorBackHandler(
+      () => {
+        const s = backStateRef.current;
+        return (
+          s.isProfileOpen ||
+          s.isCreateTripModalOpen ||
+          s.noteModalOpen ||
+          s.appScreen === 'workspace' ||
+          s.appScreen === 'trip-overview' ||
+          s.appScreen === 'create-trip' ||
+          s.appScreen === 'trip-switcher' ||
+          s.appScreen === 'trip-history' ||
+          s.navHistoryLength > 1
+        );
+      },
+      () => {
+        const s = backStateRef.current;
+        if (s.isProfileOpen) {
+          setIsProfileOpen(false);
+        } else if (s.isCreateTripModalOpen) {
+          setIsCreateTripModalOpen(false);
+        } else if (s.noteModalOpen) {
+          setNoteModalState({ isOpen: false, note: null });
+        } else if (s.appScreen === 'workspace') {
+          s.handleHeaderBack();
+        } else if (s.appScreen !== 'my-trips' && s.appScreen !== 'splash') {
+          setAppScreen('my-trips');
+        }
+      },
+      () => showToast('Press back again to exit NIKDHARA')
+    );
+  }, []);
+
   // Periodic background check & tab-focus sync with local Next.js server (/api/sync)
   // This enables seamless real-time sync between mobile (http://192.168.1.71:3000) and localhost:3000
   useEffect(() => {
     let isCancelled = false;
+    let isPolling = false;
+    let consecutiveMisses = 0;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNext = () => {
+      if (isCancelled) return;
+      const baseMs = 2000;
+      const delay = consecutiveMisses >= 2 ? Math.min(20000, baseMs * Math.pow(2, consecutiveMisses - 1)) : baseMs;
+      timerId = setTimeout(checkServerSync, delay);
+    };
 
     const checkServerSync = async () => {
-      if (isCancelled || !trip?.id) return;
+      if (isCancelled || !trip?.id || isPolling) return;
+      isPolling = true;
       try {
         const res = await pullLocalServerUpdates(trip.id, lastLocalSyncTimeRef.current);
+        if (res.serverTime || res.updated) {
+          consecutiveMisses = 0;
+        } else {
+          consecutiveMisses = Math.min(consecutiveMisses + 1, 5);
+        }
         if (res.updated) {
           lastLocalSyncTimeRef.current = res.lastUpdated || res.serverTime || new Date().toISOString();
           await refreshLocalData(trip.id);
         } else if (res.serverTime && !lastLocalSyncTimeRef.current) {
           lastLocalSyncTimeRef.current = res.lastUpdated || res.serverTime;
         }
-      } catch (err) {
-        // Non-blocking, fails quietly in offline mode
+      } catch {
+        consecutiveMisses = Math.min(consecutiveMisses + 1, 5);
+      } finally {
+        isPolling = false;
+        scheduleNext();
       }
     };
 
-    // Run immediately on mount
     checkServerSync();
 
-    // Run on 1.5s interval for near-instant cross-device reflection
-    const interval = setInterval(checkServerSync, 1500);
-
-    // Run on tab focus & visibility change
-    const onFocus = () => { checkServerSync(); };
+    const onFocus = () => {
+      consecutiveMisses = 0;
+      if (timerId) clearTimeout(timerId);
+      checkServerSync();
+    };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onFocus);
 
     return () => {
       isCancelled = true;
-      clearInterval(interval);
+      if (timerId) clearTimeout(timerId);
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onFocus);
     };

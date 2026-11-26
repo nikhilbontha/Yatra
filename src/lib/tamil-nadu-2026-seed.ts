@@ -50,7 +50,7 @@ export const TAMIL_NADU_2026_TRIP: Trip = {
     'Sleeper trains (20849, 22661, 16344, 22606), overnight direct bus (Madurai → Tiruvannamalai), local buses & shared autos',
   preferredAccommodation: 'Budget lodges / dorms / dharamshalas (₹300 target)',
   preferredFirstStop: 'Sri Ranganathaswamy Temple, Srirangam',
-  coverImage: '/images/flow/page04-trip-overview.jpg',
+  coverImage: '/images/places/tn-srirangam-ranganathaswamy.jpg',
   description:
     'Budget solo Tamil Nadu pilgrimage covering Srirangam, Rameswaram, Madurai and Tiruvannamalai, with a focus on major temples, overnight train/bus travel and Arunachala Girivalam.',
   tags: ['Pilgrimage', 'Temple Yatra', 'Srirangam', 'Rameswaram', 'Madurai', 'Tiruvannamalai', 'Girivalam'],

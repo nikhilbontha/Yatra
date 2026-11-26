@@ -6,6 +6,31 @@ import {
   getUserDeletedTransportIds,
   getFullTripData,
 } from './db';
+import { isCapacitorNative } from './capacitor-native';
+
+export const DEFAULT_PC_SYNC_ORIGIN = 'http://10.64.80.167:3000';
+export const EMULATOR_PC_SYNC_ORIGIN = 'http://10.0.2.2:3000';
+
+let resolvedNativeSyncOrigin: string | null = null;
+
+export function getLocalSyncBaseUrl(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const saved = localStorage.getItem('yatra_local_sync_server_url');
+    if (saved && saved.trim()) return saved.trim().replace(/\/+$/, '');
+  } catch { }
+  if (isCapacitorNative()) return resolvedNativeSyncOrigin || DEFAULT_PC_SYNC_ORIGIN;
+  return '';
+}
+
+export function resolveLocalMediaUrl(url?: string): string {
+  if (!url) return '';
+  if (url.startsWith('/api/media')) {
+    const base = getLocalSyncBaseUrl();
+    return base ? `${base}${url}` : url;
+  }
+  return url;
+}
 
 export interface UserProfileSync {
   userName?: string;
@@ -58,7 +83,7 @@ export async function pushLocalProfileToServer(partial?: Partial<UserProfileSync
     try {
       localStorage.setItem('yatra_profile_updated_at', profile.updatedAt!);
     } catch { }
-    await fetch('/api/sync', {
+    await fetch(`${getLocalSyncBaseUrl()}/api/sync`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ profile }),
@@ -108,7 +133,7 @@ export async function pushLocalChangeToServer(
       },
     };
 
-    await fetch('/api/sync', {
+    await fetch(`${getLocalSyncBaseUrl()}/api/sync`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -150,7 +175,7 @@ export async function pushFullLocalStateToServer(tripId: string): Promise<string
       },
     };
 
-    const res = await fetch('/api/sync', {
+    const res = await fetch(`${getLocalSyncBaseUrl()}/api/sync`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -174,13 +199,34 @@ export async function pullLocalServerUpdates(
 ): Promise<LocalSyncPullResult> {
   if (typeof window === 'undefined') return { updated: false };
   try {
-    let url = `/api/sync?tripId=${encodeURIComponent(tripId)}`;
-    if (sinceTimestamp) {
-      url += `&since=${encodeURIComponent(sinceTimestamp)}`;
-    }
+    const queryPath = `/api/sync?tripId=${encodeURIComponent(tripId)}${sinceTimestamp ? `&since=${encodeURIComponent(sinceTimestamp)}` : ''}`;
+    const baseUrl = getLocalSyncBaseUrl();
+    let res: Response | null = null;
 
-    const res = await fetch(url, { method: 'GET' });
-    if (!res.ok) return { updated: false };
+    const tryFetch = async (targetBase: string): Promise<Response | null> => {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutId = controller ? setTimeout(() => controller.abort(), 2500) : null;
+      try {
+        return await fetch(`${targetBase}${queryPath}`, {
+          method: 'GET',
+          signal: controller?.signal,
+        });
+      } catch {
+        return null;
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+      }
+    };
+
+    res = await tryFetch(baseUrl);
+    if ((!res || !res.ok) && isCapacitorNative() && baseUrl !== EMULATOR_PC_SYNC_ORIGIN) {
+      const emuRes = await tryFetch(EMULATOR_PC_SYNC_ORIGIN);
+      if (emuRes && emuRes.ok) {
+        resolvedNativeSyncOrigin = EMULATOR_PC_SYNC_ORIGIN;
+        res = emuRes;
+      }
+    }
+    if (!res || !res.ok) return { updated: false };
 
     const json = await res.json();
     if (!json.updated || (!json.data && !json.profile && !Array.isArray(json.allTrips))) {
@@ -229,10 +275,15 @@ export async function pullLocalServerUpdates(
         if (localDel) {
           for (const id of JSON.parse(localDel)) deletedTripIdSet.add(id);
         }
-      } catch {}
+      } catch { }
     }
     for (const delTripId of deletedTripIdSet) {
       await db.trips.delete(delTripId);
+    }
+    if (typeof window !== 'undefined' && deletedTripIdSet.size > 0) {
+      try {
+        localStorage.setItem('yatra_deleted_trip_ids', JSON.stringify(Array.from(deletedTripIdSet)));
+      } catch {}
     }
 
     if (Array.isArray(json.allTrips)) {
@@ -341,12 +392,12 @@ export async function pullLocalServerUpdates(
         const existingNote = await db.notes.get(note.id);
         const mergedNote = existingNote
           ? {
-              ...existingNote,
-              ...note,
-              mediaDataUrl: note.mediaDataUrl || existingNote.mediaDataUrl,
-              thumbnailUrl: note.thumbnailUrl || existingNote.thumbnailUrl,
-              photos: (note.photos && note.photos.length > 0) ? note.photos : existingNote.photos,
-            }
+            ...existingNote,
+            ...note,
+            mediaDataUrl: note.mediaDataUrl || existingNote.mediaDataUrl,
+            thumbnailUrl: note.thumbnailUrl || existingNote.thumbnailUrl,
+            photos: (note.photos && note.photos.length > 0) ? note.photos : existingNote.photos,
+          }
           : note;
         await db.notes.put(mergedNote);
       }

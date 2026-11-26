@@ -40,6 +40,7 @@ import {
   uploadOriginalMediaToServer,
 } from '@/lib/media-compress';
 import { generateUUID } from '@/lib/uuid';
+import { resolveLocalMediaUrl } from '@/lib/local-sync';
 
 export interface TripMemoriesViewProps {
   trip: Trip;
@@ -168,7 +169,7 @@ function resolveGalleryThumb(note: TripNote, _index: number): string {
     return note.thumbnailUrl;
   }
   if (!isVid && note.originalMediaUrl && !note.originalMediaUrl.startsWith('data:video/')) {
-    return note.originalMediaUrl;
+    return resolveLocalMediaUrl(note.originalMediaUrl);
   }
   return '';
 }
@@ -176,7 +177,7 @@ function resolveGalleryThumb(note: TripNote, _index: number): string {
 function resolveViewerMedia(note: TripNote, index: number): { src: string; isOriginal: boolean } {
   const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
   if (isOnline && note.originalMediaUrl) {
-    return { src: note.originalMediaUrl, isOriginal: true };
+    return { src: resolveLocalMediaUrl(note.originalMediaUrl), isOriginal: true };
   }
   if (note.mediaDataUrl && !note.localDeleted) {
     return { src: note.mediaDataUrl, isOriginal: false };
@@ -294,7 +295,8 @@ const MemoryCardThumb: React.FC<{
     if (!isVid || src || !note.originalMediaUrl || typeof IntersectionObserver === 'undefined') {
       return;
     }
-    const cached = videoThumbCache.get(note.originalMediaUrl);
+    const resolvedVideoUrl = resolveLocalMediaUrl(note.originalMediaUrl);
+    const cached = videoThumbCache.get(resolvedVideoUrl);
     if (cached) {
       setSrc(cached);
       return;
@@ -306,7 +308,7 @@ const MemoryCardThumb: React.FC<{
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
           observer.disconnect();
-          enqueueVideoThumbnail(note.originalMediaUrl!).then((captured) => {
+          enqueueVideoThumbnail(resolvedVideoUrl).then((captured) => {
             if (active && captured) setSrc(captured);
           });
         }

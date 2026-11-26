@@ -2009,6 +2009,8 @@ export async function ensureTamilNadu2026TripSeeded(): Promise<void> {
 
   if (!existingByTitleOrId) {
     await db.trips.put({ ...TAMIL_NADU_2026_TRIP, id: targetTripId });
+  } else if (existingByTitleOrId.coverImage?.includes('page04-trip-overview')) {
+    await db.trips.update(targetTripId, { coverImage: '/images/places/tn-srirangam-ranganathaswamy.jpg' });
   }
 
   // Remove any legacy non-UUID tn26-* seed IDs so Postgres UUID sync never fails
@@ -2210,7 +2212,7 @@ export async function initializeDatabase(): Promise<Trip> {
       startDate: '2026-12-10',
       endDate: '2026-12-18',
       status: 'planning',
-      coverImage: '/images/flow/page04-trip-overview.jpg',
+      coverImage: '/images/places/tn-srirangam-ranganathaswamy.jpg',
       description: 'Sacred Tamil Nadu Temple Yatra across Rameswaram, Madurai Meenakshi, Thanjavur Brihadisvara, and Kanyakumari.',
       tags: ['Temples', 'Heritage', 'Coast', 'Culture'],
       totalBudget: 0,
@@ -2267,12 +2269,12 @@ export async function initializeDatabase(): Promise<Trip> {
               arr.push(t.id);
               localStorage.setItem('yatra_deleted_trip_ids', JSON.stringify(arr));
             }
-          } catch {}
+          } catch { }
         }
       }
     }
-    await db.trips.update(CONFIRMED_TRIP_ID, { placesCount: 19 }).catch(() => {});
-    await db.trips.update(TAMIL_NADU_2026_TRIP_ID, { placesCount: 10 }).catch(() => {});
+    await db.trips.update(CONFIRMED_TRIP_ID, { placesCount: 19 }).catch(() => { });
+    await db.trips.update(TAMIL_NADU_2026_TRIP_ID, { placesCount: 10 }).catch(() => { });
     await db.meta.put({ key: 'yatra_clean_jyotirlinga_dup_v1', value: 'true', updatedAt: new Date().toISOString() });
   }
 
@@ -2293,7 +2295,7 @@ export async function initializeDatabase(): Promise<Trip> {
   if (typeof window !== 'undefined') {
     try {
       targetActiveId = localStorage.getItem('yatra_active_trip_id');
-    } catch {}
+    } catch { }
   }
   if (!targetActiveId) {
     const metaActive = await db.meta.get('activeTripId');
@@ -2338,7 +2340,7 @@ export async function getActiveTripId(): Promise<string> {
     try {
       const saved = localStorage.getItem('yatra_active_trip_id');
       if (saved) return saved;
-    } catch {}
+    } catch { }
   }
   const meta = await db.meta.get('activeTripId');
   if (meta?.value) return meta.value;
@@ -2371,7 +2373,7 @@ export async function setActiveTripId(tripId: string): Promise<void> {
       if (tripObj) {
         localStorage.setItem('yatra_persisted_trip', JSON.stringify(tripObj));
       }
-    } catch {}
+    } catch { }
   }
 }
 
@@ -2432,7 +2434,7 @@ export async function createCustomTrip(params: CreateCustomTripParams): Promise<
     travelStyle: params.travelStyle || 'Solo, budget-friendly pilgrimage',
     notes: params.notes || '',
     description: params.description || '',
-    coverImage: params.coverImage || '/images/flow/page04-trip-overview.jpg',
+    coverImage: params.coverImage || '/images/places/tn-srirangam-ranganathaswamy.jpg',
     tripSource: params.tripSource || 'yatra',
     tripType: params.tripType || 'Pilgrimage',
     tags: params.tags || ['Pilgrimage', 'Sacred Yatra'],
@@ -2496,7 +2498,7 @@ export async function createCustomTrip(params: CreateCustomTripParams): Promise<
     try {
       localStorage.setItem('yatra_active_trip_id', newTripId);
       localStorage.setItem('yatra_persisted_trip', JSON.stringify(newTrip));
-    } catch {}
+    } catch { }
   }
 
   await queueOfflineChange('trips', 'insert', newTrip.id, newTrip);
@@ -2561,7 +2563,7 @@ export async function deleteCustomTrip(tripId: string): Promise<boolean> {
         const jTrip = await db.trips.get(CONFIRMED_TRIP_ID);
         if (jTrip) localStorage.setItem('yatra_persisted_trip', JSON.stringify(jTrip));
       }
-    } catch {}
+    } catch { }
   }
 
   await queueOfflineChange('trips', 'delete', tripId, { id: tripId });
@@ -2580,7 +2582,7 @@ export async function updateTripStatus(tripId: string, status: TripLifecycleStat
       if (activeId === tripId) {
         localStorage.setItem('yatra_persisted_trip', JSON.stringify(updated));
       }
-    } catch {}
+    } catch { }
   }
 
   await queueOfflineChange('trips', 'update', tripId, updated);
@@ -2603,7 +2605,7 @@ export async function updateCustomTripDetails(tripId: string, updates: Partial<T
       if (activeId === tripId) {
         localStorage.setItem('yatra_persisted_trip', JSON.stringify(updated));
       }
-    } catch {}
+    } catch { }
   }
 
   await queueOfflineChange('trips', 'update', tripId, updated);
@@ -2801,7 +2803,7 @@ export async function queueOfflineChange(
 
   if (existingItems.length > 0) {
     const existing = existingItems[0];
-    
+
     // Coalesce / deduplicate offline operations
     if (existing.action === 'insert') {
       if (action === 'delete') {

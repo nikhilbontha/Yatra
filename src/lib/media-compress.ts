@@ -196,10 +196,16 @@ export async function compressMediaFile(
   }
 }
 
+import { isCapacitorNative } from './capacitor-native';
+import { getLocalSyncBaseUrl } from './local-sync';
+
 export async function uploadOriginalMediaToServer(
   memoryId: string,
   file: File
 ): Promise<{ url: string; sizeBytes: number } | null> {
+  const baseUrl = getLocalSyncBaseUrl();
+  // On Capacitor APK without a reachable PC sync server, fall back to IndexedDB cleanly
+  if (isCapacitorNative() && !baseUrl) return null;
   try {
     const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB chunks keep browser & server RAM flat even on 500MB+ videos
     if (file.size > CHUNK_SIZE) {
@@ -213,7 +219,7 @@ export async function uploadOriginalMediaToServer(
         const end = Math.min(file.size, start + CHUNK_SIZE);
         const slice = file.slice(start, end);
         const res = await fetch(
-          `/api/media?id=${encodeURIComponent(memoryId)}&chunk=${i}&totalChunks=${totalChunks}&ext=${encodeURIComponent(ext)}`,
+          `${baseUrl}/api/media?id=${encodeURIComponent(memoryId)}&chunk=${i}&totalChunks=${totalChunks}&ext=${encodeURIComponent(ext)}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/octet-stream' },
@@ -236,7 +242,7 @@ export async function uploadOriginalMediaToServer(
     const formData = new FormData();
     formData.append('id', memoryId);
     formData.append('file', file);
-    const res = await fetch('/api/media', {
+    const res = await fetch(`${baseUrl}/api/media`, {
       method: 'POST',
       body: formData,
     });
