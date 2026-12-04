@@ -14,6 +14,15 @@ export function isCapacitorNative(): boolean {
 export async function initCapacitorChrome(): Promise<void> {
   if (!isCapacitorNative()) return;
   try {
+    // Purge any legacy Service Worker caches inside Capacitor WebView so APK updates never serve stale bundles
+    if (typeof window !== 'undefined' && 'caches' in window) {
+      const keys = await window.caches.keys();
+      await Promise.all(
+        keys.filter((k) => k.startsWith('yatra-')).map((k) => window.caches.delete(k))
+      );
+    }
+  } catch {}
+  try {
     await StatusBar.setOverlaysWebView({ overlay: false });
     await StatusBar.setStyle({ style: Style.Light });
     await StatusBar.setBackgroundColor({ color: '#FAF5EA' });

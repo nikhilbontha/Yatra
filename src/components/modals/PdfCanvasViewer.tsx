@@ -306,13 +306,13 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
       {/* Canvas Viewport */}
       <div
-        className={`w-full h-full overflow-auto p-2 sm:p-4 flex items-center justify-center ${
+        className={`w-full h-full overflow-auto p-2 sm:p-4 grid place-items-center ${
           isLoading || renderError ? 'hidden' : ''
         }`}
       >
         <canvas
           ref={canvasRef}
-          className="rounded-xl shadow-[0_15px_40px_rgba(0,0,0,0.8),0_0_20px_rgba(15,91,68,0.25)] border border-emerald-500/20 bg-white transition-transform duration-200"
+          className="m-auto rounded-xl shadow-[0_15px_40px_rgba(0,0,0,0.8),0_0_20px_rgba(15,91,68,0.25)] border border-emerald-500/20 bg-white transition-transform duration-200"
         />
       </div>
 

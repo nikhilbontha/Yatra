@@ -37,10 +37,13 @@ import {
   compressMediaFile,
   deleteOriginalMediaFromServer,
   formatBytes,
+  isVideoFile,
+  probeMediaServerReachable,
   uploadOriginalMediaToServer,
 } from '@/lib/media-compress';
 import { generateUUID } from '@/lib/uuid';
 import { resolveLocalMediaUrl } from '@/lib/local-sync';
+import { BulkSelectionBar } from '@/components/BulkSelectionBar';
 
 export interface TripMemoriesViewProps {
   trip: Trip;
@@ -76,6 +79,7 @@ export interface TripMemoriesViewProps {
     videoDuration?: string;
     dayNumber?: number;
   }) => Promise<void>;
+  onSaveNotesBatch?: (notesData: Partial<TripNote>[]) => Promise<void>;
   onDeleteNote?: (noteId: string) => Promise<void>;
   onUpdateTripCover?: (coverUrl: string) => Promise<void>;
   onOpenTripSwitcher?: () => void;
@@ -138,6 +142,9 @@ function inferAlbum(note: TripNote): Exclude<MemoryAlbumId, 'all'> {
 
 function inferMediaType(note: TripNote): 'photo' | 'video' | 'story' {
   if (note.mediaType) return note.mediaType;
+  if (note.mediaDataUrl?.startsWith('data:video/') || note.videoDuration || note.tags?.includes('video')) {
+    return 'video';
+  }
   if ((note.photos && note.photos.length > 0) || note.mediaDataUrl || note.thumbnailUrl) return 'photo';
   return 'story';
 }
@@ -292,11 +299,15 @@ const MemoryCardThumb: React.FC<{
   }, [note.id, note.mediaDataUrl, note.thumbnailUrl, note.originalMediaUrl, index]);
 
   useEffect(() => {
-    if (!isVid || src || !note.originalMediaUrl || typeof IntersectionObserver === 'undefined') {
+    const videoSourceUrl = note.originalMediaUrl
+      ? resolveLocalMediaUrl(note.originalMediaUrl)
+      : note.mediaDataUrl?.startsWith('data:video/')
+      ? note.mediaDataUrl
+      : '';
+    if (!isVid || src || !videoSourceUrl || typeof IntersectionObserver === 'undefined') {
       return;
     }
-    const resolvedVideoUrl = resolveLocalMediaUrl(note.originalMediaUrl);
-    const cached = videoThumbCache.get(resolvedVideoUrl);
+    const cached = videoThumbCache.get(videoSourceUrl);
     if (cached) {
       setSrc(cached);
       return;
@@ -308,7 +319,7 @@ const MemoryCardThumb: React.FC<{
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
           observer.disconnect();
-          enqueueVideoThumbnail(resolvedVideoUrl).then((captured) => {
+          enqueueVideoThumbnail(videoSourceUrl).then((captured) => {
             if (active && captured) setSrc(captured);
           });
         }
@@ -320,7 +331,7 @@ const MemoryCardThumb: React.FC<{
       active = false;
       observer.disconnect();
     };
-  }, [isVid, src, note.originalMediaUrl]);
+  }, [isVid, src, note.originalMediaUrl, note.mediaDataUrl]);
 
   return (
     <div ref={containerRef} className="w-full h-full">
@@ -366,6 +377,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   accommodations = [],
   notes = [],
   onSaveNote,
+  onSaveNotesBatch,
   onDeleteNote,
   onUpdateTripCover,
   onOpenTripSwitcher,
@@ -473,7 +485,15 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [viewerFallbackSrc, setViewerFallbackSrc] = useState<Record<string, string>>({});
   const [viewerMediaFailed, setViewerMediaFailed] = useState<Record<string, boolean>>({});
-  const [expandedDayKey, setExpandedDayKey] = useState<string | null>(null);
+  const [collapsedDayKeys, setCollapsedDayKeys] = useState<Set<string>>(new Set());
+  const toggleDayCollapsed = (key: string) => {
+    setCollapsedDayKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedMemoryIds, setSelectedMemoryIds] = useState<Set<string>>(new Set());
   const [bulkEditTarget, setBulkEditTarget] = useState<TripNote[] | null>(null);
@@ -771,8 +791,8 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
 
     // Multi-file selection (or appending to an existing batch): separate into Photos & Videos without auto-saving
     if (!editingMemory && (validFiles.length > 1 || files.length > 1 || batchPhotos.length + batchVideos.length > 0)) {
-      const photos = validFiles.filter((f) => f.type.startsWith('image/') || !f.type.startsWith('video/'));
-      const videos = validFiles.filter((f) => f.type.startsWith('video/'));
+      const photos = validFiles.filter((f) => !isVideoFile(f));
+      const videos = validFiles.filter((f) => isVideoFile(f));
       setBatchPhotos((prev) => [...prev, ...photos]);
       setBatchVideos((prev) => [...prev, ...videos]);
       setFormRawFile(null);
@@ -868,40 +888,59 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
         const failedPhotos: File[] = [];
         const failedVideos: File[] = [];
         const retryKey = chosenDay?.id || `day-${chosenDay?.dayNumber || 1}`;
+        // Fast 1.5s reachability probe once before fanning out 150+ files
+        let mediaServerReachable = await probeMediaServerReachable();
 
-        for (const entry of allFiles) {
+        const pendingBatch: Partial<TripNote>[] = [];
+        const flushBatch = async (force = false) => {
+          if (pendingBatch.length === 0) return;
+          if (!force && pendingBatch.length < 16) return;
+          const chunk = pendingBatch.splice(0, pendingBatch.length);
+          if (onSaveNotesBatch) {
+            await onSaveNotesBatch(chunk);
+          } else {
+            for (const item of chunk) {
+              await onSaveNote(item as any);
+            }
+          }
+        };
+
+        const processOneEntry = async (entry: { file: File; kind: 'photo' | 'video' }) => {
           const f = entry.file;
           if (f.size > 200 * 1024 * 1024 || isAlreadySavedFile(f)) {
             completedCount++;
-            continue;
+            return;
           }
-          setSaveProgress({
-            completed: completedCount,
-            total: allFiles.length,
-            completedBytes,
-            totalBytes,
-            currentFile: `${f.name} (${formatBytes(f.size)})`,
-            startedAt,
-          });
-
           try {
-            const memoryId = generateUUID();
+            const pre = (entry as any).__preUploaded;
+            const memoryId = pre?.id || generateUUID();
             const result = await compressMediaFile(f, formQuality);
-            let originalMediaUrl: string | undefined;
-            let originalSizeBytes = result.originalBytes;
+            let originalMediaUrl: string | undefined = pre?.url;
+            let originalSizeBytes = pre?.sizeBytes || result.originalBytes;
+            let localMediaDataUrl = result.optimizedDataUrl;
 
-            const uploaded = await uploadOriginalMediaToServer(memoryId, f);
-            if (uploaded) {
-              originalMediaUrl = uploaded.url;
-              originalSizeBytes = uploaded.sizeBytes;
-            } else if (entry.kind === 'video') {
-              throw new Error('Video upload failed — queued for Continue/Retry');
+            if (!originalMediaUrl) {
+              const uploaded = mediaServerReachable ? await uploadOriginalMediaToServer(memoryId, f) : null;
+              if (uploaded) {
+                originalMediaUrl = uploaded.url;
+                originalSizeBytes = uploaded.sizeBytes;
+              } else {
+                mediaServerReachable = false;
+                if (entry.kind === 'video' && !localMediaDataUrl && f.size <= 12 * 1024 * 1024) {
+                  localMediaDataUrl = await new Promise<string>((resolve) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+                    reader.onerror = () => resolve('');
+                    reader.readAsDataURL(f);
+                  });
+                }
+              }
             }
 
             const baseName = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
             const itemTitle = formTitle.trim() ? `${formTitle.trim()} — ${baseName}` : baseName;
 
-            await onSaveNote({
+            pendingBatch.push({
               id: memoryId,
               title: itemTitle || `${entry.kind === 'video' ? 'Video' : 'Photo'} Memory`,
               content: formContent.trim() || `${itemTitle} from ${formLocation || trip.title}`,
@@ -915,7 +954,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
               mediaType: entry.kind,
               memoryAlbum: formAlbum,
               albumName: formCustomAlbum.trim() || undefined,
-              mediaDataUrl: result.optimizedDataUrl,
+              mediaDataUrl: localMediaDataUrl,
               thumbnailUrl: result.thumbnailUrl,
               originalMediaUrl,
               originalSizeBytes,
@@ -929,9 +968,9 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
               tags: parsedTags.length > 0 ? parsedTags : [formAlbum, entry.kind],
             });
 
-            if (!coverSet && formSetAsCover && onUpdateTripCover && entry.kind === 'photo') {
-              await onUpdateTripCover(result.optimizedDataUrl);
+            if (!coverSet && formSetAsCover && onUpdateTripCover && entry.kind === 'photo' && result.optimizedDataUrl) {
               coverSet = true;
+              onUpdateTripCover(result.optimizedDataUrl).catch(() => {});
             }
             if (entry.kind === 'photo') savedPhotos++;
             else savedVideos++;
@@ -950,8 +989,16 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             currentFile: `${f.name} (${formatBytes(f.size)})`,
             startedAt,
           });
-          await new Promise((r) => setTimeout(r, completedCount % 3 === 0 ? 80 : 25));
+        };
+
+        // 4-worker concurrent pool for 150+ photos/videos without freezing UI or exhausting RAM
+        const CONCURRENCY = 4;
+        for (let i = 0; i < allFiles.length; i += CONCURRENCY) {
+          const slice = allFiles.slice(i, i + CONCURRENCY);
+          await Promise.all(slice.map((entry) => processOneEntry(entry)));
+          await flushBatch(false);
         }
+        await flushBatch(true);
 
         const totalFailed = failedPhotos.length + failedVideos.length;
         if (totalFailed > 0) {
@@ -998,17 +1045,23 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
 
       let originalMediaUrl = editingMemory?.originalMediaUrl;
       let originalSizeBytes = formOriginalBytes || editingMemory?.originalSizeBytes;
+      let fallbackVideoDataUrl = '';
       if (formRawFile) {
         const uploaded = await uploadOriginalMediaToServer(memoryId, formRawFile);
         if (uploaded) {
           originalMediaUrl = uploaded.url;
           originalSizeBytes = uploaded.sizeBytes;
-        } else if (formRawFile.type.startsWith('video/')) {
-          throw new Error('Video upload failed — please retry');
+        } else if (isVideoFile(formRawFile) && !formMediaUrl && formRawFile.size <= 25 * 1024 * 1024) {
+          fallbackVideoDataUrl = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+            reader.onerror = () => resolve('');
+            reader.readAsDataURL(formRawFile);
+          });
         }
       }
 
-      const finalMediaUrl = formMediaUrl || undefined;
+      const finalMediaUrl = fallbackVideoDataUrl || formMediaUrl || undefined;
 
       await onSaveNote({
         id: memoryId,
@@ -1501,7 +1554,48 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             </button>
           );
         })}
+        {filteredMemories.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setSelectionMode((prev) => {
+                if (prev) setSelectedMemoryIds(new Set());
+                return !prev;
+              });
+            }}
+            className={`px-3.5 py-2 rounded-full font-bold shrink-0 flex items-center gap-1.5 transition-all card-press-3d cursor-pointer ${
+              selectionMode
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'bg-white border border-[#e2d5bd] text-[#0c4030] hover:bg-amber-50'
+            }`}
+          >
+            <CheckSquare className="w-3.5 h-3.5" />
+            <span>{selectionMode ? 'Cancel Select' : 'Select Multiple'}</span>
+          </button>
+        )}
       </div>
+
+      {selectionMode && (
+        <BulkSelectionBar
+          selectedCount={selectedMemoryIds.size}
+          totalCount={filteredMemories.length}
+          selectionMode={selectionMode}
+          onToggleSelectionMode={() => {
+            setSelectionMode(false);
+            setSelectedMemoryIds(new Set());
+          }}
+          onSelectAll={() => setSelectedMemoryIds(new Set(filteredMemories.map((m) => m.id)))}
+          onClearSelection={() => setSelectedMemoryIds(new Set())}
+          onBulkDelete={() => {
+            const targets = filteredMemories.filter((m) => selectedMemoryIds.has(m.id));
+            if (targets.length === 0) {
+              showToast('Tap memories to select them first');
+              return;
+            }
+            setBulkDeleteTargets(targets);
+          }}
+        />
+      )}
 
       {/* ===================================================================== */}
       {/* 3. 3D ALBUM CATEGORY CARDS (All, Temples, Places, Food, Travel, People) */}
@@ -1680,7 +1774,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             const primary = group.items[0];
             const secondary = group.items.slice(1, 4);
             const extraCount = Math.max(0, group.items.length - 4);
-            const showAllInGroup = expandedDayKey === group.key;
+            const showAllInGroup = group.items.length > 1 && !collapsedDayKeys.has(group.key);
 
             const openInViewer = (target: TripNote) => {
               const idx = filteredMemories.findIndex((m) => m.id === target.id);
@@ -1740,9 +1834,33 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                   <div className="flex-1 min-w-0">
                     {primary && (
                       <div
-                        onClick={() => openInViewer(primary)}
-                        className="relative h-28 sm:h-32 rounded-2xl overflow-hidden bg-stone-900 cursor-pointer group shadow-xs"
+                        onClick={() => {
+                          if (selectionMode) {
+                            setSelectedMemoryIds((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(primary.id)) next.delete(primary.id);
+                              else next.add(primary.id);
+                              return next;
+                            });
+                            return;
+                          }
+                          openInViewer(primary);
+                        }}
+                        className={`relative h-28 sm:h-32 rounded-2xl overflow-hidden bg-stone-900 cursor-pointer group shadow-xs ${
+                          selectionMode && selectedMemoryIds.has(primary.id) ? 'ring-3 ring-[#0F5B44]' : ''
+                        }`}
                       >
+                        {selectionMode && (
+                          <span
+                            className={`absolute top-2 left-2 z-20 w-6 h-6 rounded-full flex items-center justify-center border-2 shadow-sm ${
+                              selectedMemoryIds.has(primary.id)
+                                ? 'bg-[#0F5B44] border-white text-white'
+                                : 'bg-black/50 border-white/80 text-transparent'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5 stroke-[3]" />
+                          </span>
+                        )}
                         <MemoryCardThumb note={primary} index={0} showTitlePlaceholder />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/15" />
 
@@ -1770,7 +1888,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setExpandedDayKey(showAllInGroup ? null : group.key);
+                              toggleDayCollapsed(group.key);
                             }}
                             className={`absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-full text-[10px] font-black shadow-sm cursor-pointer transition-colors ${
                               showAllInGroup
@@ -1883,7 +2001,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            setExpandedDayKey(null);
+                            toggleDayCollapsed(group.key);
                             setSelectionMode(false);
                             setSelectedMemoryIds(new Set());
                           }}
@@ -2039,7 +2157,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setExpandedDayKey(null)}
+                      onClick={() => toggleDayCollapsed(group.key)}
                       className="w-full py-2 rounded-xl bg-[#FAF5EA] hover:bg-amber-100 border border-[#e2d5bd] text-[#0c4030] text-xs font-extrabold cursor-pointer transition-colors"
                     >
                       ▲ Show Less (Close Day {group.dayNumber})
@@ -2055,7 +2173,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
       {/* ===================================================================== */}
       {/* 4b. STORAGE & SYNC SUMMARY + PROMINENT ADD MEMORY CTA                 */}
       {/* ===================================================================== */}
-      <div className="space-y-3 pt-1">
+      <div className="space-y-3 pt-1 pb-24 sm:pb-4">
         <div className="rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] shadow-xs p-3 flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0">

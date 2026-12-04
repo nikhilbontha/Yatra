@@ -334,16 +334,16 @@ function getDayVisualMeta(day: ItineraryDay | undefined | null, index: number) {
   }
 
   // Derive origin & destination cities preferring explicit day record fields
-  let originCity = day?.originCity || 'Hyderabad';
-  let destinationCity = day?.destinationCity || 'Khammam';
+  let originCity = day?.originCity || day?.location || 'Origin';
+  let destinationCity = day?.destinationCity || day?.location || 'Destination';
   if (!day?.originCity || !day?.destinationCity) {
     if (routeTitle.includes('→')) {
       const parts = routeTitle.split('→');
-      originCity = day?.originCity || (parts[0] || 'Hyderabad').trim();
+      originCity = day?.originCity || (parts[0] || 'Origin').trim();
       destinationCity = day?.destinationCity || (parts[parts.length - 1] || 'Destination').trim();
     } else if (routeTitle.toLowerCase().includes('to')) {
       const parts = routeTitle.split(/to/i);
-      originCity = day?.originCity || (parts[0] || 'Hyderabad').trim();
+      originCity = day?.originCity || (parts[0] || 'Origin').trim();
       destinationCity = day?.destinationCity || (parts[parts.length - 1] || 'Destination').trim();
     } else {
       destinationCity = day?.destinationCity || day?.location || 'Pilgrimage Center';
@@ -449,6 +449,71 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [showSearch, setShowSearch] = useState(false);
   const [isCoverPickerOpen, setIsCoverPickerOpen] = useState(false);
+  const [dayCoverTarget, setDayCoverTarget] = useState<ItineraryDay | null>(null);
+  const [dayCoverOverrides, setDayCoverOverrides] = useState<Record<string, string>>({});
+  const [isFetchingDayHd, setIsFetchingDayHd] = useState(false);
+
+  const saveDayCoverImage = async (targetDay: ItineraryDay, imageUrl: string) => {
+    setDayCoverOverrides((prev) => ({ ...prev, [targetDay.id]: imageUrl }));
+    const now = new Date().toISOString();
+    try {
+      await db.itineraryDays.update(targetDay.id, { imageUrl, updatedAt: now });
+      const updated = await db.itineraryDays.get(targetDay.id);
+      if (updated) {
+        const { queueOfflineChange } = await import('@/lib/db');
+        await queueOfflineChange('itineraryDays', 'update', targetDay.id, updated);
+      }
+      showDayToast(`Updated cover image for Day ${targetDay.dayNumber}`);
+    } catch {
+      showDayToast(`Cover updated for Day ${targetDay.dayNumber}`);
+    }
+  };
+
+  const handleAutoFetchDayHdImage = async (targetDay: ItineraryDay) => {
+    if (isFetchingDayHd) return;
+    setIsFetchingDayHd(true);
+    try {
+      const query = (targetDay.destinationCity || targetDay.location || targetDay.title || '')
+        .replace(/→/g, ' ')
+        .trim();
+      if (typeof navigator !== 'undefined' && navigator.onLine && query) {
+        try {
+          const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+            query + ' temple'
+          )}&gsrlimit=1&prop=pageimages&piprop=thumbnail&pithumbsize=1200&format=json&origin=*`;
+          const res = await fetch(searchUrl);
+          if (res.ok) {
+            const json = await res.json();
+            const pages = json?.query?.pages ? Object.values(json.query.pages) as any[] : [];
+            const thumbUrl = pages[0]?.thumbnail?.source;
+            if (thumbUrl) {
+              // Download and cache as data URL for offline availability
+              try {
+                const imgRes = await fetch(thumbUrl);
+                const blob = await imgRes.blob();
+                const dataUrl = await new Promise<string>((resolve) => {
+                  const reader = new FileReader();
+                  reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : thumbUrl);
+                  reader.onerror = () => resolve(thumbUrl);
+                  reader.readAsDataURL(blob);
+                });
+                await saveDayCoverImage(targetDay, dataUrl);
+                return;
+              } catch {
+                await saveDayCoverImage(targetDay, thumbUrl);
+                return;
+              }
+            }
+          }
+        } catch {}
+      }
+      // Offline or fallback: resolve best local HD place image
+      const localBest = resolveDayImage({ ...targetDay, imageUrl: undefined }, trip?.id);
+      await saveDayCoverImage(targetDay, localBest);
+    } finally {
+      setIsFetchingDayHd(false);
+    }
+  };
 
   // Screen 5: Add / Edit Activity Modal State
   const [activityModal, setActivityModal] = useState<{
@@ -540,6 +605,9 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
     if (completedDayIds.has(day.id) || day.status === 'Completed' || (day as any).isCompleted) {
       return true;
     }
+    if (day.tasks && day.tasks.length > 0 && day.tasks.every(t => t.isCompleted)) {
+      return true;
+    }
     if (autoTickByDate && day.date) {
       const today = new Date();
       today.setHours(23, 59, 59, 999);
@@ -568,8 +636,29 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
         localStorage.setItem(`yatra_completed_days_${trip?.id || 'default'}`, JSON.stringify(Array.from(next)));
       } catch {}
     }
+    const nextStatus = !currentlyDone ? 'Completed' : 'Planned';
     try {
-      await db.itineraryDays.update(dayId, { status: !currentlyDone ? 'Completed' : 'Planned' });
+      const now = new Date().toISOString();
+      await db.itineraryDays.update(dayId, { status: nextStatus, updatedAt: now });
+      const updatedDay = await db.itineraryDays.get(dayId);
+      if (updatedDay) {
+        const { queueOfflineChange } = await import('@/lib/db');
+        const { pushLocalChangeToServer } = await import('@/lib/local-sync');
+        await queueOfflineChange('itineraryDays', 'update', dayId, updatedDay);
+        if (trip?.id) {
+          pushLocalChangeToServer(trip.id, 'itineraryDays', 'update', updatedDay).catch(() => {});
+        }
+      }
+      // If all days are now completed, automatically mark the trip as completed (100%)
+      if (!currentlyDone && trip?.id && days.length > 0) {
+        const allDone = days.every(d => d.id === dayId || next.has(d.id) || d.status === 'Completed');
+        if (allDone && trip.status !== 'completed') {
+          const { updateTripStatus } = await import('@/lib/db');
+          const { pushLocalChangeToServer } = await import('@/lib/local-sync');
+          const updatedTrip = await updateTripStatus(trip.id, 'completed');
+          pushLocalChangeToServer(trip.id, 'trip', 'update', updatedTrip).catch(() => {});
+        }
+      }
     } catch {}
     showDayToast(!currentlyDone ? `Day ${target.dayNumber} marked as completed ✓` : `Day ${target.dayNumber} marked as pending`);
   };
@@ -623,11 +712,12 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   }, [trip?.startDate, trip?.endDate, trip?.title, trip?.id]);
 
   const headerBgImage = useMemo(() => {
+    if (trip?.coverImage) return trip.coverImage;
     if (trip?.title?.includes('Tamil Nadu') || trip?.id === TAMIL_NADU_TRIP_ID) {
-      return '/images/temple-gopuram.jpg';
+      return '/images/covers/india-temples.jpg';
     }
     return '/images/flow/itinerary_header_clean_bg.jpg';
-  }, [trip?.title, trip?.id]);
+  }, [trip?.coverImage, trip?.title, trip?.id]);
 
   const routeSummaryText = useMemo(() => {
     if (trip?.title?.includes('Tamil Nadu') || trip?.id === TAMIL_NADU_TRIP_ID) {
@@ -1500,11 +1590,18 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
               {/* Featured Day Spotlight Card (Dynamic for any active trip) */}
               <div className="bg-[#FFFDF9] border border-amber-200/80 rounded-3xl p-3.5 sm:p-4 shadow-sm relative overflow-hidden">
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                  {/* Left: Destination Photo with Day Badge & Carousel Dots */}
+                  {/* Left: Destination Photo with Day Badge & Upload/Auto-HD Controls */}
                   <div className="md:col-span-5 relative rounded-2xl overflow-hidden aspect-[4/3] sm:aspect-auto sm:h-56 bg-amber-50 shadow-inner">
                     <img
-                      src={resolveDayImage(activeDay, trip?.id)}
+                      src={(activeDay && dayCoverOverrides[activeDay.id]) || resolveDayImage(activeDay, trip?.id)}
                       alt={activeDay?.title || 'Featured Day'}
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        if (!target.dataset.fallbackApplied) {
+                          target.dataset.fallbackApplied = '1';
+                          target.src = '/images/flow/itinerary_header_clean_bg.jpg';
+                        }
+                      }}
                       className="w-full h-full object-cover"
                     />
                     {/* Badge Top Left */}
@@ -1512,6 +1609,28 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                       <Calendar className="w-3 h-3 text-amber-600" />
                       <span>Day {activeDay?.dayNumber || 1} of {days.length}</span>
                     </div>
+                    {/* Day Cover Upload & Auto HD Controls */}
+                    {activeDay && (
+                      <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setDayCoverTarget(activeDay)}
+                          className="px-2.5 py-1 rounded-lg bg-black/65 hover:bg-black/80 backdrop-blur-xs text-white text-[10px] font-bold flex items-center gap-1 shadow-sm cursor-pointer"
+                        >
+                          <Camera className="w-3 h-3" />
+                          <span>Upload Cover</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isFetchingDayHd}
+                          onClick={() => handleAutoFetchDayHdImage(activeDay)}
+                          className="px-2.5 py-1 rounded-lg bg-[#0F5B44]/90 hover:bg-[#0F5B44] backdrop-blur-xs text-white text-[10px] font-bold flex items-center gap-1 shadow-sm cursor-pointer disabled:opacity-60"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          <span>{isFetchingDayHd ? 'Fetching...' : 'Auto HD'}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Right: Destination Details, Badges, Timeline & Action Buttons */}
@@ -2625,17 +2744,24 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                                 </div>
                               </div>
 
-                              {/* Sightseeing Photo Strip (Matching Reference Mockup Item 4) */}
+                              {/* Sightseeing Photo Strip */}
                               {isSightseeing && (
                                 <div className="flex items-center gap-2 mt-2.5 pt-1">
                                   <img
-                                    src="/images/khammam-fort.jpg"
-                                    alt="Khammam Fort"
+                                    src={(activeDay && dayCoverOverrides[activeDay.id]) || resolveDayImage(activeDay, trip?.id)}
+                                    alt={activeDay?.destinationCity || activeDay?.location || 'Place'}
+                                    onError={(e) => {
+                                      const t = e.currentTarget;
+                                      if (!t.dataset.fb) {
+                                        t.dataset.fb = '1';
+                                        t.src = '/images/temple-gopuram.jpg';
+                                      }
+                                    }}
                                     className="w-10 h-10 rounded-xl object-cover border border-gray-100 shadow-2xs"
                                   />
                                   <img
                                     src="/images/temple-lake.jpg"
-                                    alt="Temple Lake"
+                                    alt="Sacred Teertham"
                                     className="w-10 h-10 rounded-xl object-cover border border-gray-100 shadow-2xs"
                                   />
                                   <img
@@ -3598,6 +3724,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
           dayNumber={activityModal.dayNumber}
           dayDate={activityModal.dayDate}
           dayId={activityModal.dayId}
+          defaultLocation={activeDay?.destinationCity || activeDay?.location || trip?.destination || ''}
           onClose={() => setActivityModal({ isOpen: false, activity: null, dayId: '', dayNumber: 1, dayDate: '' })}
           onSave={async (data) => {
             if (onSaveActivity) {
@@ -3835,6 +3962,18 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
           onClose={() => setIsCoverPickerOpen(false)}
         />
       )}
+      {dayCoverTarget && (
+        <CoverImagePickerModal
+          isOpen={Boolean(dayCoverTarget)}
+          title={`Day ${dayCoverTarget.dayNumber} Cover Image`}
+          currentUrl={dayCoverOverrides[dayCoverTarget.id] || resolveDayImage(dayCoverTarget, trip?.id)}
+          onSelect={async (url) => {
+            await saveDayCoverImage(dayCoverTarget, url);
+            setDayCoverTarget(null);
+          }}
+          onClose={() => setDayCoverTarget(null)}
+        />
+      )}
     </div>
   );
 };
@@ -3847,6 +3986,7 @@ interface ActivityModalDialogProps {
   dayNumber: number;
   dayDate: string;
   dayId: string;
+  defaultLocation?: string;
   onClose: () => void;
   onSave: (data: Partial<ItineraryItem>) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -3857,6 +3997,7 @@ const ActivityModalDialog: React.FC<ActivityModalDialogProps> = ({
   dayNumber,
   dayDate,
   dayId,
+  defaultLocation = '',
   onClose,
   onSave,
   onDelete,
@@ -3866,7 +4007,7 @@ const ActivityModalDialog: React.FC<ActivityModalDialogProps> = ({
   const [category, setCategory] = useState(activity?.itemType || 'Temple Visit');
   const [startTime, setStartTime] = useState(activity?.startTime || activity?.timeEstimate || '01:00 PM');
   const [endTime, setEndTime] = useState(activity?.endTime || '02:30 PM');
-  const [location, setLocation] = useState(activity?.location || 'Khammam');
+  const [location, setLocation] = useState(activity?.location || defaultLocation);
   const [notes, setNotes] = useState(activity?.notes || '');
   const [isCompleted, setIsCompleted] = useState(Boolean(activity?.isCompleted));
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -4034,7 +4175,7 @@ const ActivityModalDialog: React.FC<ActivityModalDialogProps> = ({
                 type="text"
                 value={location}
                 onChange={e => setLocation(e.target.value)}
-                placeholder="e.g. Khammam"
+                placeholder="e.g. Madurai, Tamil Nadu"
                 className="w-full bg-[#f8faf9] border border-gray-200 rounded-2xl pl-10 pr-3 py-2.5 text-xs sm:text-sm text-gray-900 focus:bg-white focus:border-[#0F5B44] outline-none shadow-xs"
               />
             </div>

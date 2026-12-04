@@ -5,7 +5,8 @@ import os from 'os';
 
 export const dynamic = 'force-dynamic';
 
-const MEDIA_DIR = path.join(os.tmpdir(), 'yatra-media-vault');
+const MEDIA_DIR = path.join(process.cwd(), '.yatra-media-vault');
+const LEGACY_MEDIA_DIR = path.join(os.tmpdir(), 'yatra-media-vault');
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -19,10 +20,13 @@ function sanitizeId(raw: string): string {
 }
 
 function findMediaFile(id: string): string | null {
-  if (!fs.existsSync(MEDIA_DIR)) return null;
-  const files = fs.readdirSync(MEDIA_DIR);
-  const match = files.find((f) => f === id || f.startsWith(`${id}.`));
-  return match ? path.join(MEDIA_DIR, match) : null;
+  for (const dir of [MEDIA_DIR, LEGACY_MEDIA_DIR]) {
+    if (!fs.existsSync(dir)) continue;
+    const files = fs.readdirSync(dir);
+    const match = files.find((f) => f === id || f.startsWith(`${id}.`));
+    if (match) return path.join(dir, match);
+  }
+  return null;
 }
 
 function getMimeType(filePath: string): string {

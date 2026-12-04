@@ -619,28 +619,47 @@ export default function YatraApp() {
     } catch { }
   };
 
+  const cloudUserRef = useRef<any>(null);
+  const isSyncingRef = useRef<boolean>(false);
+  const isOnlineRef = useRef<boolean>(true);
+  const handleCloudSyncRef = useRef<((silent?: boolean) => Promise<void>) | null>(null);
+
+  cloudUserRef.current = cloudUser;
+  isSyncingRef.current = isSyncing;
+  isOnlineRef.current = isOnline;
+  activeTripIdRef.current = trip?.id || CONFIRMED_TRIP_ID;
+
   const cloudSyncDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const triggerImmediateCloudSync = () => {
-    if (!cloudUser || !isOnline) return;
+    if (!cloudUserRef.current || !isOnlineRef.current) return;
     if (cloudSyncDebounceRef.current) clearTimeout(cloudSyncDebounceRef.current);
     cloudSyncDebounceRef.current = setTimeout(() => {
-      if (isSyncing) {
-        triggerImmediateCloudSync();
+      if (isSyncingRef.current) {
+        // Retry once after current sync finishes
+        cloudSyncDebounceRef.current = setTimeout(() => {
+          if (cloudUserRef.current && isOnlineRef.current && !isSyncingRef.current) {
+            handleCloudSyncRef.current?.(true).catch(() => {});
+          }
+        }, 1200);
         return;
       }
-      handleCloudSync().catch(() => {});
+      handleCloudSyncRef.current?.(true).catch(() => {});
     }, 800);
   };
 
   // Synchronize with Cloud Handler
-  const handleCloudSync = async () => {
-    if (isSyncing) return;
+  const handleCloudSync = async (silent = false) => {
+    if (isSyncingRef.current) return;
+    isSyncingRef.current = true;
     setIsSyncing(true);
     setSyncStatus('syncing');
-    setSyncMessage('Synchronizing with private Supabase cloud...');
+    if (!silent) {
+      setSyncMessage('Synchronizing with private Supabase cloud...');
+    }
     await refreshInspectorQueue();
     try {
-      const result = await syncWithCloud(trip.id);
+      const targetTripId = activeTripIdRef.current || trip.id;
+      const result = await syncWithCloud(targetTripId);
       setPendingSyncCount(result.pendingCount);
       if (result.tableDetails) setSyncTableDetails(result.tableDetails);
       if (result.status === 'synced') {
@@ -648,7 +667,7 @@ export default function YatraApp() {
         setSyncMessage(result.message || 'Synced with private cloud');
         if (result.lastSyncedAt) setLastSyncedAt(result.lastSyncedAt);
         if (result.rowCounts) setCloudRowCounts(result.rowCounts);
-        showToast(result.message || 'Synced successfully!');
+        if (!silent) showToast(result.message || 'Synced successfully!');
       } else if (result.status === 'unauthenticated') {
         setSyncStatus('signed_out');
         const reason = result.error || result.message || 'Operating locally in IndexedDB';
@@ -656,8 +675,8 @@ export default function YatraApp() {
         // Do NOT open SyncFailureModal for unauthenticated status - offline/local is primary
       } else if (result.status === 'offline') {
         setSyncStatus('offline');
-        setSyncMessage('Offline mode: Changes queued locally on device');
-        showToast('Offline: Changes queued locally');
+        setSyncMessage(result.message || 'Offline mode: Changes queued locally on device');
+        if (!silent) showToast('Offline: Changes queued locally');
       } else if (result.status === 'failed') {
         if (result.message?.includes('Synchronization already in progress')) {
           return;
@@ -665,34 +684,40 @@ export default function YatraApp() {
         setSyncStatus('failed');
         const failureReason = result.error || result.message || 'Cloud synchronization failed';
         setSyncMessage(failureReason);
-        showToast(`Sync failed: ${failureReason}`);
-        setSyncFailureModal({
-          isOpen: true,
-          errorReason: failureReason,
-          technicalDetails: result.error,
-          failedItems: result.failedItems || [],
-        });
+        if (!silent) {
+          showToast(`Sync failed: ${failureReason}`);
+          setSyncFailureModal({
+            isOpen: true,
+            errorReason: failureReason,
+            technicalDetails: result.error,
+            failedItems: result.failedItems || [],
+          });
+        }
       } else if (result.status === 'conflict') {
         setSyncStatus('synced');
         setConflicts(result.conflicts || []);
-        showToast('Sync completed with conflicts requiring review');
+        if (!silent) showToast('Sync completed with conflicts requiring review');
       }
-      await refreshLocalData(trip.id);
+      await refreshLocalData(targetTripId);
       await refreshInspectorQueue();
     } catch (err: any) {
       setSyncStatus('failed');
       const failureReason = err.message || 'Unknown network error';
       setSyncMessage(`Sync failed: ${failureReason}`);
-      showToast(`Sync failed: ${failureReason}`);
-      setSyncFailureModal({
-        isOpen: true,
-        errorReason: failureReason,
-        technicalDetails: err.stack || err.message,
-      });
+      if (!silent) {
+        showToast(`Sync failed: ${failureReason}`);
+        setSyncFailureModal({
+          isOpen: true,
+          errorReason: failureReason,
+          technicalDetails: err.stack || err.message,
+        });
+      }
     } finally {
+      isSyncingRef.current = false;
       setIsSyncing(false);
     }
   };
+  handleCloudSyncRef.current = handleCloudSync;
 
   const handleHeaderSync = async () => {
     if (isSyncing) return;
@@ -855,15 +880,17 @@ export default function YatraApp() {
         setIsOnline(navigator.onLine);
         let onlineTimer: any = null;
         window.addEventListener('online', () => {
+          isOnlineRef.current = true;
           setIsOnline(true);
           showToast('Connection restored · Synchronizing...');
           clearTimeout(onlineTimer);
           onlineTimer = setTimeout(async () => {
             try {
-              await triggerTwoWayLocalSync(activeTrip.id);
-              await refreshLocalData(activeTrip.id);
-              if (cloudUser) {
-                await handleCloudSync();
+              const targetTripId = activeTripIdRef.current || activeTrip.id;
+              await triggerTwoWayLocalSync(targetTripId);
+              await refreshLocalData(targetTripId);
+              if (cloudUserRef.current) {
+                await handleCloudSyncRef.current?.(true);
               }
             } catch { }
           }, 600);
@@ -1083,6 +1110,47 @@ export default function YatraApp() {
     };
   }, [trip?.id]);
 
+  // Periodic & focus-based Supabase Cloud Sync for seamless cross-device sync (mobile <-> localhost)
+  useEffect(() => {
+    if (!cloudUser) return;
+    let isCancelled = false;
+
+    const getIntervalMs = () => {
+      if (typeof window === 'undefined') return 30000;
+      try {
+        const autoSync = localStorage.getItem('yatra_auto_sync');
+        if (autoSync === 'false') return 0;
+        const interval = localStorage.getItem('yatra_sync_interval');
+        if (interval === '1m') return 60000;
+        if (interval === '5m') return 300000;
+        if (interval === '15m') return 900000;
+      } catch {}
+      return 30000;
+    };
+
+    const runCloudPoll = () => {
+      if (isCancelled || !isOnlineRef.current || isSyncingRef.current || !cloudUserRef.current) return;
+      handleCloudSyncRef.current?.(true).catch(() => {});
+    };
+
+    const intervalMs = getIntervalMs();
+    const timer = intervalMs > 0 ? setInterval(runCloudPoll, intervalMs) : null;
+
+    const onWakeSync = () => {
+      if (document.visibilityState === 'hidden') return;
+      runCloudPoll();
+    };
+    window.addEventListener('focus', onWakeSync);
+    document.addEventListener('visibilitychange', onWakeSync);
+
+    return () => {
+      isCancelled = true;
+      if (timer) clearInterval(timer);
+      window.removeEventListener('focus', onWakeSync);
+      document.removeEventListener('visibilitychange', onWakeSync);
+    };
+  }, [cloudUser?.id, trip?.id]);
+
   // Persist day selection & view mode in sessionStorage to survive page refresh
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -1201,6 +1269,7 @@ export default function YatraApp() {
     await refreshLocalData(trip.id || CONFIRMED_TRIP_ID);
     showToast(isNew ? 'Expense logged' : 'Expense updated');
     pushLocalChangeToServer(trip.id || CONFIRMED_TRIP_ID, 'expenses', isNew ? 'create' : 'update', newExpense);
+    triggerImmediateCloudSync();
   };
 
   const handleDeleteExpense = async (expenseId: string) => {
@@ -1215,6 +1284,7 @@ export default function YatraApp() {
     await refreshLocalData(trip.id || CONFIRMED_TRIP_ID);
     showToast('Expense removed');
     pushLocalChangeToServer(trip.id || CONFIRMED_TRIP_ID, 'expenses', 'delete', expenseId);
+    triggerImmediateCloudSync();
   };
 
   const handleSaveTicket = async (docData: Partial<BookingDocument>, fileBlob?: string) => {
@@ -1315,6 +1385,7 @@ export default function YatraApp() {
     await refreshLocalData(trip.id);
     showToast(isNew ? 'Document saved in vault' : 'Document updated');
     pushLocalChangeToServer(trip.id, 'documents', isNew ? 'create' : 'update', newDoc);
+    triggerImmediateCloudSync();
   };
 
   const handleDeleteTicket = async (docId: string) => {
@@ -1343,6 +1414,7 @@ export default function YatraApp() {
     await refreshLocalData(trip.id);
     showToast('Document removed');
     pushLocalChangeToServer(trip.id, 'documents', 'delete', docId);
+    triggerImmediateCloudSync();
   };
 
   const handleToggleDayTask = async (dayIndex: number, taskId: string, isDone: boolean) => {
@@ -1353,13 +1425,54 @@ export default function YatraApp() {
     const task = day.tasks.find(t => t.id === taskId);
     if (!task) return;
 
+    const now = new Date().toISOString();
     task.isCompleted = isDone;
-    task.updatedAt = new Date().toISOString();
+    task.updatedAt = now;
 
     await db.itineraryItems.put(task);
     await queueOfflineChange('itineraryItems', 'update', task.id, task);
+    pushLocalChangeToServer(trip.id, 'itineraryItems', 'update', task).catch(() => {});
+
+    // Automatically mark the day completed when all tasks in the day are completed
+    if (day.tasks.length > 0) {
+      const allTasksDone = day.tasks.every(t => t.isCompleted);
+      const nextDayStatus = allTasksDone ? 'Completed' : 'Planned';
+      if (day.status !== nextDayStatus) {
+        day.status = nextDayStatus as any;
+        day.updatedAt = now;
+        const { tasks: _tasks, ...dayMeta } = day;
+        await db.itineraryDays.put(dayMeta as ItineraryDay);
+        await queueOfflineChange('itineraryDays', 'update', day.id, dayMeta);
+        pushLocalChangeToServer(trip.id, 'itineraryDays', 'update', dayMeta).catch(() => {});
+
+        if (typeof window !== 'undefined') {
+          try {
+            const key = `yatra_completed_days_${trip.id}`;
+            const raw = localStorage.getItem(key);
+            const set = new Set<string>(raw ? JSON.parse(raw) : []);
+            if (allTasksDone) set.add(day.id);
+            else set.delete(day.id);
+            localStorage.setItem(key, JSON.stringify(Array.from(set)));
+          } catch {}
+        }
+      }
+    }
+
     setDays(updatedDays);
     setPendingSyncCount(prev => prev + 1);
+
+    // If all days are now completed, automatically update trip status to completed (100%)
+    if (updatedDays.length > 0 && updatedDays.every(d => d.status === 'Completed') && trip.status !== 'completed') {
+      try {
+        const updatedTrip = await updateTripStatus(trip.id, 'completed');
+        setTrip(updatedTrip);
+        setAllTrips(prev => prev.map(t => (t.id === trip.id ? updatedTrip : t)));
+        pushLocalChangeToServer(trip.id, 'trip', 'update', updatedTrip).catch(() => {});
+        showToast('All days completed! Trip marked as Completed (100%)');
+      } catch {}
+    }
+
+    triggerImmediateCloudSync();
   };
 
   const handleSaveDayEdit = async (updatedDay: Partial<ItineraryDay>) => {
@@ -1367,11 +1480,13 @@ export default function YatraApp() {
     const existing = days.find(d => d.id === updatedDay.id);
     if (!existing) return;
 
-    const { tasks, ...dayMeta } = { ...existing, ...updatedDay };
+    const { tasks, ...dayMeta } = { ...existing, ...updatedDay, updatedAt: new Date().toISOString() };
     await db.itineraryDays.put(dayMeta as ItineraryDay);
     await queueOfflineChange('itineraryDays', 'update', dayMeta.id, dayMeta);
+    pushLocalChangeToServer(trip.id, 'itineraryDays', 'update', dayMeta).catch(() => {});
     await refreshLocalData(trip.id);
     showToast('Day plan updated');
+    triggerImmediateCloudSync();
   };
 
   const handleAddTaskToDay = (dayId: string) => {
@@ -1536,6 +1651,7 @@ export default function YatraApp() {
     await queueOfflineChange('itineraryItems', isNew ? 'insert' : 'update', actId, item);
     await refreshLocalData(trip.id);
     showToast(isNew ? 'Activity added' : 'Activity updated');
+    triggerImmediateCloudSync();
   };
 
   const handleDeleteActivity = async (activityId: string) => {
@@ -1553,6 +1669,7 @@ export default function YatraApp() {
         await queueOfflineChange('itineraryItems', 'delete', activityId, { id: activityId });
         await refreshLocalData(trip.id);
         showToast('Activity removed');
+        triggerImmediateCloudSync();
       },
       onCancel: () => setConfirmDialog(null),
     });
@@ -1567,6 +1684,7 @@ export default function YatraApp() {
         setChecklists(prev => prev.map(c => (c.id === id ? { ...c, isCompleted: isDone } : c)));
         setPendingSyncCount(p => p + 1);
         pushLocalChangeToServer(trip.id, 'checklists', 'update', { ...item, isCompleted: isDone });
+        triggerImmediateCloudSync();
       }
     } catch (err: any) {
       console.error('Failed to toggle checklist item:', err);
@@ -1624,6 +1742,7 @@ export default function YatraApp() {
       setPendingSyncCount(p => p + 1);
       showToast('Checklist item added');
       pushLocalChangeToServer(trip.id, 'checklists', 'create', newItem);
+      triggerImmediateCloudSync();
     } catch (err: any) {
       console.error('Failed to add checklist item:', err);
       showToast(`Error adding checklist item: ${err.message || 'Storage error'}`);
@@ -1648,6 +1767,7 @@ export default function YatraApp() {
       setPendingSyncCount(p => p + 1);
       showToast('Checklist item updated');
       pushLocalChangeToServer(trip.id, 'checklists', 'update', updated);
+      triggerImmediateCloudSync();
     } catch (err: any) {
       console.error('Failed to update checklist item:', err);
       showToast(`Error updating checklist item: ${err.message || 'Storage error'}`);
@@ -1663,6 +1783,7 @@ export default function YatraApp() {
       setPendingSyncCount(p => p + 1);
       showToast('Item deleted');
       pushLocalChangeToServer(trip.id, 'checklists', 'delete', id);
+      triggerImmediateCloudSync();
     } catch (err: any) {
       console.error('Failed to delete checklist item:', err);
       showToast(`Error deleting item: ${err.message || 'Storage error'}`);
@@ -1775,6 +1896,7 @@ export default function YatraApp() {
     await refreshLocalData(trip.id);
     showToast(isNew ? 'Journey added' : 'Journey updated');
     pushLocalChangeToServer(trip.id, 'transportLegs', isNew ? 'create' : 'update', newLeg);
+    triggerImmediateCloudSync();
   };
 
   const handleDeleteTransport = async (legId: string) => {
@@ -1802,6 +1924,7 @@ export default function YatraApp() {
     await refreshLocalData(trip.id);
     showToast('Journey removed');
     pushLocalChangeToServer(trip.id, 'transportLegs', 'delete', legId);
+    triggerImmediateCloudSync();
   };
 
   const handleAddStay = () => {
@@ -1936,6 +2059,7 @@ export default function YatraApp() {
     await refreshLocalData(trip.id);
     showToast(isNew ? 'Accommodation planned' : 'Accommodation updated');
     pushLocalChangeToServer(trip.id, 'accommodations', isNew ? 'create' : 'update', newStay);
+    triggerImmediateCloudSync();
   };
 
   const handleDeleteStay = async (stayId: string) => {
@@ -1968,6 +2092,7 @@ export default function YatraApp() {
     await refreshLocalData(trip.id);
     showToast('Accommodation removed');
     pushLocalChangeToServer(trip.id, 'accommodations', 'delete', stayId);
+    triggerImmediateCloudSync();
   };
 
   const handleSaveNote = async (noteData: Partial<TripNote>) => {
@@ -1993,12 +2118,12 @@ export default function YatraApp() {
             : [updatedNote, ...prev]
         );
         const queuePayload = updatedNote.originalMediaUrl
-          ? { ...updatedNote, mediaDataUrl: undefined, thumbnailUrl: undefined }
+          ? { ...updatedNote, mediaDataUrl: undefined }
           : updatedNote;
         await queueOfflineChange('notes', existing ? 'update' : 'insert', noteData.id, queuePayload);
         setPendingSyncCount(p => p + 1);
         showToast(existing ? 'Note updated' : 'Memory saved');
-        await pushLocalChangeToServer(trip.id, 'notes', existing ? 'update' : 'create', updatedNote);
+        pushLocalChangeToServer(trip.id, 'notes', existing ? 'update' : 'create', updatedNote).catch(() => {});
         triggerImmediateCloudSync();
       } else {
         const newNote: TripNote = {
@@ -2036,12 +2161,12 @@ export default function YatraApp() {
         await db.notes.put(newNote);
         setNotes(prev => [newNote, ...prev]);
         const newQueuePayload = newNote.originalMediaUrl
-          ? { ...newNote, mediaDataUrl: undefined, thumbnailUrl: undefined }
+          ? { ...newNote, mediaDataUrl: undefined }
           : newNote;
         await queueOfflineChange('notes', 'insert', newNote.id, newQueuePayload);
         setPendingSyncCount(p => p + 1);
         showToast('Note added');
-        await pushLocalChangeToServer(trip.id, 'notes', 'create', newNote);
+        pushLocalChangeToServer(trip.id, 'notes', 'create', newNote).catch(() => {});
         triggerImmediateCloudSync();
       }
     } catch (err: any) {
@@ -2061,6 +2186,64 @@ export default function YatraApp() {
 
   const handleEditNote = async (note: TripNote) => {
     await handleSaveNote(note);
+  };
+
+  const handleSaveNotesBatch = async (notesData: Partial<TripNote>[]) => {
+    if (!notesData || notesData.length === 0) return;
+    const now = new Date().toISOString();
+    const builtNotes: TripNote[] = notesData.map((n) => ({
+      id: n.id || generateUUID(),
+      tripId: trip.id,
+      dayId: n.dayId || undefined,
+      title: (n.title || 'Memory').trim(),
+      content: (n.content || '').trim(),
+      category: (n.category || 'General') as NoteCategory,
+      noteType: n.noteType || 'Experience',
+      date: n.date || undefined,
+      location: n.location || undefined,
+      tags: n.tags || [],
+      photos: n.photos || [],
+      priority: n.priority || 'Medium',
+      isImportant: n.isImportant || false,
+      isPinned: n.isPinned || false,
+      isBookmark: n.isBookmark || false,
+      mediaType: n.mediaType,
+      memoryAlbum: n.memoryAlbum,
+      mediaDataUrl: n.mediaDataUrl,
+      thumbnailUrl: n.thumbnailUrl,
+      originalMediaUrl: n.originalMediaUrl,
+      originalSizeBytes: n.originalSizeBytes,
+      optimizedSizeBytes: n.optimizedSizeBytes,
+      compressionQuality: n.compressionQuality,
+      albumName: n.albumName,
+      isFavorite: n.isFavorite,
+      localDeleted: n.localDeleted,
+      videoDuration: n.videoDuration,
+      dayNumber: n.dayNumber,
+      createdAt: n.createdAt || now,
+      updatedAt: now,
+    }));
+
+    await db.notes.bulkPut(builtNotes);
+    const queueRows = builtNotes.map((note) => ({
+      id: generateUUID(),
+      entity: 'notes',
+      action: 'insert' as const,
+      recordId: note.id,
+      payload: note.originalMediaUrl ? { ...note, mediaDataUrl: undefined } : note,
+      timestamp: now,
+      status: 'pending' as const,
+    }));
+    await db.syncQueue.bulkPut(queueRows);
+
+    const addedIds = new Set(builtNotes.map((n) => n.id));
+    setNotes((prev) => [...builtNotes, ...prev.filter((p) => !addedIds.has(p.id))]);
+    setPendingSyncCount((p) => p + builtNotes.length);
+
+    for (const note of builtNotes) {
+      pushLocalChangeToServer(trip.id, 'notes', 'create', note).catch(() => {});
+    }
+    triggerImmediateCloudSync();
   };
 
   const handleDeleteNote = async (noteId: string) => {
@@ -2140,6 +2323,7 @@ export default function YatraApp() {
     await refreshLocalData(trip.id);
     showToast(isNew ? 'Place added' : 'Place updated');
     pushLocalChangeToServer(trip.id, 'places', isNew ? 'create' : 'update', record);
+    triggerImmediateCloudSync();
   };
 
   const handleDeletePlace = async (placeId: string) => {
@@ -2153,6 +2337,7 @@ export default function YatraApp() {
     await refreshLocalData(trip.id);
     showToast('Place removed');
     pushLocalChangeToServer(trip.id, 'places', 'delete', placeId);
+    triggerImmediateCloudSync();
   };
 
   // Backup Export & Restore
@@ -2345,6 +2530,8 @@ export default function YatraApp() {
           onOpenCreateTrip={() => setAppScreen('create-trip')}
           onOpenTripHistory={() => setAppScreen('trip-history')}
           onOpenProfile={() => setIsProfileOpen(true)}
+          cloudUser={cloudUser}
+          onOpenCloudSync={() => setIsSyncInspectorOpen(true)}
           onOpenTripOverview={async (tripId) => {
             await handleSwitchTrip(tripId);
             setAppScreen('trip-overview');
@@ -2434,6 +2621,7 @@ export default function YatraApp() {
               setTrip(updated);
               setAllTrips((prev) => prev.map((t) => (t.id === trip.id ? updated : t)));
               pushLocalChangeToServer(trip.id, 'trip', 'update', updated).catch(() => {});
+              triggerImmediateCloudSync();
               showToast(
                 `Trip progress updated to ${newStatus === 'completed'
                   ? 'Completed (100%)'
@@ -2581,6 +2769,7 @@ export default function YatraApp() {
           setAllTrips((prev) => prev.map((t) => (t.id === tripId ? updated : t)));
           if (trip.id === tripId) setTrip(updated);
           pushLocalChangeToServer(tripId, 'trip', 'update', updated).catch(() => {});
+          triggerImmediateCloudSync();
           showToast(`Updated trip: ${updated.title}`);
         }}
         onDeleteTrip={async (tripId) => {
@@ -2707,6 +2896,8 @@ export default function YatraApp() {
                       const updated = await updateTripStatus(trip.id, newStatus);
                       setTrip(updated);
                       setAllTrips((prev) => prev.map((t) => (t.id === trip.id ? updated : t)));
+                      pushLocalChangeToServer(trip.id, 'trip', 'update', updated).catch(() => {});
+                      triggerImmediateCloudSync();
                       showToast(
                         `Trip progress updated to ${newStatus === 'completed'
                           ? 'Completed (100%)'
@@ -2742,6 +2933,7 @@ export default function YatraApp() {
                     setTrip(updated);
                     setAllTrips((prev) => prev.map((t) => (t.id === trip.id ? updated : t)));
                     pushLocalChangeToServer(trip.id, 'trip', 'update', updated).catch(() => {});
+                    triggerImmediateCloudSync();
                     showToast('Itinerary cover image updated');
                   }}
                   days={days}
@@ -2917,6 +3109,7 @@ export default function YatraApp() {
                   onDeleteStay={handleDeleteStay}
                   onAddNote={handleAddNote}
                   onEditNote={handleEditNote}
+                  onSaveNotesBatch={handleSaveNotesBatch}
                   onDeleteNote={handleDeleteNote}
                   onAddChecklistItem={handleAddChecklistItem}
                   onEditChecklistItem={handleEditChecklistItem}

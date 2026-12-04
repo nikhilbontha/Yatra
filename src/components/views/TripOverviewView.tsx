@@ -120,8 +120,15 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
     handleUpdateStatus(newStatus);
   };
 
-  const isCompleted = currentStatus === 'completed';
-  const progressPercent =
+  const completedDaysCount = (days || []).filter(
+    d => d.status === 'Completed' || (d.tasks && d.tasks.length > 0 && d.tasks.every(t => t.isCompleted))
+  ).length;
+  const totalDaysCount = (days || []).length;
+  const dayCompletionPercent = totalDaysCount > 0 ? Math.round((completedDaysCount / totalDaysCount) * 100) : 0;
+  const allDaysDone = totalDaysCount > 0 && completedDaysCount === totalDaysCount;
+
+  const isCompleted = currentStatus === 'completed' || allDaysDone;
+  const basePercent =
     currentStatus === 'completed'
       ? 100
       : currentStatus === 'active'
@@ -130,14 +137,21 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
       ? 40
       : 25;
 
-  const progressLabel =
-    currentStatus === 'completed'
-      ? 'Completed (100%)'
-      : currentStatus === 'active'
-      ? 'Traveling (65%)'
-      : currentStatus === 'preparing'
-      ? 'Prepare (40%)'
-      : 'Planning (25%)';
+  const progressPercent = isCompleted
+    ? 100
+    : completedDaysCount > 0
+    ? Math.max(basePercent, dayCompletionPercent)
+    : basePercent;
+
+  const progressLabel = isCompleted
+    ? 'Completed (100%)'
+    : completedDaysCount > 0 && totalDaysCount > 0
+    ? `${currentStatus === 'active' ? 'Traveling' : currentStatus === 'preparing' ? 'Prepare' : 'Planning'} (${progressPercent}% · ${completedDaysCount}/${totalDaysCount} Days)`
+    : currentStatus === 'active'
+    ? 'Traveling (65%)'
+    : currentStatus === 'preparing'
+    ? 'Prepare (40%)'
+    : 'Planning (25%)';
 
   const isTamilNadu =
     trip.title?.toLowerCase().includes('tamil nadu') ||
@@ -439,7 +453,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                 </div>
               </div>
 
-              {/* Col 2: Budget (Target) */}
+              {/* Col 2: Budget (Target) + Remaining Balance */}
               <div className="px-1 flex items-center justify-center gap-2 sm:gap-2.5">
                 <img
                   src="/images/flow/clean_stat_icon_budget.png"
@@ -453,6 +467,17 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                   <span className="text-[10px] sm:text-[11px] text-gray-500 font-bold block leading-tight">
                     Budget (Target)
                   </span>
+                  {(() => {
+                    const spent = (expenses || [])
+                      .filter(e => !e.isCashInflow && (!e.tripId || e.tripId === trip.id))
+                      .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+                    const remaining = (trip.totalBudget || 10000) - spent;
+                    return (
+                      <span className={`text-[10px] font-extrabold block leading-tight mt-0.5 ${remaining >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        Bal: {formatRupee(remaining)}
+                      </span>
+                    );
+                  })()}
                 </div>
               </div>
 

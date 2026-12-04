@@ -1,8 +1,8 @@
 'use client';
 
-import React from 'react';
-import { Trip, TripLifecycleStatus } from '@/types/trip';
-import { CONFIRMED_TRIP_ID } from '@/lib/db';
+import React, { useEffect, useState } from 'react';
+import { Trip, TripLifecycleStatus, Expense } from '@/types/trip';
+import { CONFIRMED_TRIP_ID, db } from '@/lib/db';
 import {
   Calendar,
   Compass,
@@ -22,6 +22,7 @@ import { formatRupee } from '@/lib/calculations';
 
 interface MyTripsViewProps {
   trips: Trip[];
+  expenses?: Expense[];
   activeTripId: string;
   onSelectTrip: (tripId: string) => void;
   onCreateTrip: () => void;
@@ -31,12 +32,29 @@ interface MyTripsViewProps {
 
 export const MyTripsView: React.FC<MyTripsViewProps> = ({
   trips,
+  expenses: propExpenses,
   activeTripId,
   onSelectTrip,
   onCreateTrip,
   onEditTrip,
   onDeleteTrip,
 }) => {
+  const [allExpenses, setAllExpenses] = useState<Expense[]>(propExpenses || []);
+
+  useEffect(() => {
+    if (propExpenses && propExpenses.length > 0) {
+      setAllExpenses(propExpenses);
+      return;
+    }
+    db.expenses.toArray().then((rows) => setAllExpenses(rows)).catch(() => {});
+  }, [propExpenses]);
+
+  const getRemainingBalance = (t: Trip) => {
+    const spent = allExpenses
+      .filter((e) => e.tripId === t.id && !e.isCashInflow)
+      .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+    return (t.totalBudget || 0) - spent;
+  };
   const getStatusBadge = (status?: TripLifecycleStatus, isActive?: boolean) => {
     if (isActive) {
       return (
@@ -236,15 +254,21 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
               </div>
 
               {/* Budget Strip */}
-              <div className="grid grid-cols-2 gap-2 mb-4 text-xs">
+              <div className="grid grid-cols-3 gap-2 mb-4 text-xs">
                 <div className="p-2 rounded-xl bg-amber-50/70 border border-amber-100">
                   <span className="block text-[10px] text-gray-500 font-bold uppercase">Total Budget</span>
                   <span className="font-extrabold text-amber-900">
-                    {t.totalBudget && t.totalBudget > 0 ? formatRupee(t.totalBudget) : 'Budget not set'}
+                    {t.totalBudget && t.totalBudget > 0 ? formatRupee(t.totalBudget) : 'Not set'}
+                  </span>
+                </div>
+                <div className="p-2 rounded-xl bg-blue-50/70 border border-blue-100">
+                  <span className="block text-[10px] text-gray-500 font-bold uppercase">Remaining</span>
+                  <span className={`font-extrabold ${getRemainingBalance(t) >= 0 ? 'text-blue-900' : 'text-rose-700'}`}>
+                    {formatRupee(getRemainingBalance(t))}
                   </span>
                 </div>
                 <div className="p-2 rounded-xl bg-emerald-50/70 border border-emerald-100">
-                  <span className="block text-[10px] text-gray-500 font-bold uppercase">Emergency Reserve</span>
+                  <span className="block text-[10px] text-gray-500 font-bold uppercase">Reserve</span>
                   <span className="font-extrabold text-emerald-900">
                     {t.emergencyReserve && t.emergencyReserve > 0 ? formatRupee(t.emergencyReserve) : '₹0'}
                   </span>

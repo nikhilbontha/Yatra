@@ -20,6 +20,7 @@ const STATIC_ASSETS = [
   '/images/flow/card2-photo.jpg',
   '/images/flow/btn-new-trip-bg.jpg',
   '/images/flow/recent-kedarnath.jpg',
+  '/images/flow/recent-kedarnath-clean.jpg',
   '/images/flow/recent-shirdi.jpg',
   '/images/flow/recent-lonavala.jpg',
   '/images/flow/user-avatar.jpg',
@@ -130,6 +131,17 @@ const STATIC_ASSETS = [
   '/images/places/ujjain-kal-bhairav.jpg',
   '/images/places/ujjain-mahakal-lok.jpg',
   '/images/places/ujjain-ram-ghat.jpg',
+  // Tamil Nadu Temple Yatra Places (Offline Cache)
+  // Clean Text-Free Indian Category Covers
+  '/images/covers/india-temples.jpg',
+  '/images/covers/india-himalayas.jpg',
+  '/images/covers/india-ghats.jpg',
+  '/images/covers/india-heritage.jpg',
+  '/images/covers/india-nature.jpg',
+  '/images/covers/india-beaches.jpg',
+  '/images/places/tn-srirangam-ranganathaswamy.jpg',
+  '/images/places/tn-rameswaram-ramanathaswamy.jpg',
+  '/images/places/tn-rameswaram-dhanushkodi.jpg',
 ];
 
 // Sensitive endpoints that MUST NEVER be cached in the Service Worker

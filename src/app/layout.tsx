@@ -42,20 +42,32 @@ export default function RootLayout({
           strategy="afterInteractive"
           dangerouslySetInnerHTML={{
             __html: `
-              if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
-                function registerSW() {
-                  navigator.serviceWorker.register('/sw.js').then(function(reg) {
-                    reg.update();
-                  }).catch(function(err) {
-                    console.log('SW registration note:', err.message);
-                  });
+              (function() {
+                var isCapacitorNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+                if (isCapacitorNative) {
+                  // Never run SW cache inside Capacitor APK so APK updates always load fresh bundled code
+                  if ('serviceWorker' in navigator) {
+                    navigator.serviceWorker.getRegistrations().then(function(regs) {
+                      regs.forEach(function(reg) { reg.unregister(); });
+                    }).catch(function() {});
+                  }
+                  return;
                 }
-                if (document.readyState === 'complete') {
-                  registerSW();
-                } else {
-                  window.addEventListener('load', registerSW);
+                if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+                  function registerSW() {
+                    navigator.serviceWorker.register('/sw.js').then(function(reg) {
+                      reg.update();
+                    }).catch(function(err) {
+                      console.log('SW registration note:', err.message);
+                    });
+                  }
+                  if (document.readyState === 'complete') {
+                    registerSW();
+                  } else {
+                    window.addEventListener('load', registerSW);
+                  }
                 }
-              }
+              })();
             `,
           }}
         />

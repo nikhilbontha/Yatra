@@ -77,12 +77,12 @@ const TRIP_TYPES = [
 ];
 
 const PRESET_COVERS = [
-  { label: 'Tamil Nadu Gopuram', url: '/images/flow/card2-photo.jpg' },
-  { label: 'Jyotirlinga Temple', url: '/images/flow/card1-photo.jpg' },
-  { label: 'Kedarnath Snow Shrine', url: '/images/flow/recent-kedarnath.jpg' },
-  { label: 'Shirdi Golden Darshan', url: '/images/flow/recent-shirdi.jpg' },
-  { label: 'Lonavala Lush Valley', url: '/images/flow/recent-lonavala.jpg' },
-  { label: 'Coastal Temple & Sea', url: '/images/places/dwarka-gomti-ghat.jpg' },
+  { label: 'Indian Temples & Gopurams', url: '/images/covers/india-temples.jpg' },
+  { label: 'Himalayas & Mountains', url: '/images/covers/india-himalayas.jpg' },
+  { label: 'Sacred River Ghats', url: '/images/covers/india-ghats.jpg' },
+  { label: 'Indian Heritage & Forts', url: '/images/covers/india-heritage.jpg' },
+  { label: 'Backwaters & Nature', url: '/images/covers/india-nature.jpg' },
+  { label: 'Indian Coast & Beaches', url: '/images/covers/india-beaches.jpg' },
 ];
 
 export const TripHistoryView: React.FC<TripHistoryViewProps> = ({

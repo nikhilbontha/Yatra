@@ -55,6 +55,7 @@ interface MoreViewProps {
   onDeleteStay?: (stayId: string) => Promise<void> | void;
   onAddNote?: (note?: Partial<TripNote>) => Promise<void> | void;
   onEditNote?: (note: TripNote) => Promise<void> | void;
+  onSaveNotesBatch?: (notes: Partial<TripNote>[]) => Promise<void> | void;
   onDeleteNote?: (noteId: string) => Promise<void> | void;
   onAddChecklistItem?: (arg: any) => Promise<void> | void;
   onEditChecklistItem?: (item: ChecklistItem) => Promise<void> | void;
@@ -110,6 +111,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
   onDeleteStay,
   onAddNote,
   onEditNote,
+  onSaveNotesBatch,
   onDeleteNote,
   onAddChecklistItem,
   onEditChecklistItem,
@@ -215,6 +217,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               await onAddNote(noteData as any);
             }
           }}
+          onSaveNotesBatch={onSaveNotesBatch ? async (batch) => { await onSaveNotesBatch(batch); } : undefined}
           onDeleteNote={async (noteId) => {
             if (onDeleteNote) await onDeleteNote(noteId);
           }}

@@ -2641,6 +2641,10 @@ export async function updateTripStatus(tripId: string, status: TripLifecycleStat
       if (activeId === tripId) {
         localStorage.setItem('yatra_persisted_trip', JSON.stringify(updated));
       }
+      const rawStatuses = localStorage.getItem('yatra_trip_statuses');
+      const statusMap = rawStatuses ? JSON.parse(rawStatuses) : {};
+      statusMap[tripId] = { status, updatedAt: now };
+      localStorage.setItem('yatra_trip_statuses', JSON.stringify(statusMap));
     } catch { }
   }
 
@@ -2664,6 +2668,10 @@ export async function updateCustomTripDetails(tripId: string, updates: Partial<T
       if (activeId === tripId) {
         localStorage.setItem('yatra_persisted_trip', JSON.stringify(updated));
       }
+      const rawStatuses = localStorage.getItem('yatra_trip_statuses');
+      const statusMap = rawStatuses ? JSON.parse(rawStatuses) : {};
+      statusMap[tripId] = { status, updatedAt: now };
+      localStorage.setItem('yatra_trip_statuses', JSON.stringify(statusMap));
     } catch { }
   }
 

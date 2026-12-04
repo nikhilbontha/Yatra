@@ -296,6 +296,10 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
         categoryKey = 'clothing';
         categoryLabel = 'Clothing & Wear';
         icon = '👕';
+      } else if (catLower.includes('safety') || grpLower.includes('safety')) {
+        categoryKey = 'safety';
+        categoryLabel = 'Safety & Emergency';
+        icon = '🛡️';
       } else if (catLower.includes('med') || catLower.includes('health') || catLower.includes('toil')) {
         categoryKey = 'medical';
         categoryLabel = 'Health & Medical';
@@ -304,7 +308,13 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
         categoryKey = 'documents';
         categoryLabel = 'Documents & IDs';
         icon = '📄';
-      } else if (subLower.includes('temple') || subLower.includes('girivalam') || subLower.includes('optional')) {
+      } else if (
+        catLower.includes('puja') ||
+        catLower.includes('spiritual') ||
+        subLower.includes('temple') ||
+        subLower.includes('girivalam') ||
+        subLower.includes('optional')
+      ) {
         categoryKey = 'puja';
         categoryLabel = 'Puja & Spiritual';
         icon = '🛕';
@@ -312,10 +322,6 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
         categoryKey = 'tech';
         categoryLabel = 'Tech & Accessories';
         icon = '🔋';
-      } else if (grpLower.includes('safety') || catLower.includes('safety')) {
-        categoryKey = 'safety';
-        categoryLabel = 'Safety & Emergency';
-        icon = '🛡️';
       } else if (catLower.includes('food')) {
         categoryKey = 'food';
         categoryLabel = 'Food & Daily Use';
@@ -496,12 +502,21 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
       isCompleted: false,
     };
 
+    const stageGroupMap: Record<string, string> = {
+      pre: 'Before departure',
+      during: 'Daily checklist',
+      packing: 'Packing essentials',
+      post: 'Post-trip',
+    };
+    const resolvedGroup = activeStage !== 'all' ? stageGroupMap[activeStage] : undefined;
+
     setCustomItems(prev => [...prev, newItem]);
     setCheckedState(prev => ({ ...prev, [newItem.id]: false }));
     if (onAddChecklistItem) {
       onAddChecklistItem({
         title: newItem.title,
         category: newItem.categoryLabel,
+        checklistGroup: resolvedGroup,
         priority: 'Medium',
       });
     }
@@ -740,10 +755,34 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
           <h2 className="text-base font-bold text-gray-900">Add Task</h2>
           <div className="w-8" />
         </div>
-        <form onSubmit={e => { e.preventDefault(); setCurrentScreen('overview'); }} className="space-y-3 text-xs">
+        <form
+          onSubmit={e => {
+            e.preventDefault();
+            const fd = new FormData(e.currentTarget);
+            const titleVal = String(fd.get('title') || '').trim();
+            if (!titleVal) {
+              showToast('Please enter a task title');
+              return;
+            }
+            if (onAddChecklistItem) {
+              onAddChecklistItem({
+                title: titleVal,
+                category: String(fd.get('category') || 'Pre-Trip Preparation'),
+                checklistGroup: String(fd.get('checklistGroup') || 'Before departure'),
+                description: String(fd.get('description') || '').trim() || undefined,
+                priority: (String(fd.get('priority') || 'Medium') as any),
+                dueDate: String(fd.get('dueDate') || '') || undefined,
+                dayId: String(fd.get('dayId') || '') || undefined,
+              });
+            }
+            showToast(`Added "${titleVal}"`);
+            setCurrentScreen('overview');
+          }}
+          className="space-y-3 text-xs"
+        >
           <div>
             <label className="font-bold text-gray-700 block mb-1">Checklist Group *</label>
-            <select className="w-full p-2.5 rounded-xl border border-gray-200">
+            <select name="checklistGroup" className="w-full p-2.5 rounded-xl border border-gray-200">
               <option value="Before departure">Before departure</option>
               <option value="Documents and bookings">Documents and bookings</option>
               <option value="Packing essentials">Packing essentials</option>
@@ -753,20 +792,20 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
           </div>
           <div>
             <label className="font-bold text-gray-700 block mb-1">Category *</label>
-            <input type="text" defaultValue="Pre-Trip Preparation" className="w-full p-2.5 rounded-xl border border-gray-200" />
+            <input name="category" type="text" defaultValue="Pre-Trip Preparation" className="w-full p-2.5 rounded-xl border border-gray-200" />
           </div>
           <div>
             <label className="font-bold text-gray-700 block mb-1">Task Title *</label>
-            <input type="text" placeholder="e.g. Verify train booking" className="w-full p-2.5 rounded-xl border border-gray-200" />
+            <input name="title" type="text" required placeholder="e.g. Verify train booking" className="w-full p-2.5 rounded-xl border border-gray-200" />
           </div>
           <div>
             <label className="font-bold text-gray-700 block mb-1">Description / Notes</label>
-            <textarea rows={2} className="w-full p-2.5 rounded-xl border border-gray-200" />
+            <textarea name="description" rows={2} className="w-full p-2.5 rounded-xl border border-gray-200" />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="font-bold text-gray-700 block mb-1">Priority</label>
-              <select className="w-full p-2.5 rounded-xl border border-gray-200">
+              <select name="priority" defaultValue="Medium" className="w-full p-2.5 rounded-xl border border-gray-200">
                 <option value="High">High</option>
                 <option value="Medium">Medium</option>
                 <option value="Low">Low</option>
@@ -774,12 +813,12 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
             </div>
             <div>
               <label className="font-bold text-gray-700 block mb-1">Due Date</label>
-              <input type="date" defaultValue="2026-11-16" className="w-full p-2.5 rounded-xl border border-gray-200" />
+              <input name="dueDate" type="date" defaultValue={trip?.startDate || '2026-12-10'} className="w-full p-2.5 rounded-xl border border-gray-200" />
             </div>
           </div>
           <div>
             <label className="font-bold text-gray-700 block mb-1">Related Itinerary Day</label>
-            <select className="w-full p-2.5 rounded-xl border border-gray-200">
+            <select name="dayId" className="w-full p-2.5 rounded-xl border border-gray-200">
               <option value="">No Day Link</option>
               {days.map(d => <option key={d.id} value={d.id}>Day {d.dayNumber}: {d.title}</option>)}
             </select>
@@ -1074,6 +1113,16 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                onClick={() => setShowAddCustomModal(true)}
+                className="px-3 h-9 rounded-full bg-emerald-600/90 hover:bg-emerald-500 backdrop-blur-md text-white text-xs font-black flex items-center justify-center gap-1 border border-emerald-300/40 shadow-sm transition-all card-press-3d cursor-pointer"
+                title="Add Checklist Item"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setSearchOpen(prev => !prev)}
                 className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
                 title="Search checklists"
@@ -1188,8 +1237,10 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
               </h2>
               <p className="text-xs text-gray-600 mt-1 leading-relaxed">
                 {isTamilNaduTrip
-                  ? 'Be fully prepared for your 8-day Tamil Nadu Temple Yatra.'
-                  : 'Be fully prepared for your 19-day Jyotirlinga Yatra.'}
+                  ? 'Be fully prepared for your Tamil Nadu Temple Yatra.'
+                  : !trip?.id || trip.id === CONFIRMED_TRIP_ID
+                  ? 'Be fully prepared for your 19-day Jyotirlinga Yatra.'
+                  : `Be fully prepared for ${trip.title || 'your upcoming journey'}.`}
               </p>
             </div>
           </div>

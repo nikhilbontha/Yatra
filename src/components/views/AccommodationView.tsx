@@ -1266,14 +1266,14 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
             </div>
 
             {/* Accordion Expand / Collapse Button */}
-            {!isTamilNadu && (
+            {(!isTamilNadu && (!trip?.id || trip.id === CONFIRMED_TRIP_ID || displayStays.length > 3)) && (
               <div className="pt-1 text-center">
                 <button
                   type="button"
                   onClick={() => setIsAllStaysExpanded(!isAllStaysExpanded)}
                   className="px-6 py-2 rounded-full bg-[#e8f5e9] hover:bg-emerald-100 text-[#064e3b] text-xs font-black inline-flex items-center gap-1.5 transition-all shadow-2xs card-press-3d cursor-pointer"
                 >
-                  <span>{isAllStaysExpanded ? 'Show Less ▴' : 'View All Stays (8) ⌵'}</span>
+                  <span>{isAllStaysExpanded ? 'Show Less ▴' : `View All Stays (${displayStays.length || 8}) ⌵`}</span>
                 </button>
               </div>
             )}

@@ -691,14 +691,19 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
       return [];
     }
 
-    const baseList: Place[] = isTamilNaduTrip ? CANONICAL_TAMIL_NADU_PLACES : CANONICAL_JYOTIRLINGA_PLACES;
+    const isJyotirlingaTrip = !trip?.id || trip.id === CONFIRMED_TRIP_ID;
+    const baseList: Place[] = isTamilNaduTrip
+      ? CANONICAL_TAMIL_NADU_PLACES
+      : isJyotirlingaTrip
+      ? CANONICAL_JYOTIRLINGA_PLACES
+      : [];
 
     // Filter user places strictly by trip
     const userTripPlaces = places.filter(p => {
       if (isTamilNaduTrip) {
-        return p.tripId === TAMIL_NADU_TRIP_ID || p.city.toLowerCase().includes('madurai') || p.city.toLowerCase().includes('rameswaram') || p.city.toLowerCase().includes('kanyakumari');
+        return p.tripId === (trip?.id || TAMIL_NADU_TRIP_ID) || p.tripId === TAMIL_NADU_TRIP_ID;
       }
-      return p.tripId === (trip?.id || CONFIRMED_TRIP_ID) || !p.tripId;
+      return p.tripId === (trip?.id || CONFIRMED_TRIP_ID) || (!p.tripId && isJyotirlingaTrip);
     });
 
     const extra: Place[] = [];
@@ -748,16 +753,27 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
 
   // Stat Counters
   const statCounts = useMemo(() => {
+    const isJyotirlingaDefault = !trip?.id || trip.id === CONFIRMED_TRIP_ID;
     const total = activePlacesList.length;
     const jyotirlingas = isTamilNaduTrip
       ? activePlacesList.filter(p => p.placeType === 'Jyotirlinga').length
-      : 12; // 12 Jyotirlinga shrines/darshans matching mockup
-    const temples = isTamilNaduTrip ? 9 : 5;
-    const sightseeing = isTamilNaduTrip ? 3 : 6;
+      : isJyotirlingaDefault
+      ? 12
+      : activePlacesList.filter(p => p.placeType === 'Jyotirlinga').length;
+    const temples = isTamilNaduTrip
+      ? 9
+      : isJyotirlingaDefault
+      ? 5
+      : activePlacesList.filter(p => p.placeType === 'Temple').length;
+    const sightseeing = isTamilNaduTrip
+      ? 3
+      : isJyotirlingaDefault
+      ? 6
+      : activePlacesList.filter(p => p.placeType === 'Sightseeing' || p.placeType === 'Heritage' || p.placeType === 'Cave').length;
     const visitedCount = activePlacesList.filter(p => p.isVisited || visitedMap[p.id]).length;
     const visitedPct = total > 0 ? Math.round((visitedCount / total) * 100) : 0;
     return { total, jyotirlingas, temples, sightseeing, visitedCount, visitedPct };
-  }, [activePlacesList, isTamilNaduTrip, visitedMap]);
+  }, [activePlacesList, isTamilNaduTrip, trip?.id, visitedMap]);
 
   // Filtered places
   const displayedPlaces = useMemo(() => {
@@ -783,18 +799,20 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
   }, [activePlacesList, activeTabFilter, visitedMap, favorites, searchQuery]);
 
   // Selected or Default Highlighted Place
-  const highlightedPlace: Place = useMemo(() => {
+  const highlightedPlace: Place | null = useMemo(() => {
     if (selectedPlaceId) {
       const found = activePlacesList.find(p => p.id === selectedPlaceId);
       if (found) return found;
     }
-    // Default highlight matching mockup: Grishneshwar (Day 3) for Jyotirlinga, Meenakshi Amman for Tamil Nadu
     if (isTamilNaduTrip) {
       return activePlacesList[0] || CANONICAL_TAMIL_NADU_PLACES[0];
     }
+    if (trip?.id && trip.id !== CONFIRMED_TRIP_ID) {
+      return activePlacesList[0] || null;
+    }
     const grishneshwar = activePlacesList.find(p => p.name.toLowerCase().includes('grishneshwar'));
     return grishneshwar || activePlacesList[1] || activePlacesList[0] || CANONICAL_JYOTIRLINGA_PLACES[1];
-  }, [activePlacesList, selectedPlaceId, isTamilNaduTrip]);
+  }, [activePlacesList, selectedPlaceId, isTamilNaduTrip, trip?.id]);
 
   // Trip Title & Subtitle
   const activeTripTitle = useMemo(() => {
@@ -805,11 +823,23 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
   }, [isTamilNaduTrip, trip?.title]);
 
   const activeTripSubtitle = useMemo(() => {
+    if (trip?.id && trip.id !== CONFIRMED_TRIP_ID && trip.startDate && trip.endDate) {
+      const s = new Date(trip.startDate);
+      const e = new Date(trip.endDate);
+      const daysDiff = !isNaN(s.getTime()) && !isNaN(e.getTime())
+        ? Math.max(1, Math.round((e.getTime() - s.getTime()) / 86400000) + 1)
+        : (days.length || 1);
+      const fmt = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      const dateStr = !isNaN(s.getTime()) && !isNaN(e.getTime())
+        ? `${fmt(s)} – ${fmt(e)} ${e.getFullYear()}`
+        : `${trip.startDate} – ${trip.endDate}`;
+      return `📅 ${dateStr} | ${daysDiff} Days | ${activePlacesList.length} Places`;
+    }
     if (isTamilNaduTrip) {
       return '📅 10 Dec – 17 Dec 2026 | 8 Days | 12 Places';
     }
     return '📅 17 Nov – 5 Dec 2026 | 19 Days | 19 Places';
-  }, [isTamilNaduTrip]);
+  }, [isTamilNaduTrip, trip?.id, trip?.startDate, trip?.endDate, days.length, activePlacesList.length]);
 
   // Target place for edit prefilling
   const initialTargetPlace = useMemo(() => {
@@ -922,7 +952,8 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
     const targetPlace =
       places.find(p => p.id === selectedPlaceId) ||
       activePlacesList.find(p => p.id === selectedPlaceId) ||
-      highlightedPlace;
+      highlightedPlace ||
+      CANONICAL_JYOTIRLINGA_PLACES[1];
     const matchedDay = days.find(d => d.id === targetPlace.dayId || d.dayNumber === targetPlace.dayNumber);
     const isVisited = targetPlace.isVisited || visitedMap[targetPlace.id];
 
@@ -1098,7 +1129,7 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
   // SUBPAGE: DARSHAN & TIMINGS (Screen 4)
   // ===========================================================================
   if (currentScreen === 'darshan') {
-    const targetPlace = activePlacesList.find(p => p.id === selectedPlaceId) || highlightedPlace;
+    const targetPlace = activePlacesList.find(p => p.id === selectedPlaceId) || highlightedPlace || CANONICAL_JYOTIRLINGA_PLACES[1];
 
     return (
       <div className="space-y-4 animate-in fade-in duration-200 max-w-2xl mx-auto pb-12">
@@ -1884,6 +1915,7 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
       {/* ===================================================================== */}
       {/* 4. FEATURED / HIGHLIGHTED PLACE CARD (DAY 3: GRISHNESHWAR / MEENAKSHI) */}
       {/* ===================================================================== */}
+      {highlightedPlace && (
       <div className="px-4 pt-3.5">
         <div className="relative rounded-3xl border border-[#e2d7c5] bg-white shadow-sm hover:shadow-md transition-all overflow-hidden p-3.5 sm:p-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 items-stretch">
@@ -2010,6 +2042,7 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* ===================================================================== */}
       {/* 5. "ALL PLACES IN YOUR YATRA ({count})" SECTION */}

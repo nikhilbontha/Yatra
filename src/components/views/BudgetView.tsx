@@ -9,6 +9,7 @@ import {
   Trip,
 } from '@/types/trip';
 import { formatRupee, generateExpensesCSV } from '@/lib/calculations';
+import { buildBudgetPdfBlob, buildBudgetExcelBlob, downloadOrShareFile } from '@/lib/budget-export';
 import { BulkSelectionBar } from '@/components/BulkSelectionBar';
 import {
   Wallet,
@@ -324,7 +325,10 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
   }, [trip.id, daysCount]);
 
   const placesCount = useMemo(() => {
-    return trip.placesCount || (trip.id === TAMIL_NADU_TRIP_ID ? 4 : 19);
+    if (typeof trip.placesCount === 'number') return trip.placesCount;
+    if (trip.id === TAMIL_NADU_TRIP_ID) return 4;
+    if (trip.id === CONFIRMED_TRIP_ID) return 19;
+    return 0;
   }, [trip.placesCount, trip.id]);
 
   // Wallet Breakdown for UPI & Cash Tracking
@@ -610,20 +614,51 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
   ];
 
   // Handlers
-  const handleExportCSV = () => {
+  const [showExportModal, setShowExportModal] = useState(false);
+
+  const exportSummary = useMemo(
+    () => ({
+      totalBudget: Number(budgetCalc?.totalBudget || trip?.totalBudget || 0),
+      totalSpent: Number(budgetCalc?.totalSpent || 0),
+      remainingBalance: Number(budgetCalc?.availableBudget ?? Math.max(0, (trip?.totalBudget || 0) - (budgetCalc?.totalSpent || 0))),
+    }),
+    [budgetCalc, trip?.totalBudget]
+  );
+
+  const handleExportCSV = async () => {
     try {
       const csv = generateExpensesCSV(expenses);
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.setAttribute('href', url);
-      link.setAttribute('download', `Expenses-${trip.title.replace(/\s+/g, '_')}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      showToast('Expenses CSV downloaded');
+      const filename = `Expenses-${(trip.title || 'Trip').replace(/\s+/g, '_')}.csv`;
+      const mode = await downloadOrShareFile(blob, filename, 'text/csv');
+      setShowExportModal(false);
+      showToast(mode === 'shared' ? 'Expenses CSV ready to save/share' : 'Expenses CSV downloaded');
     } catch {
       showToast('Could not export CSV');
+    }
+  };
+
+  const handleExportPDF = async () => {
+    try {
+      const blob = buildBudgetPdfBlob(trip, expenses, exportSummary);
+      const filename = `Budget-Report-${(trip.title || 'Trip').replace(/\s+/g, '_')}.pdf`;
+      const mode = await downloadOrShareFile(blob, filename, 'application/pdf');
+      setShowExportModal(false);
+      showToast(mode === 'shared' ? 'PDF report ready to save/share' : 'PDF report downloaded');
+    } catch {
+      showToast('Could not export PDF');
+    }
+  };
+
+  const handleExportExcel = async () => {
+    try {
+      const blob = buildBudgetExcelBlob(trip, expenses, exportSummary);
+      const filename = `Budget-Report-${(trip.title || 'Trip').replace(/\s+/g, '_')}.xls`;
+      const mode = await downloadOrShareFile(blob, filename, 'application/vnd.ms-excel');
+      setShowExportModal(false);
+      showToast(mode === 'shared' ? 'Excel file ready to save/share' : 'Excel file downloaded');
+    } catch {
+      showToast('Could not export Excel');
     }
   };
 
@@ -825,9 +860,9 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={handleExportCSV}
+                onClick={() => setShowExportModal(true)}
                 className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md flex items-center justify-center text-white transition-all card-press-3d border border-white/25 shadow-sm cursor-pointer"
-                title="Download CSV Report"
+                title="Download PDF / Excel Report"
               >
                 <CloudDownload className="w-4 h-4 text-white/95" />
               </button>
@@ -1070,17 +1105,19 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             </div>
           )}
 
-          {/* Planned Transport Estimates Banner */}
-          <div className="p-3.5 rounded-2xl bg-[#F6FBF9] border border-emerald-900/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-bold text-gray-900">Planned Transport Estimates:</span>
-              <span className="font-black text-emerald-800">₹3,940</span>
-              <span className="text-gray-500">(Core: ₹2,180)</span>
+          {/* Planned Transport Estimates Banner (Jyotirlinga baseline) */}
+          {trip.id === CONFIRMED_TRIP_ID && (
+            <div className="p-3.5 rounded-2xl bg-[#F6FBF9] border border-emerald-900/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-bold text-gray-900">Planned Transport Estimates:</span>
+                <span className="font-black text-emerald-800">₹3,940</span>
+                <span className="text-gray-500">(Core: ₹2,180)</span>
+              </div>
+              <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2.5 py-0.5 rounded-full border border-emerald-200/60">
+                Estimate · Not yet spent
+              </span>
             </div>
-            <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2.5 py-0.5 rounded-full border border-emerald-200/60">
-              Estimate · Not yet spent
-            </span>
-          </div>
+          )}
 
           {/* Empty state when zero expenses */}
           {expenses.length === 0 && (
@@ -1628,7 +1665,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             {/* Card 2: Expense Report */}
             <button
               type="button"
-              onClick={handleExportCSV}
+              onClick={() => setShowExportModal(true)}
               className="bg-white rounded-2xl p-3.5 border border-emerald-900/10 shadow-sm hover:shadow-md transition-all text-left flex items-center justify-between group active:scale-[0.99]"
             >
               <div className="flex items-center gap-3">
@@ -1637,7 +1674,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                 </div>
                 <div>
                   <p className="text-xs font-bold text-gray-900">Expense Report</p>
-                  <p className="text-[11px] text-gray-500">Download as PDF / CSV</p>
+                  <p className="text-[11px] text-gray-500">Download as PDF / Excel</p>
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-gray-400 group-hover:translate-x-0.5 transition-transform" />
@@ -2138,11 +2175,11 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             </div>
             <button
               type="button"
-              onClick={handleExportCSV}
+              onClick={() => setShowExportModal(true)}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B3528] text-white text-xs font-bold shadow-md hover:bg-[#146b51]"
             >
               <Download className="w-4 h-4" />
-              <span>Export CSV</span>
+              <span>Export PDF / Excel</span>
             </button>
           </div>
 
@@ -2286,6 +2323,65 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                 className="px-4 py-1.5 rounded-xl bg-[#0B3528] text-white text-xs font-bold"
               >
                 Save Reserve
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Export Format Chooser Modal (PDF / Excel / CSV for Mobile & Web) */}
+      {showExportModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl space-y-4 border border-emerald-900/10">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Download className="w-5 h-5 text-[#0B3528]" />
+                <h3 className="text-sm font-black text-gray-900">Download Budget Report</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowExportModal(false)}
+                className="w-7 h-7 rounded-full bg-gray-100 text-gray-500 hover:text-gray-800 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-gray-500">
+              Choose a format to download or share on your device:
+            </p>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={handleExportPDF}
+                className="w-full p-3 rounded-2xl bg-[#0B3528] hover:bg-[#146b51] text-white text-left flex items-center justify-between transition-colors cursor-pointer"
+              >
+                <div>
+                  <p className="text-xs font-black">PDF Report (.pdf)</p>
+                  <p className="text-[10px] text-emerald-100">Formatted trip budget &amp; expense ledger</p>
+                </div>
+                <FileText className="w-4 h-4 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="w-full p-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-[#0B3528] border border-emerald-200 text-left flex items-center justify-between transition-colors cursor-pointer"
+              >
+                <div>
+                  <p className="text-xs font-black">Excel Workbook (.xls)</p>
+                  <p className="text-[10px] text-emerald-700">Open in Excel / Google Sheets</p>
+                </div>
+                <Receipt className="w-4 h-4 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCSV}
+                className="w-full p-3 rounded-2xl bg-gray-50 hover:bg-gray-100 text-gray-800 border border-gray-200 text-left flex items-center justify-between transition-colors cursor-pointer"
+              >
+                <div>
+                  <p className="text-xs font-black">CSV Spreadsheet (.csv)</p>
+                  <p className="text-[10px] text-gray-500">Lightweight raw expense rows</p>
+                </div>
+                <Download className="w-4 h-4 shrink-0" />
               </button>
             </div>
           </div>

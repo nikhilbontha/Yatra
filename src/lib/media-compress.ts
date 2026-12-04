@@ -61,16 +61,21 @@ function renderScaledCanvas(
   return canvas.toDataURL('image/jpeg', jpegQuality);
 }
 
+export function isVideoFile(file: File): boolean {
+  if (file.type && file.type.startsWith('video/')) return true;
+  return /\.(mp4|mov|m4v|webm|mkv|avi|3gp)$/i.test(file.name || '');
+}
+
 export async function compressMediaFile(
   file: File,
   quality: CompressionQuality = 'balanced'
 ): Promise<CompressedMediaResult> {
   const originalBytes = file.size;
   const preset = QUALITY_MAP[quality];
+  const isVid = isVideoFile(file);
 
   // 200 MB limit guard
   if (originalBytes > 200 * 1024 * 1024) {
-    const isVid = file.type.startsWith('video/');
     return {
       mediaType: isVid ? 'video' : 'photo',
       originalBytes,
@@ -82,7 +87,7 @@ export async function compressMediaFile(
     };
   }
 
-  if (file.type.startsWith('video/')) {
+  if (isVid) {
     // Skip browser <video> decoder for videos > 5 MB during upload to completely eliminate Chrome GPU/decoder Out-of-Memory
     if (originalBytes > 5 * 1024 * 1024) {
       const thumbBytes = 24000;
@@ -175,7 +180,8 @@ export async function compressMediaFile(
     const h = img.naturalHeight || img.height || 900;
 
     const optimizedDataUrl = renderScaledCanvas(img, w, h, preset.maxDim, preset.jpegQuality);
-    const thumbnailUrl = optimizedDataUrl;
+    // Keep thumbnail lightweight (<100KB) so it is never stripped during cross-device sync
+    const thumbnailUrl = renderScaledCanvas(img, w, h, 360, 0.65) || optimizedDataUrl;
 
     const optimizedBytes = estimateDataUrlBytes(optimizedDataUrl);
     const savingsPercent =
@@ -199,6 +205,26 @@ export async function compressMediaFile(
 import { isCapacitorNative } from './capacitor-native';
 import { getLocalSyncBaseUrl } from './local-sync';
 
+export async function probeMediaServerReachable(): Promise<boolean> {
+  const baseUrl = getLocalSyncBaseUrl();
+  if (isCapacitorNative() && !baseUrl) return false;
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 1500) : null;
+    try {
+      const res = await fetch(`${baseUrl}/api/media`, {
+        method: 'OPTIONS',
+        signal: controller?.signal,
+      });
+      return res.ok || res.status === 204;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  } catch {
+    return false;
+  }
+}
+
 export async function uploadOriginalMediaToServer(
   memoryId: string,
   file: File
@@ -218,14 +244,24 @@ export async function uploadOriginalMediaToServer(
         const start = i * CHUNK_SIZE;
         const end = Math.min(file.size, start + CHUNK_SIZE);
         const slice = file.slice(start, end);
-        const res = await fetch(
-          `${baseUrl}/api/media?id=${encodeURIComponent(memoryId)}&chunk=${i}&totalChunks=${totalChunks}&ext=${encodeURIComponent(ext)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/octet-stream' },
-            body: slice,
-          }
-        );
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        // Fail fast on chunk 0 if the local PC server is unreachable (e.g. away from home Wi-Fi)
+        const timeoutMs = i === 0 ? 3500 : 15000;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+        let res: Response;
+        try {
+          res = await fetch(
+            `${baseUrl}/api/media?id=${encodeURIComponent(memoryId)}&chunk=${i}&totalChunks=${totalChunks}&ext=${encodeURIComponent(ext)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/octet-stream' },
+              body: slice,
+              signal: controller?.signal,
+            }
+          );
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
         if (!res.ok) return null;
         const json = await res.json();
         if (json?.url) {
@@ -242,10 +278,18 @@ export async function uploadOriginalMediaToServer(
     const formData = new FormData();
     formData.append('id', memoryId);
     formData.append('file', file);
-    const res = await fetch(`${baseUrl}/api/media`, {
-      method: 'POST',
-      body: formData,
-    });
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
+    let res: Response;
+    try {
+      res = await fetch(`${baseUrl}/api/media`, {
+        method: 'POST',
+        body: formData,
+        signal: controller?.signal,
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     if (!res.ok) return null;
     const json = await res.json();
     if (json?.url) {
@@ -259,6 +303,8 @@ export async function uploadOriginalMediaToServer(
 
 export async function deleteOriginalMediaFromServer(memoryId: string): Promise<void> {
   try {
-    await fetch(`/api/media?id=${encodeURIComponent(memoryId)}`, { method: 'DELETE' });
+    const baseUrl = getLocalSyncBaseUrl();
+    if (isCapacitorNative() && !baseUrl) return;
+    await fetch(`${baseUrl}/api/media?id=${encodeURIComponent(memoryId)}`, { method: 'DELETE' });
   } catch {}
 }

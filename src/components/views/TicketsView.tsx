@@ -39,6 +39,7 @@ import {
   Edit3,
   Cloud,
   Share2,
+  Radio,
 } from 'lucide-react';
 import { BookingDocument, TransportLeg, Trip, ItineraryDay, Booking } from '@/types/trip';
 import { DocumentsView } from '@/components/views/DocumentsView';
@@ -48,7 +49,7 @@ import { ConfirmModal } from '@/components/modals/ConfirmModal';
 import { AlertModal } from '@/components/modals/AlertModal';
 import { DocumentViewerModal } from '@/components/modals/DocumentViewerModal';
 import { ViewAttachmentChooserModal } from '@/components/modals/ViewAttachmentChooserModal';
-import { resolveTicketTransitDetails } from '@/lib/tickets-helper';
+import { resolveTicketTransitDetails, resolveStation } from '@/lib/tickets-helper';
 import { CONFIRMED_TRIP_ID, TAMIL_NADU_TRIP_ID } from '@/lib/db';
 import { BulkSelectionBar } from '@/components/BulkSelectionBar';
 
@@ -654,6 +655,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
   const [selectedReminderOption, setSelectedReminderOption] = useState('2 hours before');
   const [ticketSelectionMode, setTicketSelectionMode] = useState(false);
   const [selectedTicketIds, setSelectedTicketIds] = useState<string[]>([]);
+  const [liveTrackTicket, setLiveTrackTicket] = useState<IsolatedTicketItem | null>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -697,6 +699,9 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
       const ticketStatus: 'Confirmed' | 'Upcoming' | 'Completed' =
         rawStatus.includes('confirm') ? 'Confirmed' : rawStatus.includes('complet') ? 'Completed' : 'Upcoming';
 
+      const resolvedFrom = resolveStation(d.fromCity);
+      const resolvedTo = resolveStation(d.toCity);
+
       return {
         id: d.id,
         tripId: d.tripId || activeTripId,
@@ -704,19 +709,21 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
         categoryLabel: d.docType || (cat === 'train' ? 'Train Ticket' : cat === 'bus' ? 'Bus Ticket' : 'Travel Ticket'),
         status: ticketStatus,
         serviceType: d.trainName || d.title || 'Pilgrimage Transit',
-        serviceNumber: d.title || (d.trainNumber ? `${d.trainNumber} – ${d.trainName}` : 'Travel Pass'),
+        serviceNumber: d.trainNumber ? `${d.trainNumber}${d.trainName ? ` – ${d.trainName}` : ''}` : (d.title || 'Travel Pass'),
         pnr: d.pnr || d.bookingRef,
         ticketNo: d.pnr || d.bookingRef,
         passNo: d.pnr || d.bookingRef,
-        fromCode: d.fromStationCode || (d.fromCity || 'DEP').slice(0, 3).toUpperCase(),
-        fromCity: d.fromCity || 'Departure Point',
-        toCode: d.toStationCode || (d.toCity || 'ARR').slice(0, 3).toUpperCase(),
-        toCity: d.toCity || 'Arrival Point',
+        fromCode: d.fromStationCode || resolvedFrom?.code || (d.fromCity || 'DEP').slice(0, 3).toUpperCase(),
+        fromCity: d.fromCity || resolvedFrom?.city || 'Departure Point',
+        toCode: d.toStationCode || resolvedTo?.code || (d.toCity || 'ARR').slice(0, 3).toUpperCase(),
+        toCity: d.toCity || resolvedTo?.city || 'Arrival Point',
         travelDate: formatDateDisplay(d.travelDate || d.date) || 'Scheduled',
         departureTime: d.departureTime || d.checkInTime || 'Scheduled',
+        arrivalTime: d.arrivalTime,
         classType: d.classType || 'Reserved',
         coach: d.coachSeat ? d.coachSeat.split('-')[0] : undefined,
         seat: d.coachSeat || 'To Book',
+        fare: typeof d.totalAmount === 'number' && d.totalAmount > 0 ? `₹${d.totalAmount}` : undefined,
         qrValue: d.pnr || d.bookingRef || d.id,
         codeType: 'qr' as const,
         headerColor:
@@ -908,24 +915,52 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
   };
 
   const openEditForm = (ticket: IsolatedTicketItem) => {
-    setFormTitle(ticket.serviceNumber || ticket.serviceType || 'Travel Ticket');
-    setFormMode(ticket.category === 'bus' ? 'Bus Ticket' : ticket.category === 'flight' ? 'Flight Ticket' : 'Train Ticket');
-    setFormPnr(ticket.pnr || ticket.ticketNo || ticket.passNo || ticket.bookingRef || '');
-    setFormTrainNumber(ticket.serviceNumber || '');
-    setFormTrainName(ticket.serviceType || '');
-    setFormDepartureTime(ticket.departureTime || '');
-    setFormArrivalTime(ticket.arrivalTime || '');
-    setFormAmount(ticket.fare ? ticket.fare.replace(/[^0-9.]/g, '') : '');
-    setFormClassType(ticket.classType || 'Sleeper Class (SL)');
-    setFormFromCity(ticket.fromCity || '');
-    setFormToCity(ticket.toCity || '');
-    setFormDate(ticket.travelDate || '');
-    setFormSeat(ticket.seat || '');
-    setFormDayId('');
-    setFormPaymentMethod('UPI');
-    setFormFileName('');
-    setFormFileSize('');
-    setFormNotes('');
+    const origDoc = documents.find(doc => doc.id === ticket.id);
+    setFormTitle(origDoc?.title || ticket.serviceNumber || ticket.serviceType || 'Travel Ticket');
+    setFormMode(
+      (origDoc?.docType as any) ||
+        (ticket.category === 'bus' ? 'Bus Ticket' : ticket.category === 'flight' ? 'Flight Ticket' : 'Train Ticket')
+    );
+    setFormPnr(origDoc?.pnr || origDoc?.bookingRef || ticket.pnr || ticket.ticketNo || ticket.passNo || ticket.bookingRef || '');
+    setFormTrainNumber(origDoc?.trainNumber || origDoc?.serviceNumber || ticket.serviceNumber || '');
+    setFormTrainName(origDoc?.trainName || ticket.serviceType || '');
+    setFormDepartureTime(origDoc?.departureTime || ticket.departureTime || '');
+    setFormArrivalTime(origDoc?.arrivalTime || ticket.arrivalTime || '');
+    setFormAmount(
+      origDoc?.totalAmount !== undefined && origDoc?.totalAmount !== null
+        ? String(origDoc.totalAmount)
+        : ticket.fare
+        ? ticket.fare.replace(/[^0-9.]/g, '')
+        : ''
+    );
+    setFormClassType(origDoc?.classType || ticket.classType || 'Sleeper Class (SL)');
+    setFormFromCity(origDoc?.fromCity || ticket.fromCity || '');
+    setFormToCity(origDoc?.toCity || ticket.toCity || '');
+    setFormDate(origDoc?.travelDate || origDoc?.date || ticket.travelDate || '');
+    setFormTime(origDoc?.checkInTime || '');
+    setFormSeat(origDoc?.coachSeat || ticket.seat || '');
+    setFormDayId(origDoc?.dayId || '');
+    setFormPaymentMethod((origDoc?.paymentMethod as any) || 'UPI');
+    setFormFileName(origDoc?.fileName || '');
+    setFormFileSize(origDoc?.fileSize ? String(origDoc.fileSize) : '');
+    setFormNotes(origDoc?.notes || '');
+
+    const existingPdf =
+      origDoc?.pdfBlob ||
+      (origDoc?.fileType?.includes('pdf') || origDoc?.fileName?.toLowerCase().endsWith('.pdf') ? origDoc?.blobData : '') ||
+      '';
+    const existingImg =
+      origDoc?.imageBlob ||
+      (origDoc?.fileType?.includes('image') || origDoc?.fileName?.match(/\.(jpe?g|png|webp|gif|svg)$/i) ? origDoc?.blobData : '') ||
+      '';
+
+    setFormPdfBlob(existingPdf);
+    setFormPdfName(origDoc?.pdfFileName || (existingPdf ? origDoc?.fileName || 'ticket.pdf' : ''));
+    setFormPdfSize(origDoc?.pdfFileSize ? String(origDoc.pdfFileSize) : '');
+    setFormImageBlob(existingImg);
+    setFormImageName(origDoc?.imageFileName || (existingImg ? origDoc?.fileName || 'ticket.jpg' : ''));
+    setFormImageSize(origDoc?.imageFileSize ? String(origDoc.imageFileSize) : '');
+
     setSelectedTicketId(ticket.id);
     setScreen('edit');
   };
@@ -966,6 +1001,8 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
         paymentMethod: formPaymentMethod,
         fromCity: formFromCity.trim() || undefined,
         toCity: formToCity.trim() || undefined,
+        fromStationCode: resolveStation(formFromCity)?.code || undefined,
+        toStationCode: resolveStation(formToCity)?.code || undefined,
         travelDate: formDate || undefined,
         date: formDate || undefined,
         checkInTime: formTime.trim() || undefined,
@@ -2096,9 +2133,9 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Action buttons row */}
-                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-gray-100">
-                      <div className="flex items-center gap-1.5">
+                    {/* Action buttons row: Edit | Offline | View | Delete | Live Track */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => openEditForm(ticket)}
@@ -2118,48 +2155,60 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                           <Download className="w-3 h-3" />
                           <span>Offline</span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const origDoc = documents.find(d => d.id === ticket.id);
+                            if (origDoc) {
+                              const hasPdf = Boolean(origDoc.pdfBlob || origDoc.pdfUrl || origDoc.fileType?.includes('pdf'));
+                              const hasImg = Boolean(origDoc.imageBlob || origDoc.imageUrl || origDoc.fileType?.includes('image'));
+                              if (hasPdf && hasImg) {
+                                setChooserTicket(origDoc);
+                              } else {
+                                setTicketViewerMode(hasImg && !hasPdf ? 'image' : 'pdf');
+                                setViewingTicket(origDoc);
+                              }
+                            } else {
+                              setSelectedTicketId(ticket.id);
+                              setScreen('details');
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>View</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            setTicketToDelete(ticket.id);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[10px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                          title="Delete ticket"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Delete</span>
+                        </button>
+                        {ticket.category === 'train' && (
+                          <button
+                            type="button"
+                            onClick={() => setLiveTrackTicket(ticket)}
+                            className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                            title="Live Train Tracking"
+                          >
+                            <Radio className="w-3 h-3 text-amber-600" />
+                            <span>Live Track</span>
+                          </button>
+                        )}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={e => {
-                          e.stopPropagation();
-                          setTicketToDelete(ticket.id);
-                        }}
-                        className="p-1 rounded-lg text-gray-400 hover:text-rose-600 transition-colors cursor-pointer"
-                        title="Delete ticket"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {ticket.pnr && (
+                        <span className="text-[10px] font-mono font-bold text-gray-500">
+                          PNR: {ticket.pnr}
+                        </span>
+                      )}
                     </div>
-                  </div>
-
-                  {/* Perforation line & semi-circle cutouts (Right side on desktop) */}
-                  <div className="relative hidden sm:flex flex-col justify-between items-center w-0 z-10">
-                    <div className="w-5 h-5 rounded-full bg-[#fbf8f2] -mt-2.5 -ml-2.5 border border-[#e2d7c5]" />
-                    <div className="h-full border-r-2 border-dashed border-[#d8cdbc] my-2" />
-                    <div className="w-5 h-5 rounded-full bg-[#fbf8f2] -mb-2.5 -ml-2.5 border border-[#e2d7c5]" />
-                  </div>
-
-                  {/* Right Stub: Barcode or QR Code */}
-                  <div className="w-full sm:w-36 bg-[#faf7f0] border-t sm:border-t-0 sm:border-l border-dashed border-[#e2d7c5] p-3 flex flex-col items-center justify-center text-center shrink-0">
-                    {ticket.codeType === 'barcode' ? (
-                      <div className="space-y-1">
-                        <BarcodeSVG value={ticket.barcodeValue || ticket.qrValue} width={100} height={42} />
-                        <span className="text-[9px] font-mono font-bold text-gray-600 block tracking-tight">
-                          {ticket.barcodeValue || ticket.qrValue}
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="space-y-1">
-                        <div className="p-1 bg-white rounded-lg border border-gray-200 inline-block shadow-2xs">
-                          <QRCodeSVG value={ticket.qrValue} size={64} />
-                        </div>
-                        <span className="text-[9px] font-mono font-bold text-gray-600 block tracking-tight">
-                          {ticket.pnr ? `PNR: ${ticket.pnr}` : ticket.qrValue}
-                        </span>
-                      </div>
-                    )}
                   </div>
                 </div>
               </div>
@@ -2465,6 +2514,118 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
         onClose={() => setViewingTicket(null)}
         onAttachFile={handleAttachTicketFile}
       />
+
+      {/* Live Train Tracking Modal (Where Is My Train style) */}
+      {liveTrackTicket && (() => {
+        const numMatch = (liveTrackTicket.serviceNumber || liveTrackTicket.serviceType || '').match(/\b\d{5}\b/);
+        const trainNo = numMatch ? numMatch[0] : '';
+        const whereIsMyTrainUrl = trainNo
+          ? `https://www.google.com/search?q=${encodeURIComponent(`where is my train ${trainNo} live running status`)}`
+          : `https://www.google.com/search?q=${encodeURIComponent(`${liveTrackTicket.serviceType || 'train'} live running status`)}`;
+        const ntesUrl = trainNo
+          ? `https://enquiry.indianrail.gov.in/mntes/?trainNo=${encodeURIComponent(trainNo)}`
+          : 'https://enquiry.indianrail.gov.in/mntes/';
+        const railYatriUrl = trainNo
+          ? `https://www.railyatri.in/live-train-status/${encodeURIComponent(trainNo)}`
+          : 'https://www.railyatri.in/live-train-status';
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+            <div className="w-full max-w-md rounded-3xl bg-white border border-[#e2d7c5] shadow-2xl overflow-hidden">
+              <div className="bg-[#1e3a8a] text-white px-5 py-4 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
+                    <Train className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black leading-tight">
+                      {trainNo ? `Train ${trainNo}` : 'Live Train Tracker'}
+                    </h3>
+                    <p className="text-[11px] text-blue-100 truncate max-w-[230px]">
+                      {liveTrackTicket.serviceType}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLiveTrackTicket(null)}
+                  className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                {/* Route Banner */}
+                <div className="rounded-2xl bg-[#fbf8f2] border border-[#e2d7c5] p-3.5 flex items-center justify-between">
+                  <div>
+                    <span className="text-lg font-black font-mono text-gray-900">{liveTrackTicket.fromCode}</span>
+                    <span className="block text-[11px] text-gray-500">{liveTrackTicket.fromCity}</span>
+                  </div>
+                  <div className="flex-1 flex flex-col items-center px-3">
+                    <span className="text-[10px] font-bold text-[#0F5B44] mb-1">
+                      {liveTrackTicket.departureTime}
+                    </span>
+                    <div className="w-full flex items-center gap-1">
+                      <div className="w-2 h-2 rounded-full bg-[#0F5B44]" />
+                      <div className="h-0.5 flex-1 bg-dashed border-t-2 border-dashed border-[#0F5B44]/50" />
+                      <Train className="w-4 h-4 text-[#1e3a8a]" />
+                      <div className="h-0.5 flex-1 border-t-2 border-dashed border-gray-300" />
+                      <div className="w-2 h-2 rounded-full bg-gray-400" />
+                    </div>
+                    <span className="text-[10px] text-gray-400 mt-1">{liveTrackTicket.travelDate}</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-lg font-black font-mono text-gray-900">{liveTrackTicket.toCode}</span>
+                    <span className="block text-[11px] text-gray-500">{liveTrackTicket.toCity}</span>
+                  </div>
+                </div>
+
+                {/* Live Status Info */}
+                <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex items-start gap-2.5">
+                  <Radio className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">Live Running Status & Platform</p>
+                    <p className="text-[11px] text-amber-800 mt-0.5">
+                      Open real-time GPS / NTES running status {trainNo ? `for Train #${trainNo}` : ''} in one tap:
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <a
+                    href={whereIsMyTrainUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#0F5B44] hover:bg-[#0c4a37] text-white text-xs font-black flex items-center justify-between transition-colors"
+                  >
+                    <span>Where Is My Train / Live Status</span>
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+                  <a
+                    href={ntesUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#1e3a8a] hover:bg-[#172554] text-white text-xs font-bold flex items-center justify-between transition-colors"
+                  >
+                    <span>Indian Railways NTES Official</span>
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+                  <a
+                    href={railYatriUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2.5 px-4 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-800 text-xs font-bold flex items-center justify-between transition-colors"
+                  >
+                    <span>RailYatri Live Running Map</span>
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

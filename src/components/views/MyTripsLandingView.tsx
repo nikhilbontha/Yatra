@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Trip } from '@/types/trip';
+import { Trip, Expense } from '@/types/trip';
 import {
   Calendar,
   ArrowRight,
@@ -11,28 +11,50 @@ import {
   Compass,
   History,
 } from 'lucide-react';
-import { CONFIRMED_TRIP_ID, TAMIL_NADU_TRIP_ID } from '@/lib/db';
+import { CONFIRMED_TRIP_ID, TAMIL_NADU_TRIP_ID, db } from '@/lib/db';
 
 interface MyTripsLandingViewProps {
   trips: Trip[];
+  expenses?: Expense[];
   activeTripId: string;
   onSelectTrip: (tripId: string) => void;
   onOpenCreateTrip: () => void;
   onOpenTripHistory: () => void;
   onOpenTripOverview: (tripId: string) => void;
   onOpenProfile?: () => void;
+  cloudUser?: any;
+  onOpenCloudSync?: () => void;
 }
 
 export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
   trips,
+  expenses: propExpenses,
   activeTripId,
   onSelectTrip,
   onOpenCreateTrip,
   onOpenTripHistory,
   onOpenTripOverview,
   onOpenProfile,
+  cloudUser,
+  onOpenCloudSync,
 }) => {
   const [userAvatar, setUserAvatar] = useState<string>('/images/flow/user-avatar.jpg');
+  const [allExpenses, setAllExpenses] = useState<Expense[]>(propExpenses || []);
+
+  useEffect(() => {
+    if (propExpenses && propExpenses.length > 0) {
+      setAllExpenses(propExpenses);
+      return;
+    }
+    db.expenses.toArray().then((rows) => setAllExpenses(rows)).catch(() => {});
+  }, [propExpenses]);
+
+  const getRemainingBalance = (t: Trip): number => {
+    const spent = allExpenses
+      .filter((e) => e.tripId === t.id && !e.isCashInflow)
+      .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+    return (t.totalBudget || 0) - spent;
+  };
 
   useEffect(() => {
     const loadAvatar = () => {
@@ -211,7 +233,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
             {/* Left Photo: Somnath Jyotirlinga & Shivalinga */}
             <div className="relative w-[42%] shrink-0 aspect-[4/3.5] rounded-2xl overflow-hidden bg-gray-100">
               <img
-                src="/images/flow/card1-photo.jpg"
+                src={jyotirlingaTrip.coverImage || '/images/covers/india-temples.jpg'}
                 alt="2026 Jyotirlinga Yatra"
                 className="w-full h-full object-cover"
               />
@@ -270,8 +292,10 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
                   </span>
                   <span className="text-gray-300">|</span>
                   <span className="flex items-center gap-0.5 text-[#0B3528]">
-                    <span>₹</span>
-                    <span>{(jyotirlingaTrip.totalBudget || 0).toLocaleString('en-IN')}</span>
+                    <span>₹{(jyotirlingaTrip.totalBudget || 0).toLocaleString('en-IN')}</span>
+                    <span className={`ml-1 text-[9.5px] font-bold ${getRemainingBalance(jyotirlingaTrip) >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                      (Bal: ₹{getRemainingBalance(jyotirlingaTrip).toLocaleString('en-IN')})
+                    </span>
                   </span>
                 </div>
               </div>
@@ -295,7 +319,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
             {/* Left Photo: Tamil Nadu Gopuram reflecting in water */}
             <div className="relative w-[42%] shrink-0 aspect-[4/3.5] rounded-2xl overflow-hidden bg-gray-100">
               <img
-                src="/images/flow/card2-photo.jpg"
+                src={tamilNaduTrip.coverImage || '/images/covers/india-temples.jpg'}
                 alt="2026 Tamil Nadu Temple Yatra"
                 className="w-full h-full object-cover"
               />
@@ -352,8 +376,10 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
                   </span>
                   <span className="text-gray-300">|</span>
                   <span className="flex items-center gap-0.5 text-[#0B3528]">
-                    <span>₹</span>
-                    <span>{(tamilNaduTrip.totalBudget || 0).toLocaleString('en-IN')}</span>
+                    <span>₹{(tamilNaduTrip.totalBudget || 0).toLocaleString('en-IN')}</span>
+                    <span className={`ml-1 text-[9.5px] font-bold ${getRemainingBalance(tamilNaduTrip) >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                      (Bal: ₹{getRemainingBalance(tamilNaduTrip).toLocaleString('en-IN')})
+                    </span>
                   </span>
                 </div>
               </div>
@@ -408,8 +434,10 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
                   </span>
                   <span className="text-gray-300">|</span>
                   <span className="flex items-center gap-0.5 text-[#0B3528]">
-                    <span>₹</span>
-                    <span>{(tripItem.totalBudget || 0).toLocaleString('en-IN')}</span>
+                    <span>₹{(tripItem.totalBudget || 0).toLocaleString('en-IN')}</span>
+                    <span className={`ml-1 text-[9.5px] font-bold ${getRemainingBalance(tripItem) >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                      (Bal: ₹{getRemainingBalance(tripItem).toLocaleString('en-IN')})
+                    </span>
                   </span>
                 </div>
               </div>
@@ -493,10 +521,10 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
               const isCompleted = t.status === 'completed';
               const fallbackCover =
                 idx === 0
-                  ? '/images/flow/card1-photo.jpg'
+                  ? '/images/covers/india-temples.jpg'
                   : idx === 1
-                  ? '/images/flow/card2-photo.jpg'
-                  : '/images/flow/recent-kedarnath-clean.jpg';
+                  ? '/images/covers/india-ghats.jpg'
+                  : '/images/covers/india-himalayas.jpg';
 
               return (
                 <div

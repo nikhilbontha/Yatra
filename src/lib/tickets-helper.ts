@@ -47,6 +47,28 @@ const STATION_MAP: Record<string, { code: string; city: string; stationName: str
   omkareshwar: { code: 'OM', city: 'Omkareshwar', stationName: 'Omkareshwar Road' },
   indore: { code: 'INDB', city: 'Indore Jn', stationName: 'Indore Junction' },
   khammam: { code: 'KMT', city: 'Khammam', stationName: 'Khammam Railway Station' },
+  chennaiegmore: { code: 'MS', city: 'Chennai Egmore', stationName: 'Chennai Egmore' },
+  egmore: { code: 'MS', city: 'Chennai Egmore', stationName: 'Chennai Egmore' },
+  chennai: { code: 'MAS', city: 'Chennai Central', stationName: 'MGR Chennai Central' },
+  srirangam: { code: 'SRGM', city: 'Srirangam', stationName: 'Srirangam' },
+  tiruchirappalli: { code: 'TPJ', city: 'Tiruchirappalli', stationName: 'Tiruchirappalli Jn' },
+  trichy: { code: 'TPJ', city: 'Tiruchirappalli', stationName: 'Tiruchirappalli Jn' },
+  madurai: { code: 'MDU', city: 'Madurai', stationName: 'Madurai Jn' },
+  rameswaram: { code: 'RMM', city: 'Rameswaram', stationName: 'Rameswaram' },
+  tiruvannamalai: { code: 'TNM', city: 'Tiruvannamalai', stationName: 'Tiruvannamalai' },
+  thanjavur: { code: 'TJ', city: 'Thanjavur', stationName: 'Thanjavur Jn' },
+  kanyakumari: { code: 'CAPE', city: 'Kanyakumari', stationName: 'Kanyakumari' },
+  vijayawada: { code: 'BZA', city: 'Vijayawada', stationName: 'Vijayawada Jn' },
+  katpadi: { code: 'KPD', city: 'Katpadi', stationName: 'Katpadi Jn' },
+  villupuram: { code: 'VM', city: 'Villupuram', stationName: 'Villupuram Jn' },
+  dhanushkodi: { code: 'RMM', city: 'Dhanushkodi / Rameswaram', stationName: 'Rameswaram' },
+  kanchipuram: { code: 'CJ', city: 'Kanchipuram', stationName: 'Kanchipuram' },
+  chidambaram: { code: 'CDM', city: 'Chidambaram', stationName: 'Chidambaram' },
+  kumbakonam: { code: 'KMU', city: 'Kumbakonam', stationName: 'Kumbakonam' },
+  coimbatore: { code: 'CBE', city: 'Coimbatore', stationName: 'Coimbatore Jn' },
+  bengaluru: { code: 'SBC', city: 'Bengaluru', stationName: 'KSR Bengaluru' },
+  bangalore: { code: 'SBC', city: 'Bengaluru', stationName: 'KSR Bengaluru' },
+  tirupati: { code: 'TPTY', city: 'Tirupati', stationName: 'Tirupati' },
 };
 
 const BERTH_MAP: Record<string, string> = {
@@ -188,8 +210,14 @@ export function formatTransitDate(dateStr?: string): string {
 export function resolveStation(str?: string): { code: string; city: string; stationName: string } | null {
   if (!str) return null;
   const clean = str.toLowerCase().replace(/[^a-z]/g, '');
+  if (clean.length < 2) return null;
   for (const [key, val] of Object.entries(STATION_MAP)) {
-    if (clean.includes(key) || key.includes(clean)) {
+    if (clean.includes(key)) {
+      return val;
+    }
+  }
+  for (const [key, val] of Object.entries(STATION_MAP)) {
+    if (clean.length >= 3 && key.includes(clean)) {
       return val;
     }
   }

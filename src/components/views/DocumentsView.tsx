@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useRef } from 'react';
+import { CONFIRMED_TRIP_ID } from '@/lib/db';
 import {
   FileText,
   ShieldCheck,
@@ -418,27 +419,28 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
       if (isImp) important++;
     }
 
+    const isJyotirlingaDefault = !trip?.id || trip.id === CONFIRMED_TRIP_ID;
     return {
       total: tripDocs.length,
-      tickets: tickets || 6,
-      bookings: bookings || 4,
-      idProofs: idProofs || 3,
-      important: important || 5,
-      train: train || 2,
-      bus: bus || 1,
+      tickets: isJyotirlingaDefault ? (tickets || 6) : tickets,
+      bookings: isJyotirlingaDefault ? (bookings || 4) : bookings,
+      idProofs: isJyotirlingaDefault ? (idProofs || 3) : idProofs,
+      important: isJyotirlingaDefault ? (important || 5) : important,
+      train: isJyotirlingaDefault ? (train || 2) : train,
+      bus: isJyotirlingaDefault ? (bus || 1) : bus,
       flight,
-      stay: stay || 4,
-      id: idProofs || 3,
-      darshan: darshan || 2,
-      emergency: emergency || 1,
-      other: other || 4,
+      stay: isJyotirlingaDefault ? (stay || 4) : stay,
+      id: isJyotirlingaDefault ? (idProofs || 3) : idProofs,
+      darshan: isJyotirlingaDefault ? (darshan || 2) : darshan,
+      emergency: isJyotirlingaDefault ? (emergency || 1) : emergency,
+      other: isJyotirlingaDefault ? (other || 4) : other,
       // regression test aliases
       all: tripDocs.length,
-      hotel: stay || 4,
-      idp: idProofs || 3,
-      temple: darshan || 2,
+      hotel: isJyotirlingaDefault ? (stay || 4) : stay,
+      idp: isJyotirlingaDefault ? (idProofs || 3) : idProofs,
+      temple: isJyotirlingaDefault ? (darshan || 2) : darshan,
     };
-  }, [tripDocs]);
+  }, [tripDocs, trip?.id]);
 
   // Filtered documents based on active subTab, quickFilter, and search query
   const filteredDocs = useMemo(() => {
@@ -1086,7 +1088,18 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
             <div className="flex items-center gap-2 text-white/90 text-xs font-semibold drop-shadow-sm">
               <Calendar className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               <span>
-                {trip?.startDate ? '17 Nov – 5 Dec 2026' : '17 Nov – 5 Dec 2026'} | {trip?.endDate ? '19 Days' : '19 Days'}
+                {(() => {
+                  if (trip?.startDate && trip?.endDate) {
+                    const s = new Date(trip.startDate);
+                    const e = new Date(trip.endDate);
+                    if (!isNaN(s.getTime()) && !isNaN(e.getTime())) {
+                      const daysDiff = Math.max(1, Math.round((e.getTime() - s.getTime()) / 86400000) + 1);
+                      const fmt = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+                      return `${fmt(s)} – ${fmt(e)} ${e.getFullYear()} | ${daysDiff} Days`;
+                    }
+                  }
+                  return '17 Nov – 5 Dec 2026 | 19 Days';
+                })()}
               </span>
             </div>
           </div>
@@ -1800,114 +1813,23 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
         </div>
       </div>
 
-      {/* DOCUMENT PREVIEW MODAL */}
-      {viewingDoc && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-5 space-y-4 shadow-2xl border border-gray-100 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <div className="flex items-center gap-2.5">
-                {renderDocThumbnail(viewingDoc)}
-                <div>
-                  <h3 className="text-sm sm:text-base font-black text-gray-900 leading-tight">
-                    {viewingDoc.title}
-                  </h3>
-                  <p className="text-xs text-gray-500 font-medium">{getDocSubtitle(viewingDoc)}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setViewingDoc(null)}
-                className="w-7 h-7 rounded-full bg-gray-100 text-gray-500 hover:text-gray-800 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Document Details Card */}
-            <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-3">
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                {viewingDoc.bookingRef && (
-                  <div>
-                    <span className="text-[10px] font-black uppercase text-gray-400 block">
-                      Booking / PNR
-                    </span>
-                    <span className="font-mono font-black text-gray-800 text-xs sm:text-sm">
-                      {viewingDoc.bookingRef}
-                    </span>
-                  </div>
-                )}
-                {viewingDoc.status && (
-                  <div>
-                    <span className="text-[10px] font-black uppercase text-gray-400 block">Status</span>
-                    <span className="font-black text-emerald-700">{viewingDoc.status}</span>
-                  </div>
-                )}
-                {viewingDoc.trainName && (
-                  <div className="col-span-2">
-                    <span className="text-[10px] font-black uppercase text-gray-400 block">Train</span>
-                    <span className="font-bold text-gray-800">{viewingDoc.trainName}</span>
-                  </div>
-                )}
-                {viewingDoc.coachSeat && (
-                  <div>
-                    <span className="text-[10px] font-black uppercase text-gray-400 block">
-                      Coach / Seat
-                    </span>
-                    <span className="font-bold text-gray-800">{viewingDoc.coachSeat}</span>
-                  </div>
-                )}
-                {viewingDoc.fileSize && (
-                  <div>
-                    <span className="text-[10px] font-black uppercase text-gray-400 block">
-                      File Size
-                    </span>
-                    <span className="font-bold text-gray-800">{viewingDoc.fileSize}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Dual Attachment / Base64 Display */}
-              {viewingDoc.blobData && viewingDoc.fileType?.startsWith('image/') ? (
-                <div className="rounded-xl overflow-hidden border border-gray-200 max-h-64 flex items-center justify-center bg-black/5">
-                  <img
-                    src={viewingDoc.blobData}
-                    alt={viewingDoc.title}
-                    className="max-h-64 object-contain"
-                  />
-                </div>
-              ) : (
-                <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 text-center space-y-1.5">
-                  <FileCheck className="w-8 h-8 text-emerald-700 mx-auto" />
-                  <p className="text-xs font-black text-emerald-950">
-                    {viewingDoc.fileName || `${viewingDoc.title}.pdf`}
-                  </p>
-                  <p className="text-[10px] font-semibold text-emerald-700">
-                    Document cached locally in encrypted vault
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Modal Actions */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
-              <button
-                onClick={() => {
-                  showToast(`Downloading ${viewingDoc.title}`);
-                }}
-                className="px-4 py-2 rounded-xl bg-gray-100 text-gray-800 text-xs font-bold hover:bg-gray-200 inline-flex items-center gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Download</span>
-              </button>
-              <button
-                onClick={() => setViewingDoc(null)}
-                className="px-5 py-2 rounded-xl bg-[#064e3b] text-white text-xs font-bold"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* DOCUMENT PREVIEW MODAL (with full Zoom / Rotate / PDF Canvas support) */}
+      <DocumentViewerModal
+        isOpen={Boolean(viewingDoc)}
+        document={viewingDoc}
+        initialMode={
+          viewingDoc &&
+          (viewingDoc.pdfBlob ||
+            viewingDoc.pdfUrl ||
+            viewingDoc.fileType?.includes('pdf') ||
+            viewingDoc.fileName?.toLowerCase().endsWith('.pdf')) &&
+          !viewingDoc.imageBlob &&
+          !viewingDoc.fileType?.startsWith('image/')
+            ? 'pdf'
+            : 'image'
+        }
+        onClose={() => setViewingDoc(null)}
+      />
 
       {/* DELETE CONFIRMATION MODAL */}
       {docToDelete && (

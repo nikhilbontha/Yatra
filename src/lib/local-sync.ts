@@ -8,8 +8,8 @@ import {
 } from './db';
 import { isCapacitorNative } from './capacitor-native';
 
-export const DEFAULT_PC_SYNC_ORIGIN = 'http://10.218.136.167:3000';
-export const FALLBACK_PC_SYNC_ORIGINS = ['http://10.64.80.167:3000', 'http://10.0.2.2:3000'];
+export const DEFAULT_PC_SYNC_ORIGIN = 'http://192.168.31.76:3000';
+export const FALLBACK_PC_SYNC_ORIGINS = ['http://10.218.136.167:3000', 'http://10.64.80.167:3000', 'http://10.0.2.2:3000'];
 export const EMULATOR_PC_SYNC_ORIGIN = 'http://10.0.2.2:3000';
 
 let resolvedNativeSyncOrigin: string | null = null;

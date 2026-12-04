@@ -288,9 +288,9 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
               </button>
             </div>
 
-            {/* Zoom / Rotate Controls (active in both image & PDF mode) */}
+            {/* Zoom / Rotate Controls (active in both image & PDF mode on all viewports) */}
             {hasActiveContent && (
-              <div className="hidden sm:flex items-center gap-1 bg-white/10 rounded-2xl p-1 border border-white/10">
+              <div className="flex items-center gap-1 bg-white/10 rounded-2xl p-1 border border-white/10">
                 <button
                   type="button"
                   onClick={handleZoomOut}

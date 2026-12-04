@@ -167,6 +167,39 @@ export function deleteTransportExpense(
  * Sync ticket pass / booking document cost into the Budget expense ledger.
  * Links via [linked_ticket:${doc.id}] in the expense notes.
  */
+function normalizeExpenseDate(raw?: string, fallback?: string): string {
+  const tryParse = (val?: string): string | null => {
+    if (!val || !val.trim()) return null;
+    const trimmed = val.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+    const isoPrefix = trimmed.match(/^(\d{4}-\d{2}-\d{2})T/);
+    if (isoPrefix) return isoPrefix[1];
+    const parsed = new Date(trimmed);
+    if (!isNaN(parsed.getTime())) {
+      const y = parsed.getFullYear();
+      const m = String(parsed.getMonth() + 1).padStart(2, '0');
+      const d = String(parsed.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+    return null;
+  };
+  return tryParse(raw) || tryParse(fallback) || new Date().toISOString().split('T')[0];
+}
+
+function buildTicketExpenseTitle(doc: BookingDocument): string {
+  const cleanTitle = (doc.title || '').trim();
+  const route = doc.fromCity && doc.toCity ? `${doc.fromCity} → ${doc.toCity}` : '';
+  const trainLabel = [doc.trainNumber, doc.trainName].filter(Boolean).join(' ').trim();
+  if (cleanTitle && !/^(expense|unidentified|untitled|ticket|pass)$/i.test(cleanTitle)) {
+    return cleanTitle.startsWith('Pass:') || cleanTitle.startsWith('Ticket:')
+      ? cleanTitle
+      : `Ticket: ${cleanTitle}`;
+  }
+  if (trainLabel) return `Train: ${trainLabel}`;
+  if (route) return `${doc.docType || 'Ticket'}: ${route}`;
+  return `${doc.docType || 'Travel Ticket'}${doc.pnr ? ` (${doc.pnr})` : ''}`;
+}
+
 export function syncTicketExpense(
   doc: BookingDocument,
   tripId: string,
@@ -187,15 +220,18 @@ export function syncTicketExpense(
       (doc.docType as any) === 'Hotel Receipt' || (doc.docType as any) === 'Hotel Booking'
         ? 'Accommodation'
         : 'Transport';
+    const resolvedDate = normalizeExpenseDate(doc.travelDate || (doc as any).date, existingExp?.date);
+    const resolvedTitle = buildTicketExpenseTitle(doc);
+    const resolvedPayment = (doc as any).paymentMethod || existingExp?.paymentMethod || 'Online booking';
 
     if (existingExp) {
       const updatedExpense: Expense = {
         ...existingExp,
         amount: cost,
-        title: `Pass: ${doc.title}`,
-        date: doc.travelDate || existingExp.date || new Date().toISOString().split('T')[0],
+        title: resolvedTitle,
+        date: resolvedDate,
         category,
-        paymentMethod: existingExp.paymentMethod || 'Online booking',
+        paymentMethod: resolvedPayment,
         destination: doc.toCity || existingExp.destination,
         status: 'Paid',
         updatedAt: new Date().toISOString(),
@@ -207,11 +243,11 @@ export function syncTicketExpense(
       id: generateUUID(),
       tripId,
       dayId: doc.dayId,
-      date: doc.travelDate || new Date().toISOString().split('T')[0],
-      title: `Pass: ${doc.title}`,
+      date: resolvedDate,
+      title: resolvedTitle,
       amount: cost,
       category,
-      paymentMethod: 'Online booking',
+      paymentMethod: resolvedPayment,
       destination: doc.toCity || undefined,
       notes: `Auto-synced from booking pass [linked_ticket:${docId}]`,
       isCashInflow: false,
