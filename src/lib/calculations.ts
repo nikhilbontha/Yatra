@@ -45,7 +45,8 @@ export function calculateBudget(trip: Trip, expenses: Expense[]): BudgetCalculat
     totalSpentPaise += amtPaise;
 
     // Track payment method for Cash on Hand
-    if (exp.paymentMethod === 'Cash') {
+    const pm = (exp.paymentMethod || '').toLowerCase();
+    if (pm === 'cash' || pm.includes('hand cash') || pm.includes('cash')) {
       cashExpensesPaise += amtPaise;
     }
 

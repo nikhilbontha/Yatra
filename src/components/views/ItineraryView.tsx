@@ -189,10 +189,25 @@ const DAY_AUTHENTIC_IMAGES: Record<number, string> = {
   19: '/images/khammam-fort.jpg', // Return to Khammam
 };
 
+const INDIA_DAY_FALLBACK_COVERS = [
+  '/images/covers/india-temples.jpg',
+  '/images/covers/india-ghats.jpg',
+  '/images/covers/india-heritage.jpg',
+  '/images/covers/india-nature.jpg',
+  '/images/covers/india-beaches.jpg',
+  '/images/covers/india-himalayas.jpg',
+];
+
+export function getAutoDayFallbackCover(dayNumber?: number): string {
+  const idx = Math.max(0, (Number(dayNumber) || 1) - 1) % INDIA_DAY_FALLBACK_COVERS.length;
+  return INDIA_DAY_FALLBACK_COVERS[idx];
+}
+
 // Dynamic Day Destination Image Resolver (Distinct authentic images per trip and location)
 export function resolveDayImage(day: ItineraryDay | undefined | null, tripId?: string): string {
-  if (!day) return '/images/flow/itinerary_header_clean_bg.jpg';
-  if (day.imageUrl) return day.imageUrl;
+  if (!day) return '/images/covers/india-temples.jpg';
+  const rawImg = (day.imageUrl || '').trim();
+  if (rawImg && !rawImg.startsWith('blob:')) return rawImg;
 
   const t = (day.title || '').toLowerCase();
   const loc = (day.location || '').toLowerCase();
@@ -200,25 +215,31 @@ export function resolveDayImage(day: ItineraryDay | undefined | null, tripId?: s
 
   // 1. Tamil Nadu Heritage & Sacred Coastal Circuit
   if (t.includes('rameswaram') || loc.includes('rameswaram') || dest.includes('rameswaram')) {
-    return '/images/temple-lake.jpg';
+    return '/images/places/tn-rameswaram-ramanathaswamy.jpg';
   }
   if (t.includes('madurai') || loc.includes('madurai') || dest.includes('madurai') || t.includes('meenakshi')) {
     return '/images/temple-gopuram.jpg';
+  }
+  if (t.includes('tiruvannamalai') || loc.includes('tiruvannamalai') || t.includes('arunachaleswarar') || t.includes('girivalam')) {
+    return '/images/covers/india-temples.jpg';
+  }
+  if (t.includes('villupuram') || loc.includes('villupuram')) {
+    return '/images/covers/india-heritage.jpg';
   }
   if (t.includes('thanjavur') || loc.includes('thanjavur') || t.includes('brihadisvara')) {
     return '/images/temple-hero.jpg';
   }
   if (t.includes('kanyakumari') || loc.includes('kanyakumari') || dest.includes('kanyakumari') || t.includes('vivekananda')) {
-    return '/images/flow/profile_bottom_generated_bg.jpg';
+    return '/images/covers/india-beaches.jpg';
   }
-  if (t.includes('tiruchirappalli') || loc.includes('tiruchirappalli') || t.includes('ranganathaswamy')) {
-    return '/images/temple-lake.jpg';
+  if (t.includes('tiruchirappalli') || loc.includes('tiruchirappalli') || t.includes('ranganathaswamy') || t.includes('srirangam')) {
+    return '/images/places/tn-srirangam-ranganathaswamy.jpg';
   }
   if (t.includes('chennai') || loc.includes('chennai')) {
     return '/images/temple-gopuram.jpg';
   }
   if (t.includes('dhanushkodi') || loc.includes('dhanushkodi')) {
-    return '/images/flow/profile_bottom_generated_bg.jpg';
+    return '/images/places/tn-rameswaram-dhanushkodi.jpg';
   }
   if (t.includes('thiruparankundram')) {
     return '/images/temple-gopuram.jpg';
@@ -267,7 +288,7 @@ export function resolveDayImage(day: ItineraryDay | undefined | null, tripId?: s
     return DAY_AUTHENTIC_IMAGES[day.dayNumber];
   }
 
-  return '/images/flow/itinerary_header_clean_bg.jpg';
+  return getAutoDayFallbackCover(day.dayNumber);
 }
 
 // Helper to provide visual metadata matching the reference design
@@ -452,6 +473,32 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   const [dayCoverTarget, setDayCoverTarget] = useState<ItineraryDay | null>(null);
   const [dayCoverOverrides, setDayCoverOverrides] = useState<Record<string, string>>({});
   const [isFetchingDayHd, setIsFetchingDayHd] = useState(false);
+  const [isAutoAssigningAll, setIsAutoAssigningAll] = useState(false);
+
+  const handleAutoAssignAllCovers = async () => {
+    if (isAutoAssigningAll || days.length === 0) return;
+    setIsAutoAssigningAll(true);
+    try {
+      const now = new Date().toISOString();
+      const updates: Record<string, string> = {};
+      const { queueOfflineChange } = await import('@/lib/db');
+      for (const d of days) {
+        const assignedUrl = resolveDayImage({ ...d, imageUrl: undefined }, trip?.id);
+        updates[d.id] = assignedUrl;
+        try {
+          await db.itineraryDays.update(d.id, { imageUrl: assignedUrl, updatedAt: now });
+          const updated = await db.itineraryDays.get(d.id);
+          if (updated) {
+            await queueOfflineChange('itineraryDays', 'update', d.id, updated);
+          }
+        } catch {}
+      }
+      setDayCoverOverrides((prev) => ({ ...prev, ...updates }));
+      showDayToast(`Auto-assigned covers for all ${days.length} days`);
+    } finally {
+      setIsAutoAssigningAll(false);
+    }
+  };
 
   const saveDayCoverImage = async (targetDay: ItineraryDay, imageUrl: string) => {
     setDayCoverOverrides((prev) => ({ ...prev, [targetDay.id]: imageUrl }));
@@ -1118,7 +1165,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
       .replace(/Secunderabad \/ |Hyderabad \/ /i, '')
       .replace(/ to /i, ' → ');
     
-    const dayImage = resolveDayImage(day, trip?.id);
+    const dayImage = dayCoverOverrides[day.id] || resolveDayImage(day, trip?.id);
 
     return {
       title: cleanTitle,
@@ -1743,6 +1790,16 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      disabled={isAutoAssigningAll}
+                      onClick={handleAutoAssignAllCovers}
+                      className="px-3 py-1 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold shadow-2xs flex items-center gap-1 cursor-pointer transition-all disabled:opacity-60"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                      <span>{isAutoAssigningAll ? 'Assigning...' : 'Auto-Assign Covers'}</span>
+                    </button>
+
                     {onAddDay && (
                       <button
                         type="button"
@@ -1856,13 +1913,32 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                               : 'bg-white border-gray-100 hover:border-amber-200 shadow-xs'
                           }`}
                         >
-                          {/* Thumbnail */}
-                          <div className="w-16 h-14 sm:w-20 sm:h-16 rounded-xl overflow-hidden shrink-0 bg-amber-50">
+                          {/* Thumbnail with User Cover Upload / Change Button */}
+                          <div className="relative w-16 h-14 sm:w-20 sm:h-16 rounded-xl overflow-hidden shrink-0 bg-amber-50">
                             <img
                               src={display.image}
                               alt={display.title}
+                              onError={(e) => {
+                                const t = e.currentTarget;
+                                if (!t.dataset.fb) {
+                                  t.dataset.fb = '1';
+                                  t.src = getAutoDayFallbackCover(day.dayNumber);
+                                }
+                              }}
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDayCoverTarget(day);
+                              }}
+                              title={`Change cover for Day ${day.dayNumber}`}
+                              aria-label={`Change cover for Day ${day.dayNumber}`}
+                              className="absolute bottom-1 right-1 w-6 h-6 rounded-md bg-black/65 hover:bg-black/85 text-white flex items-center justify-center shadow-xs transition-colors"
+                            >
+                              <Camera className="w-3 h-3" />
+                            </button>
                           </div>
 
                           {/* Details */}
@@ -2361,15 +2437,41 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
           <div className="relative rounded-3xl overflow-hidden shadow-sm h-52 sm:h-64 w-full flex flex-col justify-between p-4 sm:p-5 text-white">
             {/* Background Landmark Image */}
             <img
-              src={activeMeta.image}
+              src={(activeDay && dayCoverOverrides[activeDay.id]) || activeMeta.image}
               alt={activeDay.title}
+              onError={(e) => {
+                const t = e.currentTarget;
+                if (!t.dataset.fb) {
+                  t.dataset.fb = '1';
+                  t.src = getAutoDayFallbackCover(activeDay.dayNumber);
+                }
+              }}
               className="absolute inset-0 w-full h-full object-cover"
             />
             {/* Dark Gradient Vignette for Text Legibility */}
             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/15" />
 
-            {/* Top Right Floating Weather Widget (Exact Match to Mockup) */}
-            <div className="relative z-10 flex justify-end">
+            {/* Top Bar: Day Cover Upload/Auto-Assign + Weather Widget */}
+            <div className="relative z-10 flex items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setDayCoverTarget(activeDay)}
+                  className="px-2.5 py-1 rounded-xl bg-black/60 hover:bg-black/80 backdrop-blur-xs text-white text-[11px] font-bold flex items-center gap-1 shadow-xs cursor-pointer"
+                >
+                  <Camera className="w-3 h-3" />
+                  <span>Upload Cover</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isFetchingDayHd}
+                  onClick={() => handleAutoFetchDayHdImage(activeDay)}
+                  className="px-2.5 py-1 rounded-xl bg-[#0F5B44]/85 hover:bg-[#0F5B44] backdrop-blur-xs text-white text-[11px] font-bold flex items-center gap-1 shadow-xs cursor-pointer disabled:opacity-60"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>{isFetchingDayHd ? 'Assigning...' : 'Auto Assign'}</span>
+                </button>
+              </div>
               <div className="bg-white/90 backdrop-blur-md px-3 py-1.5 rounded-2xl border border-white/40 shadow-xs flex items-center gap-2 text-gray-900">
                 <div className="w-6 h-6 rounded-full bg-amber-100 flex items-center justify-center text-amber-500 flex-shrink-0">
                   <Sun className="w-4 h-4 fill-amber-400 stroke-amber-500" />

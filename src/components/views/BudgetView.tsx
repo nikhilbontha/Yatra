@@ -270,9 +270,12 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
     }
   };
 
-  // Search & Filter in Expenses List
+  // Search, Filter & Sort in Expenses List
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState<'All' | 'Cash' | 'UPI'>('All');
+  const [expenseSortBy, setExpenseSortBy] = useState<'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc' | 'category'>('date_desc');
+  const [exportExpensesOverride, setExportExpensesOverride] = useState<Expense[] | null>(null);
 
   // Form State for Add / Edit
   const [formCategory, setFormCategory] = useState<ExpenseCategory>('Transport');
@@ -331,6 +334,11 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
     return 0;
   }, [trip.placesCount, trip.id]);
 
+  const isCashPaymentMethod = (pm?: string) => {
+    const normalized = (pm || '').trim().toLowerCase();
+    return normalized === 'cash' || normalized === 'hand cash';
+  };
+
   // Wallet Breakdown for UPI & Cash Tracking
   const walletBreakdown = useMemo(() => {
     const totalUpiAmount = Number(trip.totalUpiAmount || 0);
@@ -342,7 +350,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
     for (const exp of expenses) {
       if (exp.isCashInflow) continue;
       const amt = Number(exp.amount || 0);
-      if (exp.paymentMethod === 'Cash') {
+      if (isCashPaymentMethod(exp.paymentMethod)) {
         cashSpent += amt;
       } else {
         upiSpent += amt;
@@ -363,7 +371,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
     };
   }, [trip.totalUpiAmount, trip.openingCash, expenses]);
 
-  // Payment Modes Spent Breakdown
+  // Payment Modes Spent Breakdown (100% real expense data, no synthetic fallback)
   const paymentModeStats = useMemo(() => {
     let upi = 0;
     let cash = 0;
@@ -372,32 +380,71 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
     for (const exp of expenses) {
       if (exp.isCashInflow) continue;
       const amt = Number(exp.amount) || 0;
-      if (exp.notes?.toLowerCase().includes('emergency') || exp.category === 'Other') {
+      if (exp.notes?.toLowerCase().includes('emergency')) {
         reserve += amt;
-      } else if (exp.paymentMethod === 'Cash') {
+      } else if (isCashPaymentMethod(exp.paymentMethod)) {
         cash += amt;
       } else {
         upi += amt;
       }
     }
 
-    // If default seeded totals
-    if (totalSpent > 0 && upi === 0 && cash === 0 && reserve === 0) {
-      upi = Math.round(totalSpent * 0.67);
-      cash = Math.round(totalSpent * 0.24);
-      reserve = totalSpent - upi - cash;
+    const t = upi + cash + reserve;
+    if (t <= 0) {
+      return {
+        upi: 0,
+        upiPercent: 0,
+        cash: 0,
+        cashPercent: 0,
+        reserve: 0,
+        reservePercent: 0,
+      };
     }
 
-    const t = Math.max(1, upi + cash + reserve);
+    const upiPercent = Math.round((upi / t) * 100);
+    const cashPercent = Math.round((cash / t) * 100);
     return {
       upi,
-      upiPercent: Math.round((upi / t) * 100),
+      upiPercent,
       cash,
-      cashPercent: Math.round((cash / t) * 100),
+      cashPercent,
       reserve,
-      reservePercent: Math.max(0, 100 - Math.round((upi / t) * 100) - Math.round((cash / t) * 100)),
+      reservePercent: Math.max(0, 100 - upiPercent - cashPercent),
     };
-  }, [expenses, totalSpent]);
+  }, [expenses]);
+
+  const visibleExpenses = useMemo(() => {
+    const filtered = expenses.filter(exp => {
+      const matchesSearch =
+        searchTerm.trim() === '' ||
+        exp.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (exp.notes && exp.notes.toLowerCase().includes(searchTerm.toLowerCase()));
+      const matchesCat = categoryFilter === 'All' || exp.category === categoryFilter;
+      const isCash = isCashPaymentMethod(exp.paymentMethod);
+      const matchesPayment =
+        paymentMethodFilter === 'All' ||
+        (paymentMethodFilter === 'Cash' && isCash) ||
+        (paymentMethodFilter === 'UPI' && !isCash);
+      return matchesSearch && matchesCat && matchesPayment;
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (expenseSortBy === 'date_asc') {
+        return (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || '');
+      }
+      if (expenseSortBy === 'amount_desc') {
+        return (Number(b.amount) || 0) - (Number(a.amount) || 0);
+      }
+      if (expenseSortBy === 'amount_asc') {
+        return (Number(a.amount) || 0) - (Number(b.amount) || 0);
+      }
+      if (expenseSortBy === 'category') {
+        return (a.category || '').localeCompare(b.category || '') || (b.date || '').localeCompare(a.date || '');
+      }
+      // default: date_desc
+      return (b.date || '').localeCompare(a.date || '') || (b.time || '').localeCompare(a.time || '');
+    });
+  }, [expenses, searchTerm, categoryFilter, paymentMethodFilter, expenseSortBy]);
 
   // Category Breakdown for Donut Chart & List
   const categoryStats = useMemo(() => {
@@ -616,23 +663,43 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
   // Handlers
   const [showExportModal, setShowExportModal] = useState(false);
 
-  const exportSummary = useMemo(
-    () => ({
-      totalBudget: Number(budgetCalc?.totalBudget || trip?.totalBudget || 0),
+  const activeExportExpenses = exportExpensesOverride ?? expenses;
+
+  const exportSummary = useMemo(() => {
+    const totalBudgetVal = Number(budgetCalc?.totalBudget || trip?.totalBudget || 0);
+    if (exportExpensesOverride) {
+      const filteredSpent = exportExpensesOverride
+        .filter(e => !e.isCashInflow)
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      return {
+        totalBudget: totalBudgetVal,
+        totalSpent: filteredSpent,
+        remainingBalance: Math.max(0, totalBudgetVal - filteredSpent),
+      };
+    }
+    return {
+      totalBudget: totalBudgetVal,
       totalSpent: Number(budgetCalc?.totalSpent || 0),
       remainingBalance: Number(budgetCalc?.availableBudget ?? Math.max(0, (trip?.totalBudget || 0) - (budgetCalc?.totalSpent || 0))),
-    }),
-    [budgetCalc, trip?.totalBudget]
-  );
+    };
+  }, [budgetCalc, trip?.totalBudget, exportExpensesOverride]);
+
+  const formatExportToast = (mode: string, label: string) => {
+    if (mode === 'shared') return `${label} ready to save/share`;
+    if (mode === 'downloaded') return `${label} downloaded`;
+    return `Saved to ${mode}`;
+  };
 
   const handleExportCSV = async () => {
     try {
-      const csv = generateExpensesCSV(expenses);
+      const csv = generateExpensesCSV(activeExportExpenses);
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const filename = `Expenses-${(trip.title || 'Trip').replace(/\s+/g, '_')}.csv`;
+      const suffix = exportExpensesOverride ? '-Sorted' : '';
+      const filename = `Expenses${suffix}-${(trip.title || 'Trip').replace(/\s+/g, '_')}.csv`;
       const mode = await downloadOrShareFile(blob, filename, 'text/csv');
       setShowExportModal(false);
-      showToast(mode === 'shared' ? 'Expenses CSV ready to save/share' : 'Expenses CSV downloaded');
+      setExportExpensesOverride(null);
+      showToast(formatExportToast(mode, 'Expenses CSV'));
     } catch {
       showToast('Could not export CSV');
     }
@@ -640,11 +707,13 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
 
   const handleExportPDF = async () => {
     try {
-      const blob = buildBudgetPdfBlob(trip, expenses, exportSummary);
-      const filename = `Budget-Report-${(trip.title || 'Trip').replace(/\s+/g, '_')}.pdf`;
+      const blob = buildBudgetPdfBlob(trip, activeExportExpenses, exportSummary);
+      const suffix = exportExpensesOverride ? '-Sorted' : '';
+      const filename = `Budget-Report${suffix}-${(trip.title || 'Trip').replace(/\s+/g, '_')}.pdf`;
       const mode = await downloadOrShareFile(blob, filename, 'application/pdf');
       setShowExportModal(false);
-      showToast(mode === 'shared' ? 'PDF report ready to save/share' : 'PDF report downloaded');
+      setExportExpensesOverride(null);
+      showToast(formatExportToast(mode, 'PDF report'));
     } catch {
       showToast('Could not export PDF');
     }
@@ -652,11 +721,13 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
 
   const handleExportExcel = async () => {
     try {
-      const blob = buildBudgetExcelBlob(trip, expenses, exportSummary);
-      const filename = `Budget-Report-${(trip.title || 'Trip').replace(/\s+/g, '_')}.xls`;
+      const blob = buildBudgetExcelBlob(trip, activeExportExpenses, exportSummary);
+      const suffix = exportExpensesOverride ? '-Sorted' : '';
+      const filename = `Budget-Report${suffix}-${(trip.title || 'Trip').replace(/\s+/g, '_')}.xls`;
       const mode = await downloadOrShareFile(blob, filename, 'application/vnd.ms-excel');
       setShowExportModal(false);
-      showToast(mode === 'shared' ? 'Excel file ready to save/share' : 'Excel file downloaded');
+      setExportExpensesOverride(null);
+      showToast(formatExportToast(mode, 'Excel file'));
     } catch {
       showToast('Could not export Excel');
     }
@@ -1755,32 +1826,88 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             </div>
           </div>
 
-          {/* Expenses Count and Quick Add */}
-          <div className="flex items-center justify-between px-1">
+          {/* Sort & Payment Mode Filter Bar */}
+          <div className="bg-white rounded-2xl p-3 border border-gray-100 shadow-xs flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] font-bold text-gray-500 mr-1">Mode:</span>
+              {(
+                [
+                  { id: 'All', label: 'All Modes' },
+                  { id: 'Cash', label: 'Hand Cash' },
+                  { id: 'UPI', label: 'Online / UPI' },
+                ] as const
+              ).map(pm => (
+                <button
+                  key={pm.id}
+                  type="button"
+                  onClick={() => setPaymentMethodFilter(pm.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                    paymentMethodFilter === pm.id
+                      ? 'bg-emerald-700 text-white shadow-xs'
+                      : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
+                  }`}
+                >
+                  {pm.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="expense-sort-select" className="text-[11px] font-bold text-gray-500">
+                Sort:
+              </label>
+              <select
+                id="expense-sort-select"
+                value={expenseSortBy}
+                onChange={e => setExpenseSortBy(e.target.value as typeof expenseSortBy)}
+                className="px-2.5 py-1.5 text-xs font-bold text-[#0B3528] bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-emerald-600"
+              >
+                <option value="date_desc">Date: Newest First</option>
+                <option value="date_asc">Date: Oldest First</option>
+                <option value="amount_desc">Amount: High to Low</option>
+                <option value="amount_asc">Amount: Low to High</option>
+                <option value="category">Category (A–Z)</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Expenses Count, Download Sorted, and Quick Add */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <p className="text-xs font-bold text-gray-600">
-              Showing {expenses.length} expenses | Total Spent:{' '}
-              <span className="text-[#0B3528]">{formatRupee(totalSpent)}</span>
+              Showing {visibleExpenses.length} of {expenses.length} expenses | Filtered Total:{' '}
+              <span className="text-[#0B3528]">
+                {formatRupee(
+                  visibleExpenses
+                    .filter(e => !e.isCashInflow)
+                    .reduce((sum, e) => sum + (Number(e.amount) || 0), 0)
+                )}
+              </span>
             </p>
-            <button
-              type="button"
-              onClick={handleOpenAddForm}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0B3528] text-white text-xs font-bold shadow-sm hover:bg-[#146b51] transition-all"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Expense</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setExportExpensesOverride(visibleExpenses);
+                  setShowExportModal(true);
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 text-[#0B3528] border border-emerald-200 text-xs font-bold shadow-xs hover:bg-emerald-100 transition-all"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download Sorted</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenAddForm}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0B3528] text-white text-xs font-bold shadow-sm hover:bg-[#146b51] transition-all"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Expense</span>
+              </button>
+            </div>
           </div>
 
           {/* Bulk Select All / Modify / Delete */}
           {(() => {
-            const visibleExpenses = expenses.filter(exp => {
-              const matchesSearch =
-                searchTerm.trim() === '' ||
-                exp.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                (exp.notes && exp.notes.toLowerCase().includes(searchTerm.toLowerCase()));
-              const matchesCat = categoryFilter === 'All' || exp.category === categoryFilter;
-              return matchesSearch && matchesCat;
-            });
             return (
               <>
                 <BulkSelectionBar
@@ -2340,14 +2467,19 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setShowExportModal(false)}
+                onClick={() => {
+                  setShowExportModal(false);
+                  setExportExpensesOverride(null);
+                }}
                 className="w-7 h-7 rounded-full bg-gray-100 text-gray-500 hover:text-gray-800 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <p className="text-xs text-gray-500">
-              Choose a format to download or share on your device:
+              {exportExpensesOverride
+                ? `Exporting ${exportExpensesOverride.length} sorted/filtered expense(s). Choose a format:`
+                : `Exporting all ${expenses.length} expense(s). Choose a format:`}
             </p>
             <div className="space-y-2">
               <button

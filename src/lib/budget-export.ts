@@ -154,58 +154,57 @@ export function buildBudgetExcelBlob(
 }
 
 /**
- * Downloads or shares a file reliably across Desktop Web and Mobile / Capacitor WebView.
+ * Downloads or saves a file reliably to Device Downloads on Android APK and Desktop Web.
  */
 export async function downloadOrShareFile(
   blob: Blob,
   filename: string,
   mimeType: string
-): Promise<'shared' | 'downloaded'> {
-  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
-    try {
-      const file = new File([blob], filename, { type: mimeType });
-      const canShareFiles =
-        typeof (navigator as any).canShare === 'function'
-          ? (navigator as any).canShare({ files: [file] })
-          : isCapacitorNative();
-      if (canShareFiles) {
-        await navigator.share({ files: [file], title: filename });
-        return 'shared';
-      }
-    } catch (err: any) {
-      if (err?.name === 'AbortError') return 'shared';
-      // Fall through to anchor download
-    }
-  }
-
-  // On Capacitor WebView where blob: downloads may fail, use FileReader data URL fallback
-  if (isCapacitorNative() && typeof FileReader !== 'undefined') {
-    const dataUrl = await new Promise<string>((resolve, reject) => {
+): Promise<'shared' | 'downloaded' | string> {
+  // 1. Android Capacitor Native Bridge -> Save directly to Downloads/NIKDHARA in File Manager
+  const nativeBridge = typeof window !== 'undefined' ? (window as any).NikdharaNativeDownloader : undefined;
+  if (nativeBridge && typeof nativeBridge.saveToDownloads === 'function') {
+    const base64Data = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onload = () => {
+        const result = String(reader.result || '');
+        const commaIdx = result.indexOf(',');
+        resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+      };
       reader.onerror = reject;
       reader.readAsDataURL(blob);
     });
-    const link = document.createElement('a');
-    link.href = dataUrl;
-    link.download = filename;
-    link.target = '_blank';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const res: string = nativeBridge.saveToDownloads(base64Data, filename, mimeType);
+    if (res && res.startsWith('OK:')) {
+      return res.slice(3);
+    }
+  }
+
+  // 2. Desktop / Web Browser -> Direct Blob download into browser Downloads folder
+  if (!isCapacitorNative() && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }
     return 'downloaded';
   }
 
-  const url = URL.createObjectURL(blob);
-  try {
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  // 3. Fallback share sheet if running in a WebView without native bridge
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+    try {
+      const file = new File([blob], filename, { type: mimeType });
+      await navigator.share({ files: [file], title: filename });
+      return 'shared';
+    } catch {}
   }
+
   return 'downloaded';
 }

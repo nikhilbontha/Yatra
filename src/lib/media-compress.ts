@@ -88,8 +88,8 @@ export async function compressMediaFile(
   }
 
   if (isVid) {
-    // Skip browser <video> decoder for videos > 5 MB during upload to completely eliminate Chrome GPU/decoder Out-of-Memory
-    if (originalBytes > 5 * 1024 * 1024) {
+    // Extract lightweight 480px poster thumbnail + duration cleanly (guard >50 MB files against OOM)
+    if (originalBytes > 50 * 1024 * 1024) {
       const thumbBytes = 24000;
       const savingsPercent =
         originalBytes > 0
@@ -106,7 +106,6 @@ export async function compressMediaFile(
       };
     }
 
-    // Extract video poster thumbnail + duration cleanly for smaller videos (<=25 MB)
     const objectUrl = URL.createObjectURL(file);
     const video = document.createElement('video');
     try {
@@ -117,37 +116,48 @@ export async function compressMediaFile(
           settled = true;
           clearTimeout(timer);
           video.onloadedmetadata = null;
+          video.onloadeddata = null;
           video.onseeked = null;
           video.onerror = null;
           resolve({ thumb, duration });
         };
 
-        const timer = setTimeout(() => finish('', '00:30'), 4500);
+        const timer = setTimeout(() => finish('', 'Video'), 5000);
         video.preload = 'metadata';
         video.muted = true;
         video.playsInline = true;
         video.src = objectUrl;
 
+        const captureFrame = (durationStr: string) => {
+          try {
+            const thumb = renderScaledCanvas(
+              video,
+              video.videoWidth || 640,
+              video.videoHeight || 360,
+              480,
+              0.72
+            );
+            finish(thumb, durationStr);
+          } catch {
+            finish('', durationStr);
+          }
+        };
+
         video.onloadedmetadata = () => {
           const secs = Math.max(0, Math.round(video.duration || 0));
           const mm = String(Math.floor(secs / 60)).padStart(2, '0');
           const ss = String(secs % 60).padStart(2, '0');
-          const durationStr = `${mm}:${ss}`;
-
-          video.currentTime = Math.min(1, (video.duration || 1) * 0.1);
-          video.onseeked = () => {
-            const thumb = renderScaledCanvas(
-              video,
-              video.videoWidth || 1280,
-              video.videoHeight || 720,
-              720,
-              0.8
-            );
-            finish(thumb, durationStr);
-          };
+          const durationStr = secs > 0 ? `${mm}:${ss}` : 'Video';
+          const seekTarget = secs > 1 ? Math.min(1, video.duration * 0.1) : 0;
+          if (seekTarget > 0) {
+            video.currentTime = seekTarget;
+            video.onseeked = () => captureFrame(durationStr);
+          } else {
+            video.onloadeddata = () => captureFrame(durationStr);
+          }
         };
 
-        video.onerror = () => finish('', '00:30');
+        video.onerror = () => finish('', 'Video');
       });
 
       const thumbBytes = meta.thumb ? estimateDataUrlBytes(meta.thumb) : 32000;
@@ -156,13 +166,26 @@ export async function compressMediaFile(
           ? Math.max(0, Math.min(99, Math.round(((originalBytes - thumbBytes) / originalBytes) * 100)))
           : 0;
 
+      // For smaller videos (<= 8 MB), also keep playable data URL if local server is offline
+      let playableDataUrl = meta.thumb || '';
+      if (originalBytes <= 8 * 1024 * 1024 && typeof FileReader !== 'undefined') {
+        try {
+          playableDataUrl = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : meta.thumb || '');
+            reader.onerror = () => resolve(meta.thumb || '');
+            reader.readAsDataURL(file);
+          });
+        } catch {}
+      }
+
       return {
         mediaType: 'video',
         originalBytes,
         optimizedBytes: thumbBytes,
         savingsPercent,
         thumbnailUrl: meta.thumb || '',
-        optimizedDataUrl: meta.thumb || '',
+        optimizedDataUrl: playableDataUrl,
         videoDuration: meta.duration,
       };
     } finally {

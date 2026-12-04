@@ -5,7 +5,7 @@ import { TicketsView } from '@/components/views/TicketsView';
 import { DocumentsView } from '@/components/views/DocumentsView';
 import { ChecklistsView } from '@/components/views/ChecklistsView';
 import { BudgetView } from '@/components/views/BudgetView';
-import { ItineraryView } from '@/components/views/ItineraryView';
+import { ItineraryView, resolveDayImage } from '@/components/views/ItineraryView';
 import { MyTripsLandingView } from '@/components/views/MyTripsLandingView';
 import { MyTripsView } from '@/components/views/MyTripsView';
 import { TripOverviewView } from '@/components/views/TripOverviewView';
@@ -13,7 +13,8 @@ import { TripMemoriesView } from '@/components/views/TripMemoriesView';
 import { DocumentViewerModal } from '@/components/modals/DocumentViewerModal';
 import { syncTicketExpense } from '@/utils/autoExpenseSync';
 import { formatRecordForPostgres, hasMeaningfulTripDifference } from '@/lib/sync';
-import { buildBudgetPdfBlob, buildBudgetExcelBlob } from '@/lib/budget-export';
+import { buildBudgetPdfBlob, buildBudgetExcelBlob, downloadOrShareFile } from '@/lib/budget-export';
+import { encodeMemoryContent, parseMemoryMeta, groupMemoriesByDay } from '@/lib/memories-helpers';
 import { calculateBudget } from '@/lib/calculations';
 import { resolveStation } from '@/lib/tickets-helper';
 import {
@@ -253,6 +254,15 @@ describe('Real-Time Verification of All 20 Reported Fixes', () => {
     );
     expect(listHtml).toContain('Upload Cover');
     expect(listHtml).toContain('Auto HD');
+    expect(listHtml).toContain('Auto-Assign Covers');
+    expect(listHtml).toContain('Change cover for Day 3');
+
+    const staleBlobDay = {
+      ...TAMIL_NADU_2026_DAYS[4],
+      imageUrl: 'blob:http://localhost:3000/expired-id',
+      title: 'Villupuram → Arunachaleswarar & 14 km Girivalam',
+    };
+    expect(resolveDayImage(staleBlobDay, TAMIL_NADU_TRIP_ID)).toBe('/images/covers/india-temples.jpg');
 
     const detailsHtml = renderToStaticMarkup(
       <ItineraryView
@@ -354,6 +364,26 @@ describe('Real-Time Verification of All 20 Reported Fixes', () => {
     );
 
     expect(html).toContain('Select Multiple');
+    expect(html).toContain('Daily Travel Memories');
+    expect(html).toContain('Bulk Upload (150+)');
+    expect(html).toContain('Scrapbook');
+    expect(html).toContain('India Map');
+    expect(html).toContain('AI Stories');
+    expect(html).toContain('Recently Deleted');
+
+    const encoded = encodeMemoryContent('Sacred darshan', {
+      mood: 'Spiritual',
+      people: 'Family',
+      isHighlight: true,
+      timelineEvents: [{ id: 't1', time: '06:00 AM', title: 'Temple Bath' }],
+    });
+    const decoded = parseMemoryMeta({ ...notes[0], content: encoded });
+    expect(decoded.cleanContent).toBe('Sacred darshan');
+    expect(decoded.meta.mood).toBe('Spiritual');
+    expect(decoded.meta.timelineEvents?.[0].title).toBe('Temple Bath');
+
+    const dayGroups = groupMemoriesByDay(notes, TAMIL_NADU_2026_DAYS);
+    expect(dayGroups.find((g) => g.day.dayNumber === 3)?.hasMemories).toBe(true);
   });
 
   it('Sync: formatRecordForPostgres("trips") omits unsupported status column and hasMeaningfulTripDifference detects status changes', () => {
@@ -361,5 +391,88 @@ describe('Real-Time Verification of All 20 Reported Fixes', () => {
     const pg = formatRecordForPostgres('trips', completedTrip, 'user-123');
     expect((pg as any).status).toBeUndefined();
     expect(hasMeaningfulTripDifference(TAMIL_NADU_2026_TRIP, completedTrip)).toBe(true);
+  });
+
+  it('BudgetView: Payment Modes Spent uses real Hand Cash vs UPI totals with Other category counted in Cash and zero fake fallback', () => {
+    const cashHeavyExpenses: Expense[] = [
+      {
+        id: 'exp-cash-other',
+        tripId: TAMIL_NADU_TRIP_ID,
+        date: '2026-12-01',
+        title: 'Temple Auto & Pooja',
+        amount: 3000,
+        category: 'Other',
+        paymentMethod: 'Cash',
+        isCashInflow: false,
+        createdAt: '2026-12-01T00:00:00Z',
+        updatedAt: '2026-12-01T00:00:00Z',
+      },
+      {
+        id: 'exp-upi-food',
+        tripId: TAMIL_NADU_TRIP_ID,
+        date: '2026-12-01',
+        title: 'Lunch',
+        amount: 1000,
+        category: 'Food',
+        paymentMethod: 'UPI',
+        isCashInflow: false,
+        createdAt: '2026-12-01T00:00:00Z',
+        updatedAt: '2026-12-01T00:00:00Z',
+      },
+    ];
+
+    const html = renderToStaticMarkup(
+      <BudgetView
+        trip={{ ...TAMIL_NADU_2026_TRIP, totalBudget: 10000, openingCash: 5000, totalUpiAmount: 5000 }}
+        expenses={cashHeavyExpenses}
+        budgetCalc={calculateBudget({ ...TAMIL_NADU_2026_TRIP, totalBudget: 10000, openingCash: 5000, totalUpiAmount: 5000 }, cashHeavyExpenses)}
+        onAddExpense={vi.fn()}
+        onEditExpense={vi.fn()}
+        onDeleteExpense={vi.fn()}
+        onEditTripSettings={vi.fn()}
+      />
+    );
+
+    expect(html).toContain('₹3,000');
+    expect(html).toContain('75%');
+    expect(html).toContain('25%');
+
+    const emptyHtml = renderToStaticMarkup(
+      <BudgetView
+        trip={{ ...TAMIL_NADU_2026_TRIP, totalBudget: 10000 }}
+        expenses={[]}
+        budgetCalc={calculateBudget({ ...TAMIL_NADU_2026_TRIP, totalBudget: 10000 }, [])}
+        onAddExpense={vi.fn()}
+        onEditExpense={vi.fn()}
+        onDeleteExpense={vi.fn()}
+        onEditTripSettings={vi.fn()}
+      />
+    );
+    expect(emptyHtml).not.toContain('67%');
+    expect(emptyHtml).not.toContain('24%');
+  });
+
+  it('budget-export: downloadOrShareFile saves directly via Android NikdharaNativeDownloader bridge', async () => {
+    const saveToDownloads = vi.fn().mockReturnValue('OK:Downloads/NIKDHARA/Budget-Report.pdf');
+    const origWindow = (globalThis as any).window;
+    const origFileReader = (globalThis as any).FileReader;
+    (globalThis as any).window = { NikdharaNativeDownloader: { saveToDownloads } };
+    (globalThis as any).FileReader = class MockFileReader {
+      result = 'data:application/pdf;base64,JVBERi0xLjQ=';
+      onload: (() => void) | null = null;
+      onerror: ((err: unknown) => void) | null = null;
+      readAsDataURL() {
+        this.onload?.();
+      }
+    };
+
+    try {
+      const result = await downloadOrShareFile(new Blob(['%PDF-1.4'], { type: 'application/pdf' }), 'Budget-Report.pdf', 'application/pdf');
+      expect(saveToDownloads).toHaveBeenCalledWith('JVBERi0xLjQ=', 'Budget-Report.pdf', 'application/pdf');
+      expect(result).toBe('Downloads/NIKDHARA/Budget-Report.pdf');
+    } finally {
+      (globalThis as any).window = origWindow;
+      (globalThis as any).FileReader = origFileReader;
+    }
   });
 });

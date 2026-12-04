@@ -3,33 +3,37 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AccommodationStay, ItineraryDay, NoteCategory, Place, Trip, TripNote } from '@/types/trip';
 import {
+  ArrowDown,
+  ArrowUp,
+  BookOpen,
+  Calendar,
   Camera,
   Check,
   CheckSquare,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
-  Cloud,
+  Compass,
   Download,
   Edit3,
   Film,
-  HardDrive,
   Heart,
   Image as ImageIcon,
   Layers,
+  LayoutGrid,
   Loader2,
   MapPin,
-  MoreHorizontal,
   Play,
   Plus,
+  RotateCcw,
   Search,
   Share2,
-  SlidersHorizontal,
   Sparkles,
   Star,
   Trash2,
   Upload,
+  Users,
+  Utensils,
   X,
 } from 'lucide-react';
 import {
@@ -42,8 +46,23 @@ import {
   uploadOriginalMediaToServer,
 } from '@/lib/media-compress';
 import { generateUUID } from '@/lib/uuid';
-import { resolveLocalMediaUrl } from '@/lib/local-sync';
 import { BulkSelectionBar } from '@/components/BulkSelectionBar';
+import { downloadOrShareFile } from '@/lib/budget-export';
+import {
+  DailyTimelineEntry,
+  MemoryMood,
+  buildMemoryBookPdfBlob,
+  encodeMemoryContent,
+  generateSmartTravelStory,
+  getMemoryThumbSrc,
+  getMemoryViewerSrc,
+  groupMemoriesByDay,
+  groupMemoriesByPlace,
+  groupMemoriesByTimePeriod,
+  inferMediaType,
+  parseMemoryMeta,
+} from '@/lib/memories-helpers';
+import { MemoriesScrapbookTab } from './MemoriesScrapbookTab';
 
 export interface TripMemoriesViewProps {
   trip: Trip;
@@ -86,3458 +105,2069 @@ export interface TripMemoriesViewProps {
   onSync?: () => void;
 }
 
-type MemoryFilterTab =
+type MemorySectionTab =
+  | 'overview'
+  | 'daily'
   | 'all'
-  | 'photos'
-  | 'videos'
-  | 'places'
-  | 'trip-images'
-  | 'albums'
-  | 'highlights'
+  | 'timeline'
+  | 'collections'
+  | 'scrapbook'
+  | 'map'
   | 'favorites'
-  | 'timeline';
+  | 'ai-stories'
+  | 'trash';
 
-type MemoryAlbumId = 'all' | 'temples' | 'places' | 'food' | 'travel' | 'people';
-type SortMode = 'newest' | 'oldest' | 'day' | 'favorites';
+type GalleryLayout = 'grid' | 'masonry' | 'album';
+type MemoryAlbumId = 'temples' | 'places' | 'food' | 'travel' | 'people';
 
-const ALBUM_CARDS: {
-  id: MemoryAlbumId;
-  label: string;
-  image: string;
+const SECTION_TABS: { id: MemorySectionTab; label: string }[] = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'daily', label: 'Daily Journal' },
+  { id: 'all', label: 'All Memories' },
+  { id: 'timeline', label: 'Timeline' },
+  { id: 'collections', label: 'Collections' },
+  { id: 'scrapbook', label: 'Scrapbook' },
+  { id: 'map', label: 'India Map' },
+  { id: 'favorites', label: 'Favourites' },
+  { id: 'ai-stories', label: 'AI Stories' },
+  { id: 'trash', label: 'Recently Deleted' },
+];
+
+const BUILTIN_COLLECTIONS: {
+  id: string;
+  album: MemoryAlbumId;
+  title: string;
+  subtitle: string;
+  cover: string;
 }[] = [
-  { id: 'all', label: 'All Memories', image: '/images/flow/card1-photo.jpg' },
-  { id: 'temples', label: 'Temples', image: '/images/places/tn-rameswaram-ramanathaswamy.jpg' },
-  { id: 'places', label: 'Places', image: '/images/memories/places-scenic.jpg' },
-  { id: 'food', label: 'Food', image: '/images/memories/food-prasad.jpg' },
-  { id: 'travel', label: 'Travel', image: '/images/flow/ticket_train_engine.jpg' },
-  { id: 'people', label: 'People', image: '/images/memories/people-travelers.jpg' },
+  {
+    id: 'col-temples',
+    album: 'temples',
+    title: 'Temple Journeys',
+    subtitle: 'Spiritual darshans & sacred architecture',
+    cover: '/images/covers/india-temples.jpg',
+  },
+  {
+    id: 'col-places',
+    album: 'places',
+    title: 'Mountain & Nature Diaries',
+    subtitle: 'Landscapes, rivers & scenic views',
+    cover: '/images/covers/india-nature.jpg',
+  },
+  {
+    id: 'col-travel',
+    album: 'travel',
+    title: 'Journey Moments',
+    subtitle: 'Trains, roads & stations',
+    cover: '/images/covers/india-heritage.jpg',
+  },
+  {
+    id: 'col-food',
+    album: 'food',
+    title: 'Food & Prasad',
+    subtitle: 'Local meals & temple prasadam',
+    cover: '/images/memories/food-prasad.jpg',
+  },
+  {
+    id: 'col-people',
+    album: 'people',
+    title: 'Travel Companions',
+    subtitle: 'Family & group portraits',
+    cover: '/images/memories/people-travelers.jpg',
+  },
 ];
 
-const SAMPLE_MEMORIES = [
-  '/images/places/somnath-jyotirlinga.jpg',
-  '/images/places/mahakaleshwar-jyotirlinga.jpg',
-  '/images/places/trimbakeshwar-jyotirlinga.jpg',
-  '/images/places/bhimashankar-jyotirlinga.jpg',
-  '/images/places/dwarka-gomti-ghat.jpg',
-  '/images/flow/recent-kedarnath-clean.jpg',
-];
-
-function inferAlbum(note: TripNote): Exclude<MemoryAlbumId, 'all'> {
-  if (note.memoryAlbum) return note.memoryAlbum;
-  const text = `${note.title} ${note.content} ${note.location || ''} ${note.category || ''}`.toLowerCase();
-  if (text.includes('temple') || text.includes('jyotirlinga') || text.includes('darshan') || text.includes('aarti')) {
-    return 'temples';
-  }
-  if (text.includes('food') || text.includes('prasad') || text.includes('meal') || text.includes('dinner')) {
-    return 'food';
-  }
-  if (text.includes('train') || text.includes('bus') || text.includes('flight') || text.includes('travel') || text.includes('route')) {
-    return 'travel';
-  }
-  if (text.includes('family') || text.includes('group') || text.includes('friend') || text.includes('people')) {
-    return 'people';
-  }
-  return 'places';
-}
-
-function inferMediaType(note: TripNote): 'photo' | 'video' | 'story' {
-  if (note.mediaType) return note.mediaType;
-  if (note.mediaDataUrl?.startsWith('data:video/') || note.videoDuration || note.tags?.includes('video')) {
-    return 'video';
-  }
-  if ((note.photos && note.photos.length > 0) || note.mediaDataUrl || note.thumbnailUrl) return 'photo';
-  return 'story';
-}
-
-function isStockPlaceImage(url?: string): boolean {
-  if (!url) return false;
-  return (
-    url.startsWith('/images/places/') ||
-    url.startsWith('/images/flow/') ||
-    url.startsWith('/images/memories/') ||
-    url.includes('temple-hero')
-  );
-}
-
-function resolveGalleryThumb(note: TripNote, _index: number): string {
-  const isVid = inferMediaType(note) === 'video';
-  if (
-    note.mediaDataUrl &&
-    !note.mediaDataUrl.startsWith('data:video/') &&
-    !note.localDeleted &&
-    !(isVid && isStockPlaceImage(note.mediaDataUrl))
-  ) {
-    return note.mediaDataUrl;
-  }
-  if (note.photos && note.photos.length > 0 && !note.localDeleted) {
-    return note.photos[0];
-  }
-  if (note.thumbnailUrl && !(isVid && isStockPlaceImage(note.thumbnailUrl))) {
-    return note.thumbnailUrl;
-  }
-  if (!isVid && note.originalMediaUrl && !note.originalMediaUrl.startsWith('data:video/')) {
-    return resolveLocalMediaUrl(note.originalMediaUrl);
-  }
-  return '';
-}
-
-function resolveViewerMedia(note: TripNote, index: number): { src: string; isOriginal: boolean } {
-  const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-  if (isOnline && note.originalMediaUrl) {
-    return { src: resolveLocalMediaUrl(note.originalMediaUrl), isOriginal: true };
-  }
-  if (note.mediaDataUrl && !note.localDeleted) {
-    return { src: note.mediaDataUrl, isOriginal: false };
-  }
-  if (note.photos && note.photos.length > 0 && !note.localDeleted) {
-    return { src: note.photos[0], isOriginal: false };
-  }
-  return { src: resolveGalleryThumb(note, index), isOriginal: false };
-}
-
-const videoThumbCache = new Map<string, string>();
-let videoThumbQueue: Promise<void> = Promise.resolve();
-
-function enqueueVideoThumbnail(videoUrl: string): Promise<string> {
-  if (!videoUrl || typeof document === 'undefined') return Promise.resolve('');
-  const cached = videoThumbCache.get(videoUrl);
-  if (cached !== undefined) return Promise.resolve(cached);
-
-  return new Promise<string>((resolve) => {
-    videoThumbQueue = videoThumbQueue
-      .then(
-        () =>
-          new Promise<void>((done) => {
-            const again = videoThumbCache.get(videoUrl);
-            if (again !== undefined) {
-              resolve(again);
-              done();
-              return;
-            }
-            const video = document.createElement('video');
-            let settled = false;
-            const finish = (dataUrl: string) => {
-              if (settled) return;
-              settled = true;
-              clearTimeout(timer);
-              video.onloadeddata = null;
-              video.onseeked = null;
-              video.onerror = null;
-              try {
-                video.pause();
-                video.removeAttribute('src');
-                video.load();
-              } catch {}
-              if (videoThumbCache.size > 200) {
-                const firstKey = videoThumbCache.keys().next().value;
-                if (firstKey) videoThumbCache.delete(firstKey);
-              }
-              videoThumbCache.set(videoUrl, dataUrl);
-              resolve(dataUrl);
-              setTimeout(done, 30);
-            };
-
-            const timer = setTimeout(() => finish(''), 3500);
-            video.preload = 'metadata';
-            video.muted = true;
-            video.playsInline = true;
-            video.crossOrigin = 'anonymous';
-            video.src = videoUrl;
-
-            video.onloadedmetadata = () => {
-              const target = Math.min(0.8, Math.max(0.1, (video.duration || 1) * 0.1));
-              try {
-                video.currentTime = target;
-              } catch {
-                finish('');
-              }
-            };
-
-            video.onseeked = () => {
-              try {
-                const w = video.videoWidth || 320;
-                const h = video.videoHeight || 180;
-                const scale = Math.min(1, 320 / Math.max(w, h));
-                const cw = Math.max(1, Math.round(w * scale));
-                const ch = Math.max(1, Math.round(h * scale));
-                const canvas = document.createElement('canvas');
-                canvas.width = cw;
-                canvas.height = ch;
-                const ctx = canvas.getContext('2d');
-                if (ctx) {
-                  ctx.drawImage(video, 0, 0, cw, ch);
-                  finish(canvas.toDataURL('image/jpeg', 0.65));
-                  return;
-                }
-              } catch {}
-              finish('');
-            };
-
-            video.onerror = () => finish('');
-          })
-      )
-      .catch(() => resolve(''));
-  });
-}
-
-const MemoryCardThumb: React.FC<{
-  note: TripNote;
-  index: number;
-  showTitlePlaceholder?: boolean;
-}> = ({ note, index, showTitlePlaceholder = false }) => {
-  const initialSrc = resolveGalleryThumb(note, index);
-  const isVid = inferMediaType(note) === 'video';
-  const [src, setSrc] = useState<string>(initialSrc);
-  const [triedOriginal, setTriedOriginal] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setSrc(resolveGalleryThumb(note, index));
-    setTriedOriginal(false);
-    setFailed(false);
-  }, [note.id, note.mediaDataUrl, note.thumbnailUrl, note.originalMediaUrl, index]);
-
-  useEffect(() => {
-    const videoSourceUrl = note.originalMediaUrl
-      ? resolveLocalMediaUrl(note.originalMediaUrl)
-      : note.mediaDataUrl?.startsWith('data:video/')
-      ? note.mediaDataUrl
-      : '';
-    if (!isVid || src || !videoSourceUrl || typeof IntersectionObserver === 'undefined') {
-      return;
-    }
-    const cached = videoThumbCache.get(videoSourceUrl);
-    if (cached) {
-      setSrc(cached);
-      return;
-    }
-    const el = containerRef.current;
-    if (!el) return;
-    let active = true;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          observer.disconnect();
-          enqueueVideoThumbnail(videoSourceUrl).then((captured) => {
-            if (active && captured) setSrc(captured);
-          });
-        }
-      },
-      { rootMargin: '120px' }
-    );
-    observer.observe(el);
-    return () => {
-      active = false;
-      observer.disconnect();
-    };
-  }, [isVid, src, note.originalMediaUrl, note.mediaDataUrl]);
-
-  return (
-    <div ref={containerRef} className="w-full h-full">
-      {src && !failed ? (
-        <img
-          src={src}
-          alt={note.title}
-          loading="lazy"
-          decoding="async"
-          onError={() => {
-            const resolvedOrig = resolveLocalMediaUrl(note.originalMediaUrl);
-            if (!isVid && !triedOriginal && resolvedOrig && resolvedOrig !== src) {
-              setTriedOriginal(true);
-              setSrc(resolvedOrig);
-            } else {
-              setFailed(true);
-            }
-          }}
-          className="w-full h-full object-cover"
-        />
-      ) : (
-        <div className="w-full h-full bg-gradient-to-br from-[#0c4030] via-[#133b2e] to-stone-900 flex flex-col items-center justify-center p-2 text-center">
-          {isVid ? (
-            <Film className="w-5 h-5 text-amber-300/80" />
-          ) : (
-            <ImageIcon className="w-5 h-5 text-amber-300/70" />
-          )}
-          {showTitlePlaceholder && (
-            <span className="text-[10px] font-bold text-white/80 line-clamp-1 px-2 mt-1">
-              {note.title}
-            </span>
-          )}
-        </div>
-      )}
-    </div>
-  );
-};
+const MOOD_OPTIONS: MemoryMood[] = ['Happy', 'Peaceful', 'Emotional', 'Spiritual', 'Adventurous'];
 
 export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   trip,
   days = [],
   places = [],
-  accommodations = [],
-  notes = [],
+  notes,
   onSaveNote,
   onSaveNotesBatch,
   onDeleteNote,
-  onUpdateTripCover,
   onOpenTripSwitcher,
-  onSync,
 }) => {
-  const [activeTab, setActiveTab] = useState<MemoryFilterTab>('all');
-  const [activeAlbum, setActiveAlbum] = useState<MemoryAlbumId>('all');
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<MemorySectionTab>('overview');
+  const [galleryLayout, setGalleryLayout] = useState<GalleryLayout>('grid');
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [sortMode, setSortMode] = useState<SortMode>('newest');
-  const [customAlbums, setCustomAlbums] = useState<string[]>([]);
-  const [selectedCustomAlbum, setSelectedCustomAlbum] = useState<string>('all');
-  const [newAlbumName, setNewAlbumName] = useState('');
+  const [mediaFilter, setMediaFilter] = useState<'all' | 'photo' | 'video' | 'story'>('all');
+  const [albumFilter, setAlbumFilter] = useState<'all' | MemoryAlbumId>('all');
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'trip' | 'personal'>('all');
+  const [selectedDayNum, setSelectedDayNum] = useState<number>(days[0]?.dayNumber || 1);
+  const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
+  const [customCollections, setCustomCollections] = useState<string[]>([]);
+  const [newCollectionName, setNewCollectionName] = useState('');
+  const [selectedMapLocation, setSelectedMapLocation] = useState<string | null>(null);
+
+  // Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-
-  // Add / Edit Modal
-  const [isAddOpen, setIsAddOpen] = useState(false);
-  const [editingMemory, setEditingMemory] = useState<TripNote | null>(null);
-  const [formTitle, setFormTitle] = useState('');
-  const [formContent, setFormContent] = useState('');
-  const [formMediaType, setFormMediaType] = useState<'photo' | 'video' | 'story'>('photo');
-  const [formAlbum, setFormAlbum] = useState<Exclude<MemoryAlbumId, 'all'>>('temples');
-  const [formCustomAlbum, setFormCustomAlbum] = useState('');
-  const [formDayId, setFormDayId] = useState<string>('');
-  const [formDate, setFormDate] = useState<string>('');
-  const [formLocation, setFormLocation] = useState('');
-  const [formTags, setFormTags] = useState('');
-  const [formQuality, setFormQuality] = useState<CompressionQuality>('balanced');
-  const [formRawFile, setFormRawFile] = useState<File | null>(null);
-  const [formMediaUrl, setFormMediaUrl] = useState('');
-  const [formThumbUrl, setFormThumbUrl] = useState('');
-  const [formOriginalBytes, setFormOriginalBytes] = useState(0);
-  const [formOptimizedBytes, setFormOptimizedBytes] = useState(0);
-  const [formSavingsPercent, setFormSavingsPercent] = useState(0);
-  const [formVideoDuration, setFormVideoDuration] = useState('01:30');
-  const [formHighlight, setFormHighlight] = useState(false);
-  const [formFavorite, setFormFavorite] = useState(false);
-  const [formSetAsCover, setFormSetAsCover] = useState(false);
-  const [batchPhotos, setBatchPhotos] = useState<File[]>([]);
-  const [batchVideos, setBatchVideos] = useState<File[]>([]);
-  const [pendingRetryBatch, setPendingRetryBatch] = useState<
-    Record<
-      string,
-      {
-        dayId: string;
-        dayNumber: number;
-        location: string;
-        date: string;
-        album: Exclude<MemoryAlbumId, 'all'>;
-        photos: File[];
-        videos: File[];
-      }
-    >
-  >({});
-  const [oversizedWarnings, setOversizedWarnings] = useState<{ name: string; size: number }[]>([]);
-  const [queuePreviewItem, setQueuePreviewItem] = useState<{
-    url: string;
-    kind: 'photo' | 'video';
-    name: string;
-  } | null>(null);
-  const [isCompressing, setIsCompressing] = useState(false);
-
-  const batchPhotoPreviews = useMemo(
-    () => batchPhotos.slice(0, 8).map((file) => ({ file, url: URL.createObjectURL(file) })),
-    [batchPhotos]
-  );
-  const batchVideoPreviews = useMemo(
-    () => batchVideos.map((file) => ({ file, url: URL.createObjectURL(file) })),
-    [batchVideos]
-  );
-  const singleVideoPreviewUrl = useMemo(
-    () => (formRawFile && formMediaType === 'video' ? URL.createObjectURL(formRawFile) : ''),
-    [formRawFile, formMediaType]
-  );
-
-  useEffect(() => {
-    return () => {
-      batchPhotoPreviews.forEach((p) => URL.revokeObjectURL(p.url));
-    };
-  }, [batchPhotoPreviews]);
-
-  useEffect(() => {
-    return () => {
-      batchVideoPreviews.forEach((v) => URL.revokeObjectURL(v.url));
-    };
-  }, [batchVideoPreviews]);
-
-  useEffect(() => {
-    return () => {
-      if (singleVideoPreviewUrl) URL.revokeObjectURL(singleVideoPreviewUrl);
-    };
-  }, [singleVideoPreviewUrl]);
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveProgress, setSaveProgress] = useState<{
-    completed: number;
-    total: number;
-    completedBytes: number;
-    totalBytes: number;
-    currentFile: string;
-    startedAt: number;
-  } | null>(null);
-
-  // Viewer, Safe Delete, Storage Manager
-  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  const [viewerFallbackSrc, setViewerFallbackSrc] = useState<Record<string, string>>({});
-  const [viewerMediaFailed, setViewerMediaFailed] = useState<Record<string, boolean>>({});
-  const [collapsedDayKeys, setCollapsedDayKeys] = useState<Set<string>>(new Set());
-  const toggleDayCollapsed = (key: string) => {
-    setCollapsedDayKeys((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-  const [selectionMode, setSelectionMode] = useState(false);
-  const [selectedMemoryIds, setSelectedMemoryIds] = useState<Set<string>>(new Set());
-  const [bulkEditTarget, setBulkEditTarget] = useState<TripNote[] | null>(null);
-  const [bulkEditDayId, setBulkEditDayId] = useState('');
-  const [bulkEditAlbum, setBulkEditAlbum] = useState<'' | 'temples' | 'places' | 'food' | 'travel' | 'people'>('');
-  const [bulkEditLocation, setBulkEditLocation] = useState('');
-  const [bulkDeleteTargets, setBulkDeleteTargets] = useState<TripNote[] | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<TripNote | null>(null);
-  const [deleteDayTarget, setDeleteDayTarget] = useState<{
-    dayNumber: number;
-    title: string;
-    items: TripNote[];
-  } | null>(null);
-  const [deleteMode, setDeleteMode] = useState<'local' | 'permanent'>('permanent');
-  const [isStorageOpen, setIsStorageOpen] = useState(false);
-  const [downloadMenuMemory, setDownloadMenuMemory] = useState<TripNote | null>(null);
-  const [dayMenuKey, setDayMenuKey] = useState<string | null>(null);
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2600);
   };
 
-  // Strictly isolate memories to the active trip
-  const tripMemories = useMemo(
-    () => notes.filter((n) => !n.tripId || n.tripId === trip.id),
-    [notes, trip.id]
+  // Selection mode
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  // Viewer / Slideshow
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [isSlideshow, setIsSlideshow] = useState(false);
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
   );
 
-  // Storage & Counts Statistics
-  const stats = useMemo(() => {
-    const photosCount = tripMemories.filter((m) => inferMediaType(m) === 'photo').length;
-    const videosCount = tripMemories.filter((m) => inferMediaType(m) === 'video').length;
-    const highlightsCount = tripMemories.filter((m) => m.isPinned || m.isBookmark || m.isImportant).length;
-    const favoritesCount = tripMemories.filter((m) => m.isFavorite).length;
-    const uniquePlaces = new Set(tripMemories.map((m) => (m.location || '').trim()).filter(Boolean));
-    const originalTotal = tripMemories.reduce((sum, m) => sum + (m.originalSizeBytes || 0), 0);
-    const localTotal = tripMemories.reduce(
-      (sum, m) => sum + (m.localDeleted ? 0 : m.optimizedSizeBytes || (m.mediaDataUrl?.length || 0)),
-      0
-    );
-    return {
-      total: tripMemories.length,
-      photos: photosCount,
-      videos: videosCount,
-      places: Math.max(uniquePlaces.size, trip.placesCount || 0),
-      days: days.length || 1,
-      highlights: highlightsCount,
-      favorites: favoritesCount,
-      originalTotal,
-      localTotal,
+  useEffect(() => {
+    const up = () => setIsOnline(true);
+    const down = () => setIsOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
     };
-  }, [tripMemories, trip.placesCount, days.length]);
+  }, []);
 
-  const albumCounts = useMemo(() => {
-    const counts: Record<MemoryAlbumId, number> = {
-      all: tripMemories.length,
-      temples: 0,
-      places: 0,
-      food: 0,
-      travel: 0,
-      people: 0,
-    };
-    for (const m of tripMemories) {
-      counts[inferAlbum(m)] += 1;
+  // Partition active vs trashed notes
+  const { activeMemories, trashedMemories } = useMemo(() => {
+    const active: TripNote[] = [];
+    const trashed: TripNote[] = [];
+    for (const n of notes) {
+      const { meta } = parseMemoryMeta(n);
+      if (n.localDeleted || meta.deletedAt) {
+        trashed.push(n);
+      } else {
+        active.push(n);
+      }
     }
-    return counts;
-  }, [tripMemories]);
+    active.sort((a, b) => (b.date || b.createdAt).localeCompare(a.date || a.createdAt));
+    return { activeMemories: active, trashedMemories: trashed };
+  }, [notes]);
 
-  // Discovered custom albums from memories + created albums
-  const allCustomAlbums = useMemo(() => {
-    const set = new Set<string>(customAlbums);
-    tripMemories.forEach((m) => {
-      if (m.albumName) set.add(m.albumName);
-    });
-    return Array.from(set);
-  }, [customAlbums, tripMemories]);
+  const stats = useMemo(() => {
+    const photos = activeMemories.filter((n) => inferMediaType(n) === 'photo').length;
+    const videos = activeMemories.filter((n) => inferMediaType(n) === 'video').length;
+    const favorites = activeMemories.filter((n) => n.isFavorite || n.isPinned).length;
+    const uniquePlaces = new Set(
+      activeMemories.map((n) => n.location?.trim()).filter(Boolean)
+    ).size;
+    return {
+      total: activeMemories.length,
+      days: days.length,
+      photos,
+      videos,
+      places: Math.max(uniquePlaces, places.filter((p) => p.isVisited).length),
+      favorites,
+    };
+  }, [activeMemories, days.length, places]);
 
-  // Filtered & sorted memories
+  const daySummaries = useMemo(
+    () => groupMemoriesByDay(activeMemories, days),
+    [activeMemories, days]
+  );
+
   const filteredMemories = useMemo(() => {
-    const list = tripMemories.filter((m) => {
-      const mType = inferMediaType(m);
-      const mAlbum = inferAlbum(m);
-
-      if (activeTab === 'photos' && mType !== 'photo') return false;
-      if (activeTab === 'videos' && mType !== 'video') return false;
-      if (activeTab === 'places' && mAlbum !== 'places' && mAlbum !== 'temples') return false;
-      if (activeTab === 'highlights' && !m.isPinned && !m.isBookmark && !m.isImportant) return false;
-      if (activeTab === 'favorites' && !m.isFavorite) return false;
-      if (activeAlbum !== 'all' && mAlbum !== activeAlbum) return false;
-      if (selectedCustomAlbum !== 'all' && m.albumName !== selectedCustomAlbum) return false;
-
+    return activeMemories.filter((n) => {
+      const { cleanContent, meta } = parseMemoryMeta(n);
+      if (mediaFilter !== 'all' && inferMediaType(n) !== mediaFilter) return false;
+      if (albumFilter !== 'all' && (n.memoryAlbum || 'places') !== albumFilter) return false;
+      if (scopeFilter === 'personal' && !meta.isPersonalOnly) return false;
+      if (scopeFilter === 'trip' && meta.isPersonalOnly) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        return (
-          m.title.toLowerCase().includes(q) ||
-          m.content.toLowerCase().includes(q) ||
-          (m.location && m.location.toLowerCase().includes(q)) ||
-          (m.date && m.date.toLowerCase().includes(q)) ||
-          (m.albumName && m.albumName.toLowerCase().includes(q)) ||
-          (m.tags && m.tags.some((t) => t.toLowerCase().includes(q))) ||
-          mAlbum.includes(q)
-        );
+        const hit =
+          (n.title || '').toLowerCase().includes(q) ||
+          cleanContent.toLowerCase().includes(q) ||
+          (n.location || '').toLowerCase().includes(q) ||
+          (n.date || '').toLowerCase().includes(q) ||
+          (n.tags || []).some((t) => t.toLowerCase().includes(q));
+        if (!hit) return false;
       }
       return true;
     });
+  }, [activeMemories, mediaFilter, albumFilter, scopeFilter, searchQuery]);
 
-    return [...list].sort((a, b) => {
-      if (sortMode === 'oldest') {
-        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
-      }
-      if (sortMode === 'day') {
-        return (a.dayNumber || 1) - (b.dayNumber || 1);
-      }
-      if (sortMode === 'favorites') {
-        return Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite));
-      }
-      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
-    });
-  }, [tripMemories, activeTab, activeAlbum, selectedCustomAlbum, searchQuery, sortMode]);
-
-  // Group by Day for Timeline
-  const dayGroups = useMemo(() => {
-    const groups: {
-      key: string;
-      dayNumber: number;
-      title: string;
-      dateLabel: string;
-      items: TripNote[];
-    }[] = [];
-
-    const dayMap = new Map<string, ItineraryDay>();
-    const dayByNumber = new Map<number, ItineraryDay>();
-    days.forEach((d) => {
-      dayMap.set(d.id, d);
-      if (d.dayNumber && !dayByNumber.has(d.dayNumber)) {
-        dayByNumber.set(d.dayNumber, d);
-      }
-    });
-
-    const bucket = new Map<string, TripNote[]>();
-    filteredMemories.forEach((m) => {
-      const matchedDay =
-        (m.dayId ? dayMap.get(m.dayId) : undefined) ||
-        (m.dayNumber ? dayByNumber.get(m.dayNumber) : undefined);
-      const key = matchedDay ? matchedDay.id : `day-${m.dayNumber || 1}`;
-      if (!bucket.has(key)) bucket.set(key, []);
-      bucket.get(key)!.push(m);
-    });
-
-    bucket.forEach((items, key) => {
-      const d = dayMap.get(key);
-      const dayNumber = d?.dayNumber || items[0]?.dayNumber || 1;
-      const itemLocation = items.find(
-        (x) => x.location && !/^day\s*\d+$/i.test(x.location.trim())
-      )?.location;
-      const dayTitleClean =
-        d?.title && !/^day\s*\d+$/i.test(d.title.trim()) ? d.title : undefined;
-      const title =
-        itemLocation || dayTitleClean || d?.title || trip.destination || trip.title;
-      const rawDate = d?.date || items.find((x) => x.date)?.date;
-      let dateLabel = 'Trip Moment';
-      if (rawDate) {
-        try {
-          dateLabel = new Date(rawDate + 'T12:00:00').toLocaleDateString('en-IN', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-          });
-        } catch {
-          dateLabel = rawDate;
-        }
-      }
-      groups.push({ key, dayNumber, title, dateLabel, items });
-    });
-
-    groups.sort((a, b) => a.dayNumber - b.dayNumber);
-    return groups;
-  }, [filteredMemories, days, trip.destination, trip.title]);
-
-  const openAddModal = (preset?: TripNote) => {
-    setFormRawFile(null);
-    setBatchPhotos([]);
-    setBatchVideos([]);
-    setOversizedWarnings([]);
-    if (preset) {
-      setEditingMemory(preset);
-      setFormTitle(preset.title || '');
-      setFormContent(preset.content || '');
-      setFormMediaType(inferMediaType(preset));
-      setFormAlbum(inferAlbum(preset));
-      setFormCustomAlbum(preset.albumName || '');
-      const matchedPresetDay =
-        (preset.dayId ? days.find((d) => d.id === preset.dayId) : undefined) ||
-        (preset.dayNumber ? days.find((d) => d.dayNumber === preset.dayNumber) : undefined);
-      setFormDayId(preset.dayId || matchedPresetDay?.id || '');
-      setFormDate(preset.date || trip.startDate || '');
-      setFormLocation(preset.location || '');
-      setFormTags((preset.tags || []).join(' '));
-      setFormQuality(preset.compressionQuality || 'balanced');
-      setFormMediaUrl(preset.mediaDataUrl || preset.photos?.[0] || '');
-      setFormThumbUrl(preset.thumbnailUrl || '');
-      setFormOriginalBytes(preset.originalSizeBytes || 0);
-      setFormOptimizedBytes(preset.optimizedSizeBytes || 0);
-      setFormSavingsPercent(
-        preset.originalSizeBytes && preset.optimizedSizeBytes
-          ? Math.max(0, Math.round(((preset.originalSizeBytes - preset.optimizedSizeBytes) / preset.originalSizeBytes) * 100))
-          : 0
+  // Slideshow auto-advance
+  useEffect(() => {
+    if (!isSlideshow || viewerIndex === null || filteredMemories.length <= 1) return;
+    const t = setInterval(() => {
+      setViewerIndex((prev) =>
+        prev === null ? null : (prev + 1) % filteredMemories.length
       );
-      setFormVideoDuration(preset.videoDuration || '01:30');
-      setFormHighlight(Boolean(preset.isPinned || preset.isBookmark));
-      setFormFavorite(Boolean(preset.isFavorite));
-      setFormSetAsCover(false);
-    } else {
-      setEditingMemory(null);
-      setFormTitle('');
-      setFormContent('');
-      setFormMediaType(activeTab === 'videos' ? 'video' : 'photo');
-      setFormAlbum(activeAlbum !== 'all' ? activeAlbum : 'temples');
-      setFormCustomAlbum(selectedCustomAlbum !== 'all' ? selectedCustomAlbum : '');
-      setFormDayId(days[0]?.id || '');
-      setFormDate(days[0]?.date || trip.startDate || '');
-      setFormLocation(days[0]?.title || trip.destination || '');
-      setFormTags('#NIKDHARA');
-      setFormQuality('balanced');
-      setFormMediaUrl('');
-      setFormThumbUrl('');
-      setFormOriginalBytes(0);
-      setFormOptimizedBytes(0);
-      setFormSavingsPercent(0);
-      setFormVideoDuration('01:30');
-      setFormHighlight(false);
-      setFormFavorite(false);
-      setFormSetAsCover(false);
-    }
-    setIsAddOpen(true);
+    }, 3200);
+    return () => clearInterval(t);
+  }, [isSlideshow, viewerIndex, filteredMemories.length]);
+
+  // =========================================================================
+  // Create / Edit / Batch Upload Modal State
+  // =========================================================================
+  const [isComposerOpen, setIsComposerOpen] = useState(false);
+  const [editingMemory, setEditingMemory] = useState<TripNote | null>(null);
+  const [formTitle, setFormTitle] = useState('');
+  const [formContent, setFormContent] = useState('');
+  const [formDate, setFormDate] = useState(
+    trip.startDate || new Date().toISOString().slice(0, 10)
+  );
+  const [formTime, setFormTime] = useState('09:00 AM');
+  const [formLocation, setFormLocation] = useState(trip.destination || '');
+  const [formDayNumber, setFormDayNumber] = useState<number | ''>(days[0]?.dayNumber || 1);
+  const [formAlbum, setFormAlbum] = useState<MemoryAlbumId>('temples');
+  const [formMood, setFormMood] = useState<MemoryMood>('Peaceful');
+  const [formTags, setFormTags] = useState('');
+  const [formPeople, setFormPeople] = useState('');
+  const [formFavorite, setFormFavorite] = useState(false);
+  const [formHighlight, setFormHighlight] = useState(false);
+  const [formPersonalOnly, setFormPersonalOnly] = useState(false);
+  const [formPreviewSrc, setFormPreviewSrc] = useState('');
+  const [formThumbSrc, setFormThumbSrc] = useState('');
+  const [formMediaType, setFormMediaType] = useState<'photo' | 'video' | 'story'>('story');
+  const [isSavingSingle, setIsSavingSingle] = useState(false);
+
+  // Batch upload (150+ files)
+  const batchInputRef = useRef<HTMLInputElement>(null);
+  const singleInputRef = useRef<HTMLInputElement>(null);
+  const [uploadProgress, setUploadProgress] = useState<{
+    active: boolean;
+    done: number;
+    total: number;
+    failedFiles: File[];
+    targetDayNumber?: number;
+  }>({ active: false, done: 0, total: 0, failedFiles: [] });
+
+  const openCreateModal = (presetDayNumber?: number, personal = false) => {
+    setEditingMemory(null);
+    setFormTitle('');
+    setFormContent('');
+    const matchedDay = days.find((d) => d.dayNumber === presetDayNumber);
+    setFormDate(matchedDay?.date || trip.startDate || new Date().toISOString().slice(0, 10));
+    setFormTime('09:00 AM');
+    setFormLocation(matchedDay?.destinationCity || matchedDay?.location || trip.destination || '');
+    setFormDayNumber(presetDayNumber ?? (days[0]?.dayNumber || ''));
+    setFormAlbum('temples');
+    setFormMood('Peaceful');
+    setFormTags('');
+    setFormPeople('');
+    setFormFavorite(false);
+    setFormHighlight(false);
+    setFormPersonalOnly(personal);
+    setFormPreviewSrc('');
+    setFormThumbSrc('');
+    setFormMediaType('story');
+    setIsComposerOpen(true);
   };
 
-  // Automatic Trip-Day & Place linking when Date changes
-  const handleDateAutoLink = (newDate: string) => {
-    setFormDate(newDate);
-    if (!newDate) return;
-    const matchedDay = days.find((d) => d.date === newDate);
-    if (matchedDay) {
-      setFormDayId(matchedDay.id);
-      if (!formLocation.trim() || days.some((d) => d.title === formLocation)) {
-        setFormLocation(matchedDay.title);
-      }
-      showToast(`Auto-linked to Day ${matchedDay.dayNumber} — ${matchedDay.title}`);
-    }
+  const openEditModal = (note: TripNote) => {
+    const { cleanContent, meta } = parseMemoryMeta(note);
+    setEditingMemory(note);
+    setFormTitle(note.title || '');
+    setFormContent(cleanContent);
+    setFormDate(note.date || note.createdAt.slice(0, 10));
+    setFormTime(note.time || '09:00 AM');
+    setFormLocation(note.location || '');
+    setFormDayNumber(note.dayNumber ?? '');
+    setFormAlbum(note.memoryAlbum || 'places');
+    setFormMood(meta.mood || 'Peaceful');
+    setFormTags((note.tags || []).join(', '));
+    setFormPeople(meta.people || '');
+    setFormFavorite(Boolean(note.isFavorite));
+    setFormHighlight(Boolean(meta.isHighlight || note.isPinned));
+    setFormPersonalOnly(Boolean(meta.isPersonalOnly));
+    setFormPreviewSrc(note.mediaDataUrl || note.photos?.[0] || '');
+    setFormThumbSrc(note.thumbnailUrl || '');
+    setFormMediaType(inferMediaType(note));
+    setIsComposerOpen(true);
   };
 
-  const isAlreadySavedFile = (f: File) => {
-    const baseName = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().toLowerCase();
-    return tripMemories.some((m) => {
-      const mTitle = (m.title || '').toLowerCase();
-      const sameName = mTitle === baseName || mTitle.endsWith(`— ${baseName}`) || mTitle.endsWith(`- ${baseName}`);
-      if (!sameName) return false;
-      return !m.originalSizeBytes || m.originalSizeBytes === f.size;
-    });
-  };
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const MAX_MEDIA_BYTES = 200 * 1024 * 1024; // 200 MB limit with safe 2 MB chunked streaming
-    const files = e.target.files ? Array.from(e.target.files) : [];
-    e.target.value = '';
-    if (files.length === 0) return;
-
-    const nonOversized = files.filter((f) => f.size <= MAX_MEDIA_BYTES);
-    const oversized = files
-      .filter((f) => f.size > MAX_MEDIA_BYTES)
-      .map((f) => ({ name: f.name, size: f.size }));
-
-    // Deduplicate: never re-upload already saved images/videos
-    const validFiles = nonOversized.filter((f) => !isAlreadySavedFile(f));
-    const alreadySavedCount = nonOversized.length - validFiles.length;
-
-    if (oversized.length > 0) {
-      setOversizedWarnings((prev) => [...prev, ...oversized]);
-      showToast(
-        `${oversized.length} file(s) over 200 MB skipped — please compress & re-upload`
-      );
-    } else if (alreadySavedCount > 0 && validFiles.length === 0) {
-      showToast(`Skipped ${alreadySavedCount} already-saved file(s) — no duplicate upload needed`);
-      return;
-    } else if (alreadySavedCount > 0) {
-      showToast(`Skipped ${alreadySavedCount} already-saved file(s); queued ${validFiles.length} new file(s)`);
-    }
-
-    if (validFiles.length === 0) {
-      return;
-    }
-
-    // Multi-file selection (or appending to an existing batch): separate into Photos & Videos without auto-saving
-    if (!editingMemory && (validFiles.length > 1 || files.length > 1 || batchPhotos.length + batchVideos.length > 0)) {
-      const photos = validFiles.filter((f) => !isVideoFile(f));
-      const videos = validFiles.filter((f) => isVideoFile(f));
-      setBatchPhotos((prev) => [...prev, ...photos]);
-      setBatchVideos((prev) => [...prev, ...videos]);
-      setFormRawFile(null);
-      setFormMediaUrl('');
-      setFormThumbUrl('');
-      if (oversized.length === 0) {
-        showToast(`Separated ${photos.length} photo(s) & ${videos.length} video(s) — ready to save`);
-      }
-      return;
-    }
-
-    setBatchPhotos([]);
-    setBatchVideos([]);
-    const file = validFiles[0];
-    setFormRawFile(file);
-    setIsCompressing(true);
+  const handleSingleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
     try {
-      const result = await compressMediaFile(file, formQuality);
-      setFormMediaType(result.mediaType);
-      setFormMediaUrl(result.optimizedDataUrl);
-      setFormThumbUrl(result.thumbnailUrl);
-      setFormOriginalBytes(result.originalBytes);
-      setFormOptimizedBytes(result.optimizedBytes);
-      setFormSavingsPercent(result.savingsPercent);
-      if (result.videoDuration) setFormVideoDuration(result.videoDuration);
+      const compressed = await compressMediaFile(file, 'balanced');
+      setFormMediaType(compressed.mediaType);
+      setFormThumbSrc(compressed.thumbnailUrl || compressed.optimizedDataUrl);
+      setFormPreviewSrc(compressed.optimizedDataUrl || compressed.thumbnailUrl);
       if (!formTitle.trim()) {
-        setFormTitle(file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '));
+        setFormTitle(file.name.replace(/\.[^.]+$/, ''));
       }
+      showToast(
+        compressed.mediaType === 'video'
+          ? `Video ready (${formatBytes(compressed.originalBytes)})`
+          : `Photo optimized (${formatBytes(compressed.optimizedBytes)})`
+      );
+    } catch {
+      showToast('Could not process selected file');
     } finally {
-      setIsCompressing(false);
+      e.target.value = '';
     }
   };
 
-  const handleRecompressQuality = async (q: CompressionQuality) => {
-    setFormQuality(q);
-    if (formRawFile) {
-      setIsCompressing(true);
-      try {
-        const result = await compressMediaFile(formRawFile, q);
-        setFormMediaUrl(result.optimizedDataUrl);
-        setFormThumbUrl(result.thumbnailUrl);
-        setFormOriginalBytes(result.originalBytes);
-        setFormOptimizedBytes(result.optimizedBytes);
-        setFormSavingsPercent(result.savingsPercent);
-      } finally {
-        setIsCompressing(false);
-      }
-    }
-  };
-
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSaveSingleMemory = async (e: React.FormEvent) => {
     e.preventDefault();
-    const hasBatch = !editingMemory && (batchPhotos.length > 0 || batchVideos.length > 0);
-    if (!hasBatch && !formTitle.trim()) return;
-    setIsSaving(true);
+    if (!formTitle.trim()) {
+      showToast('Please enter a memory title');
+      return;
+    }
+    setIsSavingSingle(true);
     try {
-      const chosenDay = days.find((d) => d.id === formDayId);
+      const existingMeta = editingMemory ? parseMemoryMeta(editingMemory).meta : {};
+      const finalContent = encodeMemoryContent(formContent, {
+        ...existingMeta,
+        mood: formMood,
+        people: formPeople.trim() || undefined,
+        isHighlight: formHighlight,
+        isPersonalOnly: formPersonalOnly,
+      });
+      const matchedDay = days.find((d) => d.dayNumber === Number(formDayNumber));
       const parsedTags = formTags
-        .split(/[\s,]+/)
+        .split(',')
         .map((t) => t.trim())
         .filter(Boolean);
 
-      if (hasBatch) {
-        const readAsDataUrl = (f: File) =>
-          new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onload = (ev) => resolve((ev.target?.result as string) || '');
-            reader.onerror = () => resolve('');
-            reader.readAsDataURL(f);
-          });
-
-        const allFiles: { file: File; kind: 'photo' | 'video' }[] = [
-          ...batchPhotos.map((file) => ({ file, kind: 'photo' as const })),
-          ...batchVideos.map((file) => ({ file, kind: 'video' as const })),
-        ];
-
-        const totalBytes = allFiles.reduce((acc, item) => acc + (item.file.size || 0), 0);
-        const startedAt = Date.now();
-        let completedBytes = 0;
-        let completedCount = 0;
-        setSaveProgress({
-          completed: 0,
-          total: allFiles.length,
-          completedBytes: 0,
-          totalBytes,
-          currentFile: allFiles[0]?.file.name || '',
-          startedAt,
-        });
-
-        let coverSet = false;
-        let savedPhotos = 0;
-        let savedVideos = 0;
-        const failedPhotos: File[] = [];
-        const failedVideos: File[] = [];
-        const retryKey = chosenDay?.id || `day-${chosenDay?.dayNumber || 1}`;
-        // Fast 1.5s reachability probe once before fanning out 150+ files
-        let mediaServerReachable = await probeMediaServerReachable();
-
-        const pendingBatch: Partial<TripNote>[] = [];
-        const flushBatch = async (force = false) => {
-          if (pendingBatch.length === 0) return;
-          if (!force && pendingBatch.length < 16) return;
-          const chunk = pendingBatch.splice(0, pendingBatch.length);
-          if (onSaveNotesBatch) {
-            await onSaveNotesBatch(chunk);
-          } else {
-            for (const item of chunk) {
-              await onSaveNote(item as any);
-            }
-          }
-        };
-
-        const processOneEntry = async (entry: { file: File; kind: 'photo' | 'video' }) => {
-          const f = entry.file;
-          if (f.size > 200 * 1024 * 1024 || isAlreadySavedFile(f)) {
-            completedCount++;
-            return;
-          }
-          try {
-            const pre = (entry as any).__preUploaded;
-            const memoryId = pre?.id || generateUUID();
-            const result = await compressMediaFile(f, formQuality);
-            let originalMediaUrl: string | undefined = pre?.url;
-            let originalSizeBytes = pre?.sizeBytes || result.originalBytes;
-            let localMediaDataUrl = result.optimizedDataUrl;
-
-            if (!originalMediaUrl) {
-              const uploaded = mediaServerReachable ? await uploadOriginalMediaToServer(memoryId, f) : null;
-              if (uploaded) {
-                originalMediaUrl = uploaded.url;
-                originalSizeBytes = uploaded.sizeBytes;
-              } else {
-                mediaServerReachable = false;
-                if (entry.kind === 'video' && !localMediaDataUrl && f.size <= 12 * 1024 * 1024) {
-                  localMediaDataUrl = await new Promise<string>((resolve) => {
-                    const reader = new FileReader();
-                    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-                    reader.onerror = () => resolve('');
-                    reader.readAsDataURL(f);
-                  });
-                }
-              }
-            }
-
-            const baseName = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
-            const itemTitle = formTitle.trim() ? `${formTitle.trim()} — ${baseName}` : baseName;
-
-            pendingBatch.push({
-              id: memoryId,
-              title: itemTitle || `${entry.kind === 'video' ? 'Video' : 'Photo'} Memory`,
-              content: formContent.trim() || `${itemTitle} from ${formLocation || trip.title}`,
-              category: 'General',
-              noteType: 'Experience',
-              dayId: formDayId || undefined,
-              dayNumber: chosenDay?.dayNumber || 1,
-              date: formDate || chosenDay?.date || trip.startDate,
-              location: formLocation.trim() || chosenDay?.title || trip.destination,
-              photos: [],
-              mediaType: entry.kind,
-              memoryAlbum: formAlbum,
-              albumName: formCustomAlbum.trim() || undefined,
-              mediaDataUrl: localMediaDataUrl,
-              thumbnailUrl: result.thumbnailUrl,
-              originalMediaUrl,
-              originalSizeBytes,
-              optimizedSizeBytes: result.optimizedBytes,
-              compressionQuality: formQuality,
-              localDeleted: false,
-              videoDuration: entry.kind === 'video' ? result.videoDuration : undefined,
-              isPinned: formHighlight,
-              isBookmark: formHighlight,
-              isFavorite: formFavorite,
-              tags: parsedTags.length > 0 ? parsedTags : [formAlbum, entry.kind],
-            });
-
-            if (!coverSet && formSetAsCover && onUpdateTripCover && entry.kind === 'photo' && result.optimizedDataUrl) {
-              coverSet = true;
-              onUpdateTripCover(result.optimizedDataUrl).catch(() => {});
-            }
-            if (entry.kind === 'photo') savedPhotos++;
-            else savedVideos++;
-          } catch {
-            if (entry.kind === 'photo') failedPhotos.push(f);
-            else failedVideos.push(f);
-          }
-
-          completedCount++;
-          completedBytes += f.size || 0;
-          setSaveProgress({
-            completed: completedCount,
-            total: allFiles.length,
-            completedBytes,
-            totalBytes,
-            currentFile: `${f.name} (${formatBytes(f.size)})`,
-            startedAt,
-          });
-        };
-
-        // 4-worker concurrent pool for 150+ photos/videos without freezing UI or exhausting RAM
-        const CONCURRENCY = 4;
-        for (let i = 0; i < allFiles.length; i += CONCURRENCY) {
-          const slice = allFiles.slice(i, i + CONCURRENCY);
-          await Promise.all(slice.map((entry) => processOneEntry(entry)));
-          await flushBatch(false);
-        }
-        await flushBatch(true);
-
-        const totalFailed = failedPhotos.length + failedVideos.length;
-        if (totalFailed > 0) {
-          setPendingRetryBatch((prev) => ({
-            ...prev,
-            [retryKey]: {
-              dayId: formDayId,
-              dayNumber: chosenDay?.dayNumber || 1,
-              location: formLocation,
-              date: formDate,
-              album: formAlbum,
-              photos: failedPhotos,
-              videos: failedVideos,
-            },
-          }));
-        } else {
-          setPendingRetryBatch((prev) => {
-            const next = { ...prev };
-            delete next[retryKey];
-            return next;
-          });
-        }
-
-        setBatchPhotos([]);
-        setBatchVideos([]);
-        setIsAddOpen(false);
-        showToast(
-          totalFailed > 0
-            ? `Saved ${savedPhotos} photo(s) & ${savedVideos} video(s). ${totalFailed} failed — tap 3 dots → Continue Upload`
-            : `Saved ${savedPhotos} photo(s) & ${savedVideos} video(s) separately${coverSet ? ' + Cover set!' : '!'}`
-        );
-        return;
-      }
-
-      const memoryId = editingMemory?.id || generateUUID();
-      setSaveProgress({
-        completed: 0,
-        total: 1,
-        completedBytes: 0,
-        totalBytes: formRawFile?.size || 0,
-        currentFile: formRawFile ? `${formRawFile.name} (${formatBytes(formRawFile.size)})` : formTitle.trim(),
-        startedAt: Date.now(),
-      });
-
-      let originalMediaUrl = editingMemory?.originalMediaUrl;
-      let originalSizeBytes = formOriginalBytes || editingMemory?.originalSizeBytes;
-      let fallbackVideoDataUrl = '';
-      if (formRawFile) {
-        const uploaded = await uploadOriginalMediaToServer(memoryId, formRawFile);
-        if (uploaded) {
-          originalMediaUrl = uploaded.url;
-          originalSizeBytes = uploaded.sizeBytes;
-        } else if (isVideoFile(formRawFile) && !formMediaUrl && formRawFile.size <= 25 * 1024 * 1024) {
-          fallbackVideoDataUrl = await new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-            reader.onerror = () => resolve('');
-            reader.readAsDataURL(formRawFile);
-          });
-        }
-      }
-
-      const finalMediaUrl = fallbackVideoDataUrl || formMediaUrl || undefined;
-
       await onSaveNote({
-        id: memoryId,
+        id: editingMemory?.id,
         title: formTitle.trim(),
-        content: formContent.trim() || `${formAlbum.toUpperCase()} memory from ${trip.title}`,
-        category: 'General',
-        noteType: 'Experience',
-        dayId: formDayId || undefined,
-        dayNumber: chosenDay?.dayNumber || editingMemory?.dayNumber || 1,
-        date: formDate || chosenDay?.date || trip.startDate,
-        location: formLocation.trim() || chosenDay?.title || trip.destination,
-        photos: finalMediaUrl && formMediaType === 'photo' ? [finalMediaUrl] : [],
-        mediaType: formMediaType,
+        content: finalContent,
+        category: editingMemory?.category || 'Reflection',
+        noteType: formPersonalOnly ? 'Experience' : 'Daily',
+        date: formDate,
+        time: formTime,
+        location: formLocation.trim() || undefined,
+        dayId: formPersonalOnly ? undefined : matchedDay?.id,
+        dayNumber: formPersonalOnly ? undefined : Number(formDayNumber) || undefined,
+        tags: parsedTags,
         memoryAlbum: formAlbum,
-        albumName: formCustomAlbum.trim() || undefined,
-        mediaDataUrl: finalMediaUrl,
-        thumbnailUrl: formThumbUrl || finalMediaUrl,
-        originalMediaUrl,
-        originalSizeBytes,
-        optimizedSizeBytes: formOptimizedBytes || editingMemory?.optimizedSizeBytes,
-        compressionQuality: formQuality,
-        localDeleted: false,
-        videoDuration: formMediaType === 'video' ? formVideoDuration : undefined,
+        mediaType: formMediaType,
+        mediaDataUrl: formPreviewSrc || editingMemory?.mediaDataUrl,
+        thumbnailUrl: formThumbSrc || formPreviewSrc || editingMemory?.thumbnailUrl,
+        photos: formPreviewSrc && formMediaType === 'photo' ? [formPreviewSrc] : editingMemory?.photos,
+        originalMediaUrl: editingMemory?.originalMediaUrl,
+        isFavorite: formFavorite,
         isPinned: formHighlight,
         isBookmark: formHighlight,
-        isFavorite: formFavorite,
-        tags: parsedTags.length > 0 ? parsedTags : [formAlbum, formMediaType],
       });
-      if (formSetAsCover && onUpdateTripCover && finalMediaUrl && formMediaType !== 'video') {
-        await onUpdateTripCover(finalMediaUrl);
-      }
-      setIsAddOpen(false);
-      showToast(
-        formSetAsCover && formMediaType !== 'video'
-          ? 'Memory saved & set as Trip Cover!'
-          : editingMemory
-          ? 'Memory updated'
-          : 'Memory saved & optimized'
-      );
-    } finally {
-      setIsSaving(false);
-      setSaveProgress(null);
-    }
-  };
 
-  const handleToggleFavorite = async (m: TripNote) => {
-    await onSaveNote({
-      id: m.id,
-      title: m.title,
-      content: m.content,
-      category: m.category,
-      isFavorite: !m.isFavorite,
-    });
-    showToast(!m.isFavorite ? 'Added to Favorites' : 'Removed from Favorites');
-  };
-
-  const handleToggleHighlight = async (m: TripNote) => {
-    const next = !(m.isPinned || m.isBookmark);
-    await onSaveNote({
-      id: m.id,
-      title: m.title,
-      content: m.content,
-      category: m.category,
-      isPinned: next,
-      isBookmark: next,
-    });
-    showToast(next ? 'Added to Highlights' : 'Removed from Highlights');
-  };
-
-  const handleDownload = (m: TripNote, quality: 'optimized' | 'original') => {
-    const idx = Math.max(0, filteredMemories.findIndex((x) => x.id === m.id));
-    const origUrl = m.originalMediaUrl || '';
-    const href =
-      quality === 'original' && origUrl
-        ? origUrl.startsWith('/api/media')
-          ? `${origUrl}&download=1`
-          : origUrl
-        : resolveViewerMedia(m, idx).src;
-    const link = document.createElement('a');
-    link.href = href;
-    link.download = `${m.title.replace(/[^a-zA-Z0-9_-]/g, '_')}.${inferMediaType(m) === 'video' ? 'mp4' : 'jpg'}`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setDownloadMenuMemory(null);
-    showToast(`Downloading ${quality} file...`);
-  };
-
-  const handleShare = async (m: TripNote) => {
-    const shareText = `${m.title}${m.location ? ` — ${m.location}` : ''} (${trip.title})`;
-    if (typeof navigator !== 'undefined' && navigator.share) {
-      try {
-        await navigator.share({
-          title: m.title,
-          text: shareText,
-        });
-        return;
-      } catch {
-        // User cancelled or share failed; fall back to clipboard
-      }
-    }
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(shareText);
-        showToast('Copied memory details to clipboard!');
-        return;
-      } catch {}
-    }
-    showToast('Memory details ready to share');
-  };
-
-  const handleExecuteDelete = async () => {
-    if (!deleteTarget) return;
-    if (deleteMode === 'local') {
-      await onSaveNote({
-        id: deleteTarget.id,
-        title: deleteTarget.title,
-        content: deleteTarget.content,
-        category: deleteTarget.category,
-        mediaDataUrl: undefined,
-        photos: [],
-        localDeleted: true,
-      });
-      setDeleteTarget(null);
-      setViewerIndex(null);
-      showToast('Local copy removed — original kept safely in server vault');
-    } else {
-      if (deleteTarget.originalMediaUrl) {
-        await deleteOriginalMediaFromServer(deleteTarget.id);
-      }
-      if (onDeleteNote) {
-        await onDeleteNote(deleteTarget.id);
-      }
-      setDeleteTarget(null);
-      setViewerIndex(null);
-      showToast('Memory permanently deleted');
-    }
-  };
-
-  const handleFreeAllLocalSpace = async () => {
-    let freed = 0;
-    for (const m of tripMemories) {
-      if (m.originalMediaUrl && !m.localDeleted && m.mediaDataUrl) {
-        freed += m.optimizedSizeBytes || m.mediaDataUrl.length;
-        await onSaveNote({
-          id: m.id,
-          title: m.title,
-          content: m.content,
-          category: m.category,
-          mediaDataUrl: undefined,
-          photos: [],
-          localDeleted: true,
-        });
-      }
-    }
-    setIsStorageOpen(false);
-    showToast(freed > 0 ? `Freed ${formatBytes(freed)} on device!` : 'All local copies already optimized');
-  };
-
-  const formatTripDates = () => {
-    if (!trip.startDate || !trip.endDate) return 'Dates to be decided';
-    try {
-      const s = new Date(trip.startDate + 'T12:00:00').toLocaleDateString('en-IN', {
-        day: 'numeric',
-        month: 'short',
-      });
-      const e = new Date(trip.endDate + 'T12:00:00').toLocaleDateString('en-IN', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      });
-      return `${s} – ${e}`;
+      setIsComposerOpen(false);
+      showToast(editingMemory ? 'Memory updated' : 'Memory saved to your book');
     } catch {
-      return `${trip.startDate} – ${trip.endDate}`;
+      showToast('Failed to save memory');
+    } finally {
+      setIsSavingSingle(false);
     }
   };
 
-  const activeViewerMemory =
-    viewerIndex !== null && filteredMemories[viewerIndex] ? filteredMemories[viewerIndex] : null;
+  // Batch upload (150+ photos & videos with concurrency=3, duplicate check, retry)
+  const handleBatchUpload = async (filesInput: FileList | File[], targetDayNum?: number) => {
+    const fileArr = Array.from(filesInput);
+    if (fileArr.length === 0) return;
+
+    const existingSigs = new Set(
+      activeMemories.map((n) => `${(n.title || '').toLowerCase()}::${n.originalSizeBytes || 0}`)
+    );
+
+    const uniqueFiles = fileArr.filter((f) => {
+      const cleanName = f.name.replace(/\.[^.]+$/, '').toLowerCase();
+      return !existingSigs.has(`${cleanName}::${f.size}`);
+    });
+
+    if (uniqueFiles.length === 0) {
+      showToast('All selected files are already uploaded');
+      return;
+    }
+
+    setUploadProgress({
+      active: true,
+      done: 0,
+      total: uniqueFiles.length,
+      failedFiles: [],
+      targetDayNumber: targetDayNum,
+    });
+
+    const serverReachable = await probeMediaServerReachable();
+    const matchedDay = days.find((d) => d.dayNumber === targetDayNum);
+    const createdBatch: Partial<TripNote>[] = [];
+    const failed: File[] = [];
+    let completed = 0;
+
+    const CONCURRENCY = 3;
+    for (let i = 0; i < uniqueFiles.length; i += CONCURRENCY) {
+      const slice = uniqueFiles.slice(i, i + CONCURRENCY);
+      await Promise.all(
+        slice.map(async (file) => {
+          try {
+            const id = generateUUID();
+            const compressed = await compressMediaFile(file, 'balanced');
+            let originalMediaUrl: string | undefined;
+            if (serverReachable) {
+              const up = await uploadOriginalMediaToServer(id, file);
+              if (up?.url) originalMediaUrl = up.url;
+            }
+            const cleanTitle = file.name.replace(/\.[^.]+$/, '') || 'Travel Memory';
+            const nowIso = new Date().toISOString();
+            const notePayload: Partial<TripNote> = {
+              id,
+              tripId: trip.id,
+              dayId: matchedDay?.id,
+              dayNumber: targetDayNum ?? matchedDay?.dayNumber,
+              title: cleanTitle,
+              content: '',
+              category: 'Reflection',
+              noteType: 'Daily',
+              date: matchedDay?.date || trip.startDate || nowIso.slice(0, 10),
+              time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+              location: matchedDay?.destinationCity || matchedDay?.location || trip.destination || '',
+              mediaType: compressed.mediaType,
+              memoryAlbum: isVideoFile(file) ? 'travel' : 'places',
+              mediaDataUrl: compressed.optimizedDataUrl || compressed.thumbnailUrl || undefined,
+              thumbnailUrl: compressed.thumbnailUrl || compressed.optimizedDataUrl || undefined,
+              photos:
+                compressed.mediaType === 'photo' && compressed.optimizedDataUrl
+                  ? [compressed.optimizedDataUrl]
+                  : undefined,
+              originalMediaUrl,
+              originalSizeBytes: compressed.originalBytes,
+              optimizedSizeBytes: compressed.optimizedBytes,
+              compressionQuality: 'balanced',
+              videoDuration: compressed.videoDuration,
+              tags: compressed.mediaType === 'video' ? ['video'] : ['photo'],
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            };
+            createdBatch.push(notePayload);
+          } catch {
+            failed.push(file);
+          } finally {
+            completed++;
+            setUploadProgress((prev) => ({ ...prev, done: completed }));
+          }
+        })
+      );
+    }
+
+    if (createdBatch.length > 0) {
+      if (onSaveNotesBatch) {
+        await onSaveNotesBatch(createdBatch);
+      } else {
+        for (const item of createdBatch) {
+          await onSaveNote(item as any);
+        }
+      }
+    }
+
+    setUploadProgress({
+      active: false,
+      done: createdBatch.length,
+      total: uniqueFiles.length,
+      failedFiles: failed,
+      targetDayNumber: targetDayNum,
+    });
+    showToast(
+      failed.length > 0
+        ? `Saved ${createdBatch.length} memories (${failed.length} failed — tap Retry)`
+        : `Uploaded ${createdBatch.length} memories!`
+    );
+  };
+
+  // =========================================================================
+  // Memory Actions (Favourite, Trash, Restore, Permanent Delete, Download)
+  // =========================================================================
+  const toggleFavorite = async (note: TripNote, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    await onSaveNote({
+      ...note,
+      isFavorite: !note.isFavorite,
+    });
+  };
+
+  const moveToTrash = async (note: TripNote, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const { cleanContent, meta } = parseMemoryMeta(note);
+    await onSaveNote({
+      ...note,
+      content: encodeMemoryContent(cleanContent, {
+        ...meta,
+        deletedAt: new Date().toISOString(),
+      }),
+      localDeleted: true,
+    });
+    showToast('Moved to Recently Deleted');
+  };
+
+  const restoreFromTrash = async (note: TripNote) => {
+    const { cleanContent, meta } = parseMemoryMeta(note);
+    const { deletedAt: _removed, ...restMeta } = meta;
+    await onSaveNote({
+      ...note,
+      content: encodeMemoryContent(cleanContent, restMeta),
+      localDeleted: false,
+    });
+    showToast('Memory restored');
+  };
+
+  const permanentlyDelete = async (note: TripNote) => {
+    if (note.originalMediaUrl) {
+      await deleteOriginalMediaFromServer(note.id).catch(() => {});
+    }
+    if (onDeleteNote) {
+      await onDeleteNote(note.id);
+    }
+    showToast('Permanently deleted');
+  };
+
+  const handleDownloadMemory = async (note: TripNote) => {
+    const { src } = getMemoryViewerSrc(note, isOnline);
+    if (!src) {
+      showToast('No downloadable media attached');
+      return;
+    }
+    try {
+      const res = await fetch(src);
+      const blob = await res.blob();
+      const ext = inferMediaType(note) === 'video' ? 'mp4' : 'jpg';
+      const filename = `${(note.title || 'Memory').replace(/\s+/g, '_')}.${ext}`;
+      const mode = await downloadOrShareFile(blob, filename, blob.type || 'image/jpeg');
+      showToast(mode === 'downloaded' ? 'Memory downloaded' : `Saved to ${mode}`);
+    } catch {
+      showToast('Could not download media');
+    }
+  };
+
+  // =========================================================================
+  // Daily Journal State (Mood, Journal Text, Chronological Timeline)
+  // =========================================================================
+  const activeDaySummary =
+    daySummaries.find((s) => s.day.dayNumber === selectedDayNum) || daySummaries[0];
+
+  const dayJournalNote = useMemo(() => {
+    if (!activeDaySummary) return undefined;
+    return activeDaySummary.memories.find(
+      (m) => m.tags?.includes('daily-journal') || inferMediaType(m) === 'story'
+    );
+  }, [activeDaySummary]);
+
+  const [journalDraft, setJournalDraft] = useState('');
+  const [journalMood, setJournalMood] = useState<MemoryMood>('Peaceful');
+  const [journalFood, setJournalFood] = useState('');
+  const [journalDarshan, setJournalDarshan] = useState('');
+  const [timelineEvents, setTimelineEvents] = useState<DailyTimelineEntry[]>([]);
+  const [newEventTime, setNewEventTime] = useState('06:00 AM');
+  const [newEventTitle, setNewEventTitle] = useState('');
+  const [newEventNote, setNewEventNote] = useState('');
+
+  useEffect(() => {
+    if (dayJournalNote) {
+      const { cleanContent, meta } = parseMemoryMeta(dayJournalNote);
+      setJournalDraft(cleanContent);
+      setJournalMood(meta.mood || 'Peaceful');
+      setJournalFood(meta.foodNotes || '');
+      setJournalDarshan(meta.darshanNotes || '');
+      setTimelineEvents(meta.timelineEvents || []);
+    } else {
+      setJournalDraft('');
+      setJournalMood('Peaceful');
+      setJournalFood('');
+      setJournalDarshan('');
+      setTimelineEvents([]);
+    }
+  }, [dayJournalNote?.id, selectedDayNum]);
+
+  const handleSaveDailyJournal = async (overrideEvents?: DailyTimelineEntry[]) => {
+    if (!activeDaySummary) return;
+    const eventsToSave = overrideEvents ?? timelineEvents;
+    const encoded = encodeMemoryContent(journalDraft, {
+      mood: journalMood,
+      foodNotes: journalFood.trim() || undefined,
+      darshanNotes: journalDarshan.trim() || undefined,
+      timelineEvents: eventsToSave,
+    });
+    await onSaveNote({
+      id: dayJournalNote?.id,
+      title: dayJournalNote?.title || `Day ${String(activeDaySummary.day.dayNumber).padStart(2, '0')} — ${activeDaySummary.day.title}`,
+      content: encoded,
+      category: 'Reflection',
+      noteType: 'Daily',
+      dayId: activeDaySummary.day.id,
+      dayNumber: activeDaySummary.day.dayNumber,
+      date: activeDaySummary.day.date,
+      location: activeDaySummary.day.destinationCity || activeDaySummary.day.location,
+      mediaType: 'story',
+      tags: ['daily-journal'],
+    });
+    showToast(`Saved Day ${activeDaySummary.day.dayNumber} journal`);
+  };
+
+  const handleAddTimelineEvent = async () => {
+    if (!newEventTitle.trim()) return;
+    const next = [
+      ...timelineEvents,
+      {
+        id: generateUUID(),
+        time: newEventTime.trim() || '09:00 AM',
+        title: newEventTitle.trim(),
+        note: newEventNote.trim() || undefined,
+      },
+    ];
+    setTimelineEvents(next);
+    setNewEventTitle('');
+    setNewEventNote('');
+    await handleSaveDailyJournal(next);
+  };
+
+  const moveTimelineEvent = async (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= timelineEvents.length) return;
+    const next = [...timelineEvents];
+    const [moved] = next.splice(idx, 1);
+    next.splice(target, 0, moved);
+    setTimelineEvents(next);
+    await handleSaveDailyJournal(next);
+  };
+
+  // =========================================================================
+  // AI Stories State
+  // =========================================================================
+  const smartStory = useMemo(
+    () => generateSmartTravelStory(trip, days, activeMemories),
+    [trip, days, activeMemories]
+  );
+  const [aiStoryDraft, setAiStoryDraft] = useState(smartStory.story);
+  useEffect(() => {
+    setAiStoryDraft(smartStory.story);
+  }, [smartStory.story]);
+
+  // =========================================================================
+  // Render Helper: Memory Card
+  // =========================================================================
+  const renderMemoryCard = (note: TripNote, idxInList: number) => {
+    const thumb = getMemoryThumbSrc(note);
+    const type = inferMediaType(note);
+    const { cleanContent, meta } = parseMemoryMeta(note);
+    const isSelected = selectedIds.includes(note.id);
+
+    return (
+      <div
+        key={note.id}
+        onClick={() => {
+          if (selectionMode) {
+            setSelectedIds((prev) =>
+              prev.includes(note.id) ? prev.filter((x) => x !== note.id) : [...prev, note.id]
+            );
+            return;
+          }
+          const idx = filteredMemories.findIndex((m) => m.id === note.id);
+          setViewerIndex(idx >= 0 ? idx : idxInList);
+        }}
+        className={`group relative rounded-2xl overflow-hidden bg-white border transition-all cursor-pointer shadow-xs hover:shadow-md ${
+          isSelected ? 'border-[#0B3528] ring-2 ring-[#0F5B44]/40' : 'border-[#E6D9C2]'
+        }`}
+      >
+        <div className="relative aspect-[4/3] bg-[#F3EAD8] overflow-hidden">
+          {thumb ? (
+            <img
+              src={thumb}
+              alt={note.title}
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-[#FAF6ED] to-[#EFE5D1]">
+              {type === 'video' ? (
+                <Film className="w-7 h-7 text-[#0F5B44] mb-1" />
+              ) : (
+                <BookOpen className="w-7 h-7 text-[#0F5B44] mb-1" />
+              )}
+              <span className="text-[11px] font-bold text-[#0B3528] line-clamp-2">
+                {note.title}
+              </span>
+            </div>
+          )}
+
+          {type === 'video' && (
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <div className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-xs text-white flex items-center justify-center shadow-md">
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              </div>
+              {note.videoDuration && (
+                <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-bold">
+                  {note.videoDuration}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Top-left selection / highlight */}
+          <div className="absolute top-2 left-2 flex items-center gap-1">
+            {selectionMode && (
+              <span
+                className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                  isSelected ? 'bg-[#0B3528] border-white text-white' : 'bg-black/40 border-white'
+                }`}
+              >
+                {isSelected && <Check className="w-3 h-3" />}
+              </span>
+            )}
+            {(meta.isHighlight || note.isPinned) && (
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black flex items-center gap-0.5 shadow-2xs">
+                <Star className="w-2.5 h-2.5 fill-current" />
+                Highlight
+              </span>
+            )}
+          </div>
+
+          {/* Top-right Favourite & Trash */}
+          {!selectionMode && (
+            <div className="absolute top-2 right-2 flex items-center gap-1">
+              <button
+                type="button"
+                onClick={(e) => toggleFavorite(note, e)}
+                className={`w-7 h-7 rounded-full backdrop-blur-xs flex items-center justify-center transition-colors ${
+                  note.isFavorite
+                    ? 'bg-rose-500 text-white'
+                    : 'bg-black/45 text-white hover:bg-black/65'
+                }`}
+                aria-label="Toggle favourite"
+              >
+                <Heart className={`w-3.5 h-3.5 ${note.isFavorite ? 'fill-current' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openEditModal(note);
+                }}
+                className="w-7 h-7 rounded-full bg-black/45 hover:bg-black/65 text-white flex items-center justify-center"
+                aria-label="Edit memory"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="p-2.5 space-y-1">
+          <div className="flex items-start justify-between gap-1.5">
+            <h4 className="text-xs font-black text-[#0B3528] line-clamp-1">{note.title}</h4>
+            {meta.mood && (
+              <span className="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-[#FAF6ED] text-[#0F5B44] border border-[#E6D9C2]">
+                {meta.mood}
+              </span>
+            )}
+          </div>
+          {cleanContent && (
+            <p className="text-[11px] text-gray-600 line-clamp-2">{cleanContent}</p>
+          )}
+          <div className="flex items-center justify-between text-[10px] text-gray-500 pt-0.5">
+            <span className="truncate flex items-center gap-1">
+              <MapPin className="w-2.5 h-2.5 text-[#0F5B44] shrink-0" />
+              {note.location || (meta.isPersonalOnly ? 'Personal Memory' : trip.destination)}
+            </span>
+            <span className="shrink-0">{note.date || note.createdAt.slice(0, 10)}</span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // =========================================================================
+  // Main Render
+  // =========================================================================
+  const activeViewerNote = viewerIndex !== null ? filteredMemories[viewerIndex] : null;
 
   return (
-    <div className="bg-[#FAF5EA] text-[#192722] space-y-5 pb-32 overflow-x-hidden select-none">
-      {/* Toast */}
+    <div className="space-y-4 pb-10">
+      {/* Hidden Batch File Input (150+ Photos & Videos) */}
+      <input
+        ref={batchInputRef}
+        type="file"
+        accept="image/*,video/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files?.length) {
+            handleBatchUpload(
+              e.target.files,
+              activeTab === 'daily' ? selectedDayNum : undefined
+            );
+          }
+          e.target.value = '';
+        }}
+      />
+
+      {/* Toast Notification */}
       {toastMsg && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[120] bg-[#0c4030] text-white px-4 py-2 rounded-full text-xs font-bold shadow-xl border border-amber-300/40 flex items-center gap-2">
-          <Check className="w-3.5 h-3.5 text-emerald-300" />
-          <span>{toastMsg}</span>
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#0B3528] text-white text-xs font-bold shadow-lg">
+          {toastMsg}
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* 1. MOCKUP-INSPIRED 3D HERO HEADER (Memories + 6-Stat Glass Bar)       */}
-      {/* ===================================================================== */}
-      <div className="relative rounded-3xl overflow-hidden text-white min-h-[215px] sm:min-h-[240px] flex flex-col justify-between p-4 sm:p-5 bg-stone-900 border border-amber-400/30 shadow-[0_18px_42px_-12px_rgba(12,64,48,0.42),0_6px_18px_-4px_rgba(217,119,6,0.2)] card-3d shimmer-sheen">
-        <div
-          className="absolute inset-0 bg-cover bg-center"
-          style={{ backgroundImage: `url('/images/flow/itinerary_header_clean_bg.jpg')` }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#07261d]/75 via-[#092e23]/45 to-[#062018]/90" />
+      {/* Hero Header — Forest Green & Cream Scrapbook Aesthetic */}
+      <div className="rounded-3xl bg-gradient-to-br from-[#0B3528] via-[#0F4C3A] to-[#146B51] text-white p-5 sm:p-6 shadow-md border border-[#D4AF37]/30 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-[10px] font-black uppercase tracking-wider text-amber-200">
+              <Sparkles className="w-3 h-3" />
+              <span>NIKDHARA Digital Travel Memory Book</span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-serif font-black tracking-tight">
+              Every place. Every day. Every feeling.
+            </h2>
+            <div className="flex items-center gap-2 text-xs text-emerald-100 flex-wrap">
+              <span className="font-bold">{trip.title}</span>
+              {onOpenTripSwitcher && (
+                <button
+                  type="button"
+                  onClick={onOpenTripSwitcher}
+                  className="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[10px] font-bold"
+                >
+                  Switch Trip
+                </button>
+              )}
+            </div>
+          </div>
 
-        {/* Top Row: Trip Switcher Pill & Circular Glass Actions */}
-        <div className="relative z-10 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onOpenTripSwitcher}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md border border-white/25 text-xs font-bold text-white transition-all cursor-pointer max-w-[60%] truncate"
-          >
-            <span className="text-amber-300 shrink-0">📅</span>
-            <span className="truncate">{trip.title}</span>
-            <ChevronDown className="w-3.5 h-3.5 text-amber-200 shrink-0" />
-          </button>
-
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
-              onClick={() => setSearchOpen((prev) => !prev)}
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
-              title="Search Memories"
-              aria-label="Search Memories"
+              onClick={() => openCreateModal(undefined, false)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FAF6ED] text-[#0B3528] text-xs font-black shadow-sm hover:bg-white transition-all"
             >
-              <Search className="w-4 h-4" />
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Memory</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => batchInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0B3528] text-xs font-black shadow-sm transition-all"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Bulk Upload (150+)</span>
             </button>
             <button
               type="button"
               onClick={() => {
-                if (onSync) onSync();
-                showToast('Trip memories synced & backed up');
+                setSelectionMode((prev) => !prev);
+                setSelectedIds([]);
+                if (activeTab === 'overview') setActiveTab('all');
               }}
-              className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
-              title="Cloud Sync"
-              aria-label="Sync Memories"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
             >
-              <Cloud className="w-4 h-4 text-emerald-200" />
-              <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 rounded-full border border-black flex items-center justify-center">
-                <Check className="w-2 h-2 text-white stroke-[3]" />
+              <CheckSquare className="w-3.5 h-3.5" />
+              <span>Select Multiple</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Upload Progress Bar */}
+        {(uploadProgress.active || uploadProgress.failedFiles.length > 0) && (
+          <div className="rounded-2xl bg-black/25 p-3 space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="flex items-center gap-1.5">
+                {uploadProgress.active && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {uploadProgress.active
+                  ? `Uploading ${uploadProgress.done} of ${uploadProgress.total}...`
+                  : `${uploadProgress.failedFiles.length} file(s) failed`}
               </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterOpen((prev) => !prev)}
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
-              title="Filter & Sort"
-              aria-label="Filter Memories"
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsStorageOpen(true)}
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
-              title="Storage Manager"
-              aria-label="Storage Manager"
-            >
-              <HardDrive className="w-4 h-4 text-amber-200" />
-            </button>
+              {uploadProgress.failedFiles.length > 0 && !uploadProgress.active && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleBatchUpload(uploadProgress.failedFiles, uploadProgress.targetDayNumber)
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-amber-400 text-[#0B3528] text-[10px] font-black"
+                >
+                  Retry Failed
+                </button>
+              )}
+            </div>
+            {uploadProgress.active && (
+              <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
+                <div
+                  className="h-full bg-amber-400 transition-all"
+                  style={{
+                    width: `${Math.round((uploadProgress.done / Math.max(1, uploadProgress.total)) * 100)}%`,
+                  }}
+                />
+              </div>
+            )}
           </div>
-        </div>
+        )}
 
-        {/* Middle Hero: Layered Photo Badge + Memories Title */}
-        <div className="relative z-10 flex items-center justify-between gap-3 py-2.5">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white/15 backdrop-blur-md border border-white/30 flex items-center justify-center shadow-lg shrink-0">
-              <Camera className="w-6 h-6 text-amber-200" />
+        {/* Stats Strip */}
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-1">
+          {[
+            { label: 'Memories', value: stats.total },
+            { label: 'Travel Days', value: stats.days },
+            { label: 'Photos', value: stats.photos },
+            { label: 'Videos', value: stats.videos },
+            { label: 'Places', value: stats.places },
+            { label: 'Favourites', value: stats.favorites },
+          ].map((s) => (
+            <div key={s.label} className="rounded-2xl bg-white/10 px-3 py-2 text-center">
+              <p className="text-base sm:text-lg font-black">{s.value}</p>
+              <p className="text-[10px] text-emerald-100 font-semibold">{s.label}</p>
             </div>
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight leading-none drop-shadow-sm">
-                Memories
-              </h1>
-              <p className="text-[11px] text-amber-100/90 font-semibold mt-1">
-                Photos • Videos • Places • Experiences
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => openAddModal()}
-            className="px-3.5 py-2 rounded-full bg-gradient-to-r from-[#0F5B44] to-emerald-600 hover:brightness-110 text-white text-xs font-extrabold shadow-lg border border-emerald-300/40 flex items-center gap-1.5 card-press-3d cursor-pointer shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
-            <span>Add</span>
-          </button>
-        </div>
-
-        {/* Bottom 6-Tile Glass Stats Bar with Colored Icon Pills */}
-        <div className="relative z-10 grid grid-cols-3 sm:grid-cols-6 gap-1.5 bg-black/40 backdrop-blur-md rounded-2xl p-2 border border-white/15">
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-white/10">
-            <span className="w-6 h-6 rounded-lg bg-violet-500/80 flex items-center justify-center shrink-0">
-              <ImageIcon className="w-3.5 h-3.5 text-white" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs font-black text-white leading-none">{stats.photos}</p>
-              <p className="text-[9px] font-bold text-violet-200 mt-0.5">Photos</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-white/10">
-            <span className="w-6 h-6 rounded-lg bg-rose-500/80 flex items-center justify-center shrink-0">
-              <Film className="w-3.5 h-3.5 text-white" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs font-black text-white leading-none">{stats.videos}</p>
-              <p className="text-[9px] font-bold text-rose-200 mt-0.5">Videos</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-white/10">
-            <span className="w-6 h-6 rounded-lg bg-amber-500/80 flex items-center justify-center shrink-0">
-              <MapPin className="w-3.5 h-3.5 text-white" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs font-black text-white leading-none">{stats.places}</p>
-              <p className="text-[9px] font-bold text-amber-200 mt-0.5">Places</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-white/10">
-            <span className="w-6 h-6 rounded-lg bg-sky-500/80 flex items-center justify-center shrink-0">
-              <Clock className="w-3.5 h-3.5 text-white" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs font-black text-white leading-none">{stats.days}</p>
-              <p className="text-[9px] font-bold text-sky-200 mt-0.5">Days</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-white/10">
-            <span className="w-6 h-6 rounded-lg bg-yellow-500/85 flex items-center justify-center shrink-0">
-              <Star className="w-3.5 h-3.5 text-white fill-white" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs font-black text-white leading-none">{stats.highlights}</p>
-              <p className="text-[9px] font-bold text-yellow-200 mt-0.5">Highlights</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setIsStorageOpen(true)}
-            className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-white/10 hover:bg-white/20 transition-colors cursor-pointer text-left"
-          >
-            <span className="w-6 h-6 rounded-lg bg-emerald-500/80 flex items-center justify-center shrink-0">
-              <HardDrive className="w-3.5 h-3.5 text-white" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-[11px] font-black text-white leading-none truncate">
-                {formatBytes(stats.localTotal)}
-              </p>
-              <p className="text-[9px] font-bold text-emerald-200 mt-0.5">Storage</p>
-            </div>
-          </button>
+          ))}
         </div>
       </div>
 
-      {/* Search Bar */}
-      {searchOpen && (
-        <div className="animate-in fade-in duration-150">
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search memories by place, temple, album, date, #tag, or caption..."
-            className="w-full px-4 py-2.5 rounded-2xl bg-white border border-[#d4a359]/60 text-xs sm:text-sm text-gray-900 outline-none focus:ring-2 focus:ring-[#0c4030]"
-            autoFocus
-          />
+      {/* Section Navigation Bar */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        {SECTION_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`px-3.5 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all ${
+              activeTab === tab.id
+                ? 'bg-[#0B3528] text-white shadow-sm'
+                : 'bg-white text-[#0B3528] border border-[#E6D9C2] hover:bg-[#FAF6ED]'
+            }`}
+          >
+            {tab.label}
+            {tab.id === 'trash' && trashedMemories.length > 0 ? ` (${trashedMemories.length})` : ''}
+          </button>
+        ))}
+      </div>
+
+      {/* ================================================================= */}
+      {/* TAB 1: OVERVIEW                                                   */}
+      {/* ================================================================= */}
+      {activeTab === 'overview' && (
+        <div className="space-y-5">
+          {/* Daily Travel Memories Strip */}
+          <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-serif font-black text-[#0B3528]">
+                  Daily Travel Memories
+                </h3>
+                <p className="text-xs text-gray-500">
+                  Day-by-day memory diary for {trip.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openCreateModal(undefined, true)}
+                className="px-3 py-1.5 rounded-xl bg-[#FAF6ED] text-[#0B3528] border border-[#E6D9C2] text-xs font-bold hover:bg-[#F3EAD8]"
+              >
+                + Personal Memory
+              </button>
+            </div>
+
+            {daySummaries.length === 0 ? (
+              <p className="text-xs text-gray-500 py-4 text-center">
+                No itinerary days yet — add a personal memory or switch to a trip with days.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {daySummaries.map((ds) => (
+                  <button
+                    key={ds.day.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedDayNum(ds.day.dayNumber);
+                      setActiveTab('daily');
+                    }}
+                    className="text-left rounded-2xl p-3 border border-[#E6D9C2] bg-[#FAF6ED]/60 hover:bg-[#FAF6ED] transition-all flex items-center gap-3 group"
+                  >
+                    <div className="w-16 h-16 rounded-xl overflow-hidden bg-[#EFE5D1] shrink-0 flex items-center justify-center">
+                      {ds.coverSrc ? (
+                        <img
+                          src={ds.coverSrc}
+                          alt={ds.day.title}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                        />
+                      ) : (
+                        <Calendar className="w-5 h-5 text-[#0F5B44]" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-black uppercase text-[#0F5B44]">
+                          Day {String(ds.day.dayNumber).padStart(2, '0')}
+                        </span>
+                        <span
+                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
+                            ds.hasMemories
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {ds.hasMemories ? `${ds.memories.length} saved` : 'Empty'}
+                        </span>
+                      </div>
+                      <p className="text-xs font-black text-[#0B3528] truncate">{ds.day.title}</p>
+                      <p className="text-[10px] text-gray-500 truncate">
+                        {ds.day.date || 'Flexible Date'} • {ds.photosCount} photos • {ds.videosCount} videos
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Recently Remembered */}
+          <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-serif font-black text-[#0B3528]">
+                Recently Remembered
+              </h3>
+              {activeMemories.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('all')}
+                  className="text-xs font-bold text-[#0F5B44] hover:underline"
+                >
+                  View All ({activeMemories.length})
+                </button>
+              )}
+            </div>
+
+            {activeMemories.length === 0 ? (
+              <div className="py-10 text-center space-y-3 bg-[#FAF6ED] rounded-2xl border border-dashed border-[#D4AF37]/50">
+                <Camera className="w-9 h-9 mx-auto text-[#0F5B44]" />
+                <div>
+                  <p className="text-sm font-black text-[#0B3528]">Your Memory Book Awaits</p>
+                  <p className="text-xs text-gray-500 max-w-sm mx-auto mt-1">
+                    Preserve photos, videos, temple visits, and daily stories from {trip.title}.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openCreateModal()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B3528] text-white text-xs font-bold shadow-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add First Memory</span>
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {activeMemories.slice(0, 8).map((m, idx) => renderMemoryCard(m, idx))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {/* Filter & Sort Panel */}
-      {filterOpen && (
-        <div className="bg-white rounded-2xl p-3.5 border border-[#e2d5bd] shadow-sm space-y-2.5 animate-in fade-in duration-150 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="font-black text-[#0c4030]">Sort &amp; Albums</span>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('all');
-                setActiveAlbum('all');
-                setSelectedCustomAlbum('all');
-                setSortMode('newest');
-                setSearchQuery('');
-              }}
-              className="text-[11px] font-bold text-amber-700 hover:underline cursor-pointer"
-            >
-              Reset Filters
-            </button>
-          </div>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {(
-              [
-                { id: 'newest', label: 'Newest First' },
-                { id: 'oldest', label: 'Oldest First' },
-                { id: 'day', label: 'By Trip Day' },
-                { id: 'favorites', label: 'Favorites First' },
-              ] as { id: SortMode; label: string }[]
-            ).map((s) => (
+      {/* ================================================================= */}
+      {/* TAB 2: DAILY JOURNAL (Day-by-Day Diary + Timeline)                */}
+      {/* ================================================================= */}
+      {activeTab === 'daily' && (
+        <div className="space-y-4">
+          {/* Day Selector Strip */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+            {daySummaries.map((ds) => (
               <button
-                key={s.id}
+                key={ds.day.id}
                 type="button"
-                onClick={() => setSortMode(s.id)}
-                className={`px-3 py-1 rounded-full font-bold cursor-pointer ${
-                  sortMode === s.id
-                    ? 'bg-[#0c4030] text-white'
-                    : 'bg-[#FAF5EA] text-[#0c4030] border border-[#e2d5bd]'
+                onClick={() => setSelectedDayNum(ds.day.dayNumber)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+                  selectedDayNum === ds.day.dayNumber
+                    ? 'bg-[#0F5B44] text-white shadow-xs'
+                    : 'bg-white text-gray-700 border border-[#E6D9C2]'
                 }`}
               >
-                {s.label}
+                Day {String(ds.day.dayNumber).padStart(2, '0')} ({ds.memories.length})
               </button>
             ))}
           </div>
 
-          {/* Custom Albums Row */}
-          <div className="pt-1 border-t border-[#e2d5bd]/60 flex items-center gap-2 flex-wrap">
-            <input
-              type="text"
-              value={newAlbumName}
-              onChange={(e) => setNewAlbumName(e.target.value)}
-              placeholder="New album name..."
-              className="px-3 py-1.5 rounded-xl border border-[#e2d5bd] text-xs outline-none flex-1 min-w-[140px]"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                const trimmed = newAlbumName.trim();
-                if (!trimmed) return;
-                setCustomAlbums((prev) => Array.from(new Set([...prev, trimmed])));
-                setSelectedCustomAlbum(trimmed);
-                setNewAlbumName('');
-                showToast(`Created album "${trimmed}"`);
-              }}
-              className="px-3 py-1.5 rounded-xl bg-[#0c4030] text-white font-bold text-xs cursor-pointer"
-            >
-              + Create Album
-            </button>
-          </div>
-          {allCustomAlbums.length > 0 && (
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setSelectedCustomAlbum('all')}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer ${
-                  selectedCustomAlbum === 'all' ? 'bg-amber-600 text-white' : 'bg-gray-100 text-gray-700'
-                }`}
-              >
-                All Albums
-              </button>
-              {allCustomAlbums.map((alb) => (
+          {activeDaySummary ? (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              {/* Left: Daily Journal & Chronological Timeline */}
+              <div className="lg:col-span-7 space-y-4">
+                <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[10px] font-black uppercase text-[#0F5B44]">
+                        Day {String(activeDaySummary.day.dayNumber).padStart(2, '0')} •{' '}
+                        {activeDaySummary.day.date || 'Date not set'}
+                      </p>
+                      <h3 className="text-lg font-serif font-black text-[#0B3528]">
+                        {activeDaySummary.day.title}
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {MOOD_OPTIONS.map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setJournalMood(m)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold ${
+                            journalMood === m
+                              ? 'bg-[#0B3528] text-white'
+                              : 'bg-[#FAF6ED] text-gray-700 border border-[#E6D9C2]'
+                          }`}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <textarea
+                    rows={4}
+                    value={journalDraft}
+                    onChange={(e) => setJournalDraft(e.target.value)}
+                    placeholder="Write what happened today, how it felt, darshan moments, and special stories..."
+                    className="w-full p-3 rounded-2xl border border-[#E6D9C2] bg-[#FAF6ED]/50 text-xs text-gray-800 focus:outline-none focus:border-[#0B3528]"
+                  />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-[10px] font-bold text-gray-500 flex items-center gap-1 mb-1">
+                        <Utensils className="w-3 h-3" /> Food &amp; Prasad Memories
+                      </label>
+                      <input
+                        type="text"
+                        value={journalFood}
+                        onChange={(e) => setJournalFood(e.target.value)}
+                        placeholder="Meals, local tiffin, prasadam..."
+                        className="w-full px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-gray-500 flex items-center gap-1 mb-1">
+                        <Sparkles className="w-3 h-3" /> Temple Visits &amp; Darshan
+                      </label>
+                      <input
+                        type="text"
+                        value={journalDarshan}
+                        onChange={(e) => setJournalDarshan(e.target.value)}
+                        placeholder="Darshan timings, rituals, blessings..."
+                        className="w-full px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => handleSaveDailyJournal()}
+                      className="px-4 py-2 rounded-xl bg-[#0B3528] text-white text-xs font-bold hover:bg-[#146b51]"
+                    >
+                      Save Day {activeDaySummary.day.dayNumber} Journal
+                    </button>
+                  </div>
+                </div>
+
+                {/* Chronological Daily Timeline */}
+                <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-3">
+                  <h4 className="text-sm font-black text-[#0B3528] flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-[#0F5B44]" />
+                    <span>Daily Timeline</span>
+                  </h4>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <input
+                      type="text"
+                      value={newEventTime}
+                      onChange={(e) => setNewEventTime(e.target.value)}
+                      placeholder="04:00 AM"
+                      className="sm:col-span-3 px-2.5 py-1.5 rounded-xl border border-[#E6D9C2] text-xs font-bold"
+                    />
+                    <input
+                      type="text"
+                      value={newEventTitle}
+                      onChange={(e) => setNewEventTitle(e.target.value)}
+                      placeholder="Event (e.g. Ocean bath / Darshan)"
+                      className="sm:col-span-5 px-2.5 py-1.5 rounded-xl border border-[#E6D9C2] text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={newEventNote}
+                      onChange={(e) => setNewEventNote(e.target.value)}
+                      placeholder="Short note"
+                      className="sm:col-span-3 px-2.5 py-1.5 rounded-xl border border-[#E6D9C2] text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddTimelineEvent}
+                      className="sm:col-span-1 px-2.5 py-1.5 rounded-xl bg-[#0F5B44] text-white text-xs font-bold flex items-center justify-center"
+                      title="Add timeline event"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {timelineEvents.length === 0 ? (
+                    <p className="text-xs text-gray-400 italic">
+                      No timeline events yet — add timestamps like 04:00 AM Ocean bath or 09:00 AM Darshan.
+                    </p>
+                  ) : (
+                    <div className="space-y-2 border-l-2 border-[#0F5B44]/30 pl-3 ml-1">
+                      {timelineEvents.map((ev, idx) => (
+                        <div
+                          key={ev.id}
+                          className="p-2.5 rounded-xl bg-[#FAF6ED] border border-[#E6D9C2] flex items-center justify-between gap-2"
+                        >
+                          <div>
+                            <p className="text-xs font-black text-[#0B3528]">
+                              {ev.time} — {ev.title}
+                            </p>
+                            {ev.note && <p className="text-[11px] text-gray-600">{ev.note}</p>}
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => moveTimelineEvent(idx, -1)}
+                              disabled={idx === 0}
+                              className="p-1 text-gray-500 hover:text-[#0B3528] disabled:opacity-30"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveTimelineEvent(idx, 1)}
+                              disabled={idx === timelineEvents.length - 1}
+                              className="p-1 text-gray-500 hover:text-[#0B3528] disabled:opacity-30"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = timelineEvents.filter((x) => x.id !== ev.id);
+                                setTimelineEvents(next);
+                                handleSaveDailyJournal(next);
+                              }}
+                              className="p-1 text-red-500 hover:text-red-700"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right: Day Photo & Video Gallery */}
+              <div className="lg:col-span-5 bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-sm font-black text-[#0B3528]">
+                    Day {activeDaySummary.day.dayNumber} Photos &amp; Videos ({activeDaySummary.memories.length})
+                  </h4>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => batchInputRef.current?.click()}
+                      className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 text-[11px] font-bold"
+                    >
+                      + Upload
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openCreateModal(activeDaySummary.day.dayNumber)}
+                      className="px-2.5 py-1 rounded-lg bg-[#0B3528] text-white text-[11px] font-bold"
+                    >
+                      + Add Note
+                    </button>
+                  </div>
+                </div>
+
+                {activeDaySummary.memories.length === 0 ? (
+                  <p className="text-xs text-gray-500 py-8 text-center">
+                    No photos or memories for Day {activeDaySummary.day.dayNumber} yet.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {activeDaySummary.memories.map((m, idx) => renderMemoryCard(m, idx))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="bg-white rounded-3xl p-8 text-center text-xs text-gray-500 border border-[#E6D9C2]">
+              No days configured in this trip yet.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 3: ALL MEMORIES GALLERY                                       */}
+      {/* ================================================================= */}
+      {activeTab === 'all' && (
+        <div className="space-y-3">
+          {/* Search, Filters & Layout Switcher */}
+          <div className="bg-white rounded-3xl p-3.5 border border-[#E6D9C2] shadow-xs space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search by title, location, date, or tags..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#E6D9C2] text-xs focus:outline-none focus:border-[#0B3528]"
+                />
+              </div>
+
+              <div className="flex items-center gap-1 bg-[#FAF6ED] p-1 rounded-xl border border-[#E6D9C2]">
+                {(['grid', 'masonry', 'album'] as GalleryLayout[]).map((lay) => (
+                  <button
+                    key={lay}
+                    type="button"
+                    onClick={() => setGalleryLayout(lay)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold capitalize ${
+                      galleryLayout === lay
+                        ? 'bg-[#0B3528] text-white'
+                        : 'text-gray-700 hover:bg-white'
+                    }`}
+                  >
+                    {lay}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['all', 'photo', 'video', 'story'] as const).map((mt) => (
                 <button
-                  key={alb}
+                  key={mt}
                   type="button"
-                  onClick={() => setSelectedCustomAlbum(alb)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer ${
-                    selectedCustomAlbum === alb ? 'bg-amber-600 text-white' : 'bg-gray-100 text-gray-700'
+                  onClick={() => setMediaFilter(mt)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold capitalize ${
+                    mediaFilter === mt
+                      ? 'bg-[#0F5B44] text-white'
+                      : 'bg-[#FAF6ED] text-gray-700 border border-[#E6D9C2]'
                   }`}
                 >
-                  {alb}
+                  {mt === 'all' ? 'All Types' : `${mt}s`}
                 </button>
+              ))}
+              <span className="text-gray-300 mx-1">|</span>
+              {(['all', 'trip', 'personal'] as const).map((sc) => (
+                <button
+                  key={sc}
+                  type="button"
+                  onClick={() => setScopeFilter(sc)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold capitalize ${
+                    scopeFilter === sc
+                      ? 'bg-amber-600 text-white'
+                      : 'bg-[#FAF6ED] text-gray-700 border border-[#E6D9C2]'
+                  }`}
+                >
+                  {sc === 'all' ? 'Trip + Personal' : sc === 'trip' ? 'Trip Only' : 'Personal Only'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <BulkSelectionBar
+            totalCount={filteredMemories.length}
+            selectedCount={selectedIds.length}
+            selectionMode={selectionMode}
+            onToggleSelectionMode={() => {
+              setSelectionMode((prev) => !prev);
+              setSelectedIds([]);
+            }}
+            onSelectAll={() => setSelectedIds(filteredMemories.map((m) => m.id))}
+            onClearSelection={() => setSelectedIds([])}
+            onBulkDelete={async () => {
+              const targets = filteredMemories.filter((m) => selectedIds.includes(m.id));
+              for (const t of targets) {
+                await moveToTrash(t);
+              }
+              setSelectedIds([]);
+              setSelectionMode(false);
+            }}
+          />
+
+          {filteredMemories.length === 0 ? (
+            <div className="bg-white rounded-3xl p-10 text-center border border-[#E6D9C2] space-y-3">
+              <LayoutGrid className="w-8 h-8 mx-auto text-[#0F5B44]/50" />
+              <p className="text-sm font-black text-[#0B3528]">No memories match your filter</p>
+              <button
+                type="button"
+                onClick={() => openCreateModal()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B3528] text-white text-xs font-bold"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add First Memory</span>
+              </button>
+            </div>
+          ) : galleryLayout === 'masonry' ? (
+            <div className="columns-1 sm:columns-2 lg:columns-3 gap-3 space-y-3">
+              {filteredMemories.map((m, idx) => (
+                <div key={m.id} className="break-inside-avoid">
+                  {renderMemoryCard(m, idx)}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {filteredMemories.map((m, idx) => renderMemoryCard(m, idx))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 4: TIMELINE                                                   */}
+      {/* ================================================================= */}
+      {activeTab === 'timeline' && (
+        <div className="space-y-4">
+          {groupMemoriesByTimePeriod(activeMemories).map((grp) => (
+            <div
+              key={grp.label}
+              className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-3"
+            >
+              <h3 className="text-sm font-black text-[#0B3528] flex items-center gap-1.5">
+                <Calendar className="w-4 h-4 text-[#0F5B44]" />
+                <span>{grp.label}</span>
+                <span className="text-xs font-bold text-gray-400">({grp.items.length})</span>
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {grp.items.map((m, idx) => renderMemoryCard(m, idx))}
+              </div>
+            </div>
+          ))}
+          {activeMemories.length === 0 && (
+            <div className="bg-white rounded-3xl p-8 text-center text-xs text-gray-500 border border-[#E6D9C2]">
+              No timeline memories yet.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 5: COLLECTIONS                                                */}
+      {/* ================================================================= */}
+      {activeTab === 'collections' && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-3xl p-4 border border-[#E6D9C2] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+              <input
+                type="text"
+                value={newCollectionName}
+                onChange={(e) => setNewCollectionName(e.target.value)}
+                placeholder="New custom collection name..."
+                className="flex-1 px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!newCollectionName.trim()) return;
+                  setCustomCollections((prev) =>
+                    Array.from(new Set([...prev, newCollectionName.trim()]))
+                  );
+                  setNewCollectionName('');
+                  showToast('Collection created');
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[#0B3528] text-white text-xs font-bold"
+              >
+                Create
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {BUILTIN_COLLECTIONS.map((col) => {
+              const count = activeMemories.filter(
+                (m) => (m.memoryAlbum || 'places') === col.album
+              ).length;
+              const isOpen = selectedCollectionId === col.id;
+              return (
+                <button
+                  key={col.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCollectionId(isOpen ? null : col.id);
+                    setAlbumFilter(isOpen ? 'all' : col.album);
+                  }}
+                  className={`text-left rounded-3xl overflow-hidden border transition-all bg-white shadow-xs ${
+                    isOpen ? 'border-[#0B3528] ring-2 ring-[#0F5B44]/30' : 'border-[#E6D9C2]'
+                  }`}
+                >
+                  <div className="h-32 overflow-hidden relative bg-[#EFE5D1]">
+                    <img src={col.cover} alt={col.title} className="w-full h-full object-cover" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+                    <div className="absolute bottom-2.5 left-3 right-3 text-white">
+                      <p className="text-sm font-black">{col.title}</p>
+                      <p className="text-[10px] text-white/85">{count} memories</p>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+
+            {customCollections.map((name) => (
+              <div
+                key={name}
+                className="rounded-3xl p-4 border border-[#E6D9C2] bg-[#FAF6ED] flex items-center justify-between"
+              >
+                <div>
+                  <p className="text-sm font-black text-[#0B3528]">{name}</p>
+                  <p className="text-[11px] text-gray-500">Custom Collection</p>
+                </div>
+                <Layers className="w-5 h-5 text-[#0F5B44]" />
+              </div>
+            ))}
+          </div>
+
+          {selectedCollectionId && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+              {filteredMemories.map((m, idx) => renderMemoryCard(m, idx))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 6: SCRAPBOOK CREATOR                                          */}
+      {/* ================================================================= */}
+      {activeTab === 'scrapbook' && (
+        <MemoriesScrapbookTab trip={trip} memories={activeMemories} onToast={showToast} />
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 7: INDIA MEMORIES MAP                                         */}
+      {/* ================================================================= */}
+      {activeTab === 'map' && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-3">
+            <div>
+              <h3 className="text-base font-serif font-black text-[#0B3528] flex items-center gap-1.5">
+                <Compass className="w-4 h-4 text-[#0F5B44]" />
+                <span>India Memories Atlas</span>
+              </h3>
+              <p className="text-xs text-gray-500">
+                Explore memories grouped by destination, visited status, and state.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {groupMemoriesByPlace(activeMemories, places).map((loc) => {
+                const thumb = loc.items.map(getMemoryThumbSrc).find(Boolean) || '';
+                const isSel = selectedMapLocation === loc.location;
+                return (
+                  <button
+                    key={loc.location}
+                    type="button"
+                    onClick={() => setSelectedMapLocation(isSel ? null : loc.location)}
+                    className={`text-left p-3 rounded-2xl border flex items-center gap-3 transition-all ${
+                      isSel
+                        ? 'border-[#0B3528] bg-[#FAF6ED] shadow-xs'
+                        : 'border-[#E6D9C2] bg-white hover:bg-[#FAF6ED]/60'
+                    }`}
+                  >
+                    <div className="w-12 h-12 rounded-xl overflow-hidden bg-[#EFE5D1] shrink-0 flex items-center justify-center">
+                      {thumb ? (
+                        <img src={thumb} alt={loc.location} className="w-full h-full object-cover" />
+                      ) : (
+                        <MapPin className="w-5 h-5 text-[#0F5B44]" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-black text-[#0B3528] truncate">{loc.location}</p>
+                      <p className="text-[10px] text-gray-500">
+                        {loc.state ? `${loc.state} • ` : ''}
+                        {loc.items.length} memories • {loc.visited ? 'Visited' : 'Planned'}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {selectedMapLocation && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {activeMemories
+                .filter((m) => (m.location || 'General Journey').trim() === selectedMapLocation)
+                .map((m, idx) => renderMemoryCard(m, idx))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 8: FAVOURITES                                                 */}
+      {/* ================================================================= */}
+      {activeTab === 'favorites' && (
+        <div className="space-y-3">
+          {activeMemories.filter((m) => m.isFavorite || m.isPinned).length === 0 ? (
+            <div className="bg-white rounded-3xl p-8 text-center text-xs text-gray-500 border border-[#E6D9C2]">
+              Tap the heart icon on any memory to save it to Favourites.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {activeMemories
+                .filter((m) => m.isFavorite || m.isPinned)
+                .map((m, idx) => renderMemoryCard(m, idx))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 9: AI STORIES & RECAP                                         */}
+      {/* ================================================================= */}
+      {activeTab === 'ai-stories' && (
+        <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-serif font-black text-[#0B3528] flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-amber-600" />
+                <span>Smart Travel Story &amp; Recap</span>
+              </h3>
+              <p className="text-xs text-gray-500">
+                Generated from your real trip memories and editable before saving.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const blob = buildMemoryBookPdfBlob(trip, activeMemories);
+                  const res = await downloadOrShareFile(
+                    blob,
+                    `Travel-Book-${trip.title.replace(/\s+/g, '_')}.pdf`,
+                    'application/pdf'
+                  );
+                  showToast(res === 'downloaded' ? 'Travel Book PDF downloaded' : `Saved to ${res}`);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[#FAF6ED] text-[#0B3528] border border-[#E6D9C2] text-xs font-bold"
+              >
+                Export Book PDF
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await onSaveNote({
+                    title: smartStory.title,
+                    content: aiStoryDraft,
+                    category: 'Reflection',
+                    noteType: 'Experience',
+                    mediaType: 'story',
+                    tags: ['travel-story'],
+                    isFavorite: true,
+                  });
+                  showToast('Saved story to your Memory Book');
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-[#0B3528] text-white text-xs font-bold"
+              >
+                Save Story
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            rows={8}
+            value={aiStoryDraft}
+            onChange={(e) => setAiStoryDraft(e.target.value)}
+            className="w-full p-3.5 rounded-2xl border border-[#E6D9C2] bg-[#FAF6ED]/60 text-xs text-gray-800 leading-relaxed focus:outline-none focus:border-[#0B3528]"
+          />
+
+          {smartStory.missingDays.length > 0 && (
+            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
+              <p className="text-xs font-bold text-amber-900">
+                Suggested Days Missing Memories ({smartStory.missingDays.length})
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {smartStory.missingDays.slice(0, 8).map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => openCreateModal(d.dayNumber)}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-amber-200 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                  >
+                    + Day {d.dayNumber}: {d.title}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 10: RECENTLY DELETED                                          */}
+      {/* ================================================================= */}
+      {activeTab === 'trash' && (
+        <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-3">
+          <h3 className="text-sm font-black text-[#0B3528]">
+            Recently Deleted ({trashedMemories.length})
+          </h3>
+          {trashedMemories.length === 0 ? (
+            <p className="text-xs text-gray-500 py-6 text-center">Trash is empty.</p>
+          ) : (
+            <div className="space-y-2">
+              {trashedMemories.map((m) => (
+                <div
+                  key={m.id}
+                  className="p-3 rounded-2xl border border-[#E6D9C2] bg-[#FAF6ED]/60 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-[#0B3528] truncate">{m.title}</p>
+                    <p className="text-[10px] text-gray-500">
+                      {m.date || m.createdAt.slice(0, 10)} • {m.location || trip.destination}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => restoreFromTrash(m)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 text-xs font-bold"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Restore</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => permanentlyDelete(m)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-100 text-red-700 text-xs font-bold"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                </div>
               ))}
             </div>
           )}
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* 2. FILTER PILLS (Isolated Memory Views)                               */}
-      {/* ===================================================================== */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
-        {(
-          [
-            { id: 'all', label: 'All Memories', icon: Layers },
-            { id: 'photos', label: 'Photos', icon: ImageIcon },
-            { id: 'videos', label: 'Videos', icon: Film },
-            { id: 'places', label: 'Places', icon: MapPin },
-            { id: 'trip-images', label: 'Trip Images', icon: Camera },
-            { id: 'highlights', label: 'Highlights', icon: Star },
-            { id: 'favorites', label: 'Favorites', icon: Heart },
-            { id: 'timeline', label: 'Timeline', icon: Clock },
-          ] as { id: MemoryFilterTab; label: string; icon: any }[]
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-3.5 py-2 rounded-full font-bold shrink-0 flex items-center gap-1.5 transition-all card-press-3d cursor-pointer ${
-                isActive
-                  ? 'bg-[#0c4030] text-white shadow-sm'
-                  : 'bg-white border border-[#e2d5bd] text-[#0c4030] hover:bg-amber-50'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-        {filteredMemories.length > 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              setSelectionMode((prev) => {
-                if (prev) setSelectedMemoryIds(new Set());
-                return !prev;
-              });
-            }}
-            className={`px-3.5 py-2 rounded-full font-bold shrink-0 flex items-center gap-1.5 transition-all card-press-3d cursor-pointer ${
-              selectionMode
-                ? 'bg-rose-600 text-white shadow-sm'
-                : 'bg-white border border-[#e2d5bd] text-[#0c4030] hover:bg-amber-50'
-            }`}
-          >
-            <CheckSquare className="w-3.5 h-3.5" />
-            <span>{selectionMode ? 'Cancel Select' : 'Select Multiple'}</span>
-          </button>
-        )}
-      </div>
-
-      {selectionMode && (
-        <BulkSelectionBar
-          selectedCount={selectedMemoryIds.size}
-          totalCount={filteredMemories.length}
-          selectionMode={selectionMode}
-          onToggleSelectionMode={() => {
-            setSelectionMode(false);
-            setSelectedMemoryIds(new Set());
-          }}
-          onSelectAll={() => setSelectedMemoryIds(new Set(filteredMemories.map((m) => m.id)))}
-          onClearSelection={() => setSelectedMemoryIds(new Set())}
-          onBulkDelete={() => {
-            const targets = filteredMemories.filter((m) => selectedMemoryIds.has(m.id));
-            if (targets.length === 0) {
-              showToast('Tap memories to select them first');
-              return;
-            }
-            setBulkDeleteTargets(targets);
-          }}
-        />
-      )}
-
-      {/* ===================================================================== */}
-      {/* 3. 3D ALBUM CATEGORY CARDS (All, Temples, Places, Food, Travel, People) */}
-      {/* ===================================================================== */}
-      <div className="flex items-center gap-2.5 overflow-x-auto pb-1 no-scrollbar">
-        {ALBUM_CARDS.map((alb) => {
-          const isSelected = activeAlbum === alb.id;
-          return (
-            <button
-              key={alb.id}
-              type="button"
-              onClick={() => setActiveAlbum(alb.id)}
-              className={`relative w-28 sm:w-32 h-20 sm:h-22 rounded-2xl overflow-hidden shrink-0 text-left transition-all card-press-3d cursor-pointer border-2 ${
-                isSelected
-                  ? 'border-[#0c4030] ring-2 ring-[#0c4030]/30 shadow-md scale-[1.02]'
-                  : 'border-white/80 opacity-90 hover:opacity-100 shadow-xs'
-              }`}
-            >
-              <img src={alb.image} alt={alb.label} className="w-full h-full object-cover" />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
-              <div className="absolute bottom-2 inset-x-2 text-white">
-                <p className="text-[11px] font-black leading-tight truncate">{alb.label}</p>
-                <p className="text-[9.5px] font-semibold text-amber-200">
-                  {albumCounts[alb.id]} {albumCounts[alb.id] === 1 ? 'item' : 'items'}
-                </p>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* ===================================================================== */}
-      {/* 4. TRIP IMAGES VAULT OR DAY-WISE 3D MEMORY TIMELINE FEED              */}
-      {/* ===================================================================== */}
-      {activeTab === 'trip-images' ? (() => {
-        const storedUrls = new Set(
-          notes
-            .filter((n) => !n.tripId || n.tripId === trip.id)
-            .flatMap((n) => [n.mediaDataUrl, n.thumbnailUrl, ...(n.photos || [])])
-            .filter(Boolean) as string[]
-        );
-        const catalog: { id: string; url: string; title: string; subtitle: string; source: string; location?: string; dayNumber?: number }[] = [];
-        const seen = new Set<string>();
-        const pushImg = (id: string, url: string | undefined, title: string, subtitle: string, source: string, location?: string, dayNumber?: number) => {
-          if (!url || seen.has(url)) return;
-          seen.add(url);
-          catalog.push({ id, url, title, subtitle, source, location, dayNumber });
-        };
-
-        pushImg(`cover-${trip.id}`, trip.coverImage, trip.title, 'Trip Cover Image', 'Trip Cover', trip.destination);
-        for (const p of places) {
-          if (!p.tripId || p.tripId === trip.id) {
-            pushImg(`place-${p.id}`, p.imageUrl, p.name, p.city || 'Place', 'Place', p.city, p.dayNumber);
-          }
-        }
-        for (const d of days) {
-          if (!d.tripId || d.tripId === trip.id) {
-            pushImg(`day-${d.id}`, d.imageUrl, `Day ${d.dayNumber}: ${d.title}`, d.date, 'Itinerary', d.location, d.dayNumber);
-          }
-        }
-        for (const s of accommodations) {
-          if (!s.tripId || s.tripId === trip.id) {
-            pushImg(`stay-${s.id}`, s.imageUrl, s.name, s.city, 'Stay', s.city);
-          }
-        }
-        for (const n of notes) {
-          if ((!n.tripId || n.tripId === trip.id) && !n.localDeleted) {
-            const url = (n.mediaDataUrl && !n.mediaDataUrl.startsWith('data:video/') ? n.mediaDataUrl : undefined) || n.photos?.[0] || n.thumbnailUrl;
-            pushImg(`note-${n.id}`, url, n.title, n.location || 'Saved Memory', 'Memory', n.location, n.dayNumber);
-          }
-        }
-
-        return catalog.length === 0 ? (
-          <div className="bg-[#FFFDF9] rounded-3xl p-8 border-2 border-dashed border-[#d4a359]/60 text-center space-y-2 card-3d">
-            <Camera className="w-8 h-8 mx-auto text-[#0c4030]" />
-            <h3 className="text-base font-black text-[#0c4030] font-serif">No Trip Images Found</h3>
-            <p className="text-xs text-gray-500">Add place photos, stays, or upload memories for {trip.title}.</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between px-1">
-              <p className="text-xs font-bold text-[#0c4030]">
-                {catalog.length} Trip Image{catalog.length !== 1 ? 's' : ''} for {trip.title}
-              </p>
-              <span className="text-[11px] text-gray-500 font-medium">Store any trip image into Memories</span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {catalog.map((item) => {
-                const isStored = storedUrls.has(item.url);
-                return (
-                  <div
-                    key={item.id}
-                    className="bg-[#FFFDF9] rounded-3xl border border-[#e2d5bd] overflow-hidden shadow-sm hover:shadow-md transition-all card-3d flex flex-col"
-                  >
-                    <div className="relative h-44 bg-emerald-950 overflow-hidden">
-                      <img src={resolveLocalMediaUrl(item.url)} alt={item.title} className="w-full h-full object-cover" />
-                      <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-black/55 backdrop-blur-xs text-white text-[10px] font-bold">
-                        {item.source}
-                      </span>
-                    </div>
-                    <div className="p-3 flex-1 flex flex-col justify-between gap-2">
-                      <div>
-                        <h4 className="text-sm font-black text-[#0c4030] font-serif truncate">{item.title}</h4>
-                        <p className="text-[11px] text-[#556960] truncate">{item.subtitle}</p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={isStored}
-                        onClick={async () => {
-                          await onSaveNote({
-                            title: item.title,
-                            content: `${item.source} image from ${trip.title}${item.subtitle ? ` — ${item.subtitle}` : ''}`,
-                            category: 'General',
-                            noteType: 'Experience',
-                            mediaType: 'photo',
-                            memoryAlbum: item.source === 'Place' ? 'places' : 'temples',
-                            mediaDataUrl: item.url,
-                            thumbnailUrl: item.url,
-                            photos: [item.url],
-                            location: item.location,
-                            dayNumber: item.dayNumber,
-                            tags: [item.source, 'TripImage'],
-                          });
-                          showToast(`Stored "${item.title}" in Memories`);
-                        }}
-                        className={`w-full py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                          isStored
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 cursor-default'
-                            : 'bg-[#0c4030] hover:bg-[#0f543f] text-white shadow-xs'
-                        }`}
-                      >
-                        {isStored ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Stored in Memories</span>
-                          </>
-                        ) : (
-                          <>
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>Store in Memories</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })() : dayGroups.length === 0 ? (
-        <div className="bg-[#FFFDF9] rounded-3xl p-8 border-2 border-dashed border-[#d4a359]/60 text-center space-y-3 card-3d">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-50 text-[#0c4030] flex items-center justify-center border border-emerald-200">
-            <Camera className="w-7 h-7" />
-          </div>
-          <div className="space-y-1">
-            <h3 className="text-base font-black text-[#0c4030] font-serif">
-              No {activeAlbum !== 'all' ? activeAlbum : ''} memories yet for {trip.title}
-            </h3>
-            <p className="text-xs text-gray-500 max-w-xs mx-auto">
-              Capture photos, videos, temple darshan moments, and travel stories with automatic storage optimization.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => openAddModal()}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0c4030] text-white text-xs font-bold shadow-md hover:bg-[#0f543f] cursor-pointer card-press-3d"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add First Memory</span>
-          </button>
-        </div>
-      ) : (
-        <div className="space-y-3.5 relative pl-4 sm:pl-5 border-l-2 border-[#d4a359]/45 ml-1.5">
-          {dayGroups.map((group) => {
-            const primary = group.items[0];
-            const secondary = group.items.slice(1, 4);
-            const extraCount = Math.max(0, group.items.length - 4);
-            const showAllInGroup = group.items.length > 1 && !collapsedDayKeys.has(group.key);
-
-            const openInViewer = (target: TripNote) => {
-              const idx = filteredMemories.findIndex((m) => m.id === target.id);
-              setViewerIndex(idx >= 0 ? idx : 0);
-            };
-
-            return (
-              <div
-                key={group.key}
-                className="relative bg-[#FFFDF9] rounded-3xl border border-[#e2d5bd] p-3 sm:p-3.5 shadow-sm hover:shadow-md transition-all card-3d space-y-2.5"
-              >
-                {/* Timeline Node Dot */}
-                <span className="absolute -left-[23px] sm:-left-[27px] top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-[#0c4030] border-2 border-[#FAF5EA] ring-2 ring-[#d4a359]/60" />
-
-                {/* Mockup-Matched Compact 2-Column Row + 3-Dots */}
-                <div className="flex items-center gap-2.5 sm:gap-3">
-                  {/* Left Day & Place Details */}
-                  <div className="w-[44%] sm:w-[38%] shrink-0 space-y-1">
-                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#E2F5EA] text-[#0c4030] text-[11px] font-black">
-                      Day {group.dayNumber}
-                    </span>
-                    <div className="flex items-center gap-1 text-[10.5px] font-semibold text-gray-500">
-                      <span>📅</span>
-                      <span className="truncate">{group.dateLabel}</span>
-                    </div>
-                    <p className="text-xs font-extrabold text-[#192722] flex items-start gap-1 leading-snug">
-                      <MapPin className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
-                      <span className="line-clamp-2">{group.title}</span>
-                    </p>
-                    <div className="flex items-center gap-1 flex-wrap pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('photos')}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#0c4030] text-[9.5px] font-bold cursor-pointer transition-colors"
-                        title="Filter to Photos"
-                      >
-                        <ImageIcon className="w-2.5 h-2.5" />
-                        <span>
-                          {group.items.filter((x) => inferMediaType(x) !== 'video').length} Photos
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('videos')}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[9.5px] font-bold cursor-pointer transition-colors"
-                        title="Filter to Videos"
-                      >
-                        <Film className="w-2.5 h-2.5" />
-                        <span>
-                          {group.items.filter((x) => inferMediaType(x) === 'video').length} Videos
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Right Hero Preview Image */}
-                  <div className="flex-1 min-w-0">
-                    {primary && (
-                      <div
-                        onClick={() => {
-                          if (selectionMode) {
-                            setSelectedMemoryIds((prev) => {
-                              const next = new Set(prev);
-                              if (next.has(primary.id)) next.delete(primary.id);
-                              else next.add(primary.id);
-                              return next;
-                            });
-                            return;
-                          }
-                          openInViewer(primary);
-                        }}
-                        className={`relative h-28 sm:h-32 rounded-2xl overflow-hidden bg-stone-900 cursor-pointer group shadow-xs ${
-                          selectionMode && selectedMemoryIds.has(primary.id) ? 'ring-3 ring-[#0F5B44]' : ''
-                        }`}
-                      >
-                        {selectionMode && (
-                          <span
-                            className={`absolute top-2 left-2 z-20 w-6 h-6 rounded-full flex items-center justify-center border-2 shadow-sm ${
-                              selectedMemoryIds.has(primary.id)
-                                ? 'bg-[#0F5B44] border-white text-white'
-                                : 'bg-black/50 border-white/80 text-transparent'
-                            }`}
-                          >
-                            <Check className="w-3.5 h-3.5 stroke-[3]" />
-                          </span>
-                        )}
-                        <MemoryCardThumb note={primary} index={0} showTitlePlaceholder />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/15" />
-
-                        <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
-                          {(primary.isPinned || primary.isBookmark) && (
-                            <span className="w-6 h-6 rounded-full bg-amber-400 text-white flex items-center justify-center shadow-xs">
-                              <Star className="w-3 h-3 fill-white" />
-                            </span>
-                          )}
-                          {primary.isFavorite && (
-                            <span className="w-6 h-6 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-xs">
-                              <Heart className="w-3 h-3 fill-white" />
-                            </span>
-                          )}
-                        </div>
-
-                        {inferMediaType(primary) === 'video' && (
-                          <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/40">
-                            <Play className="w-4 h-4 fill-white ml-0.5" />
-                          </span>
-                        )}
-
-                        {group.items.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleDayCollapsed(group.key);
-                            }}
-                            className={`absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-full text-[10px] font-black shadow-sm cursor-pointer transition-colors ${
-                              showAllInGroup
-                                ? 'bg-amber-500 text-white'
-                                : 'bg-black/70 hover:bg-[#0c4030] text-white border border-white/25'
-                            }`}
-                          >
-                            {showAllInGroup ? '▲ Close' : `+${group.items.length - 1} more`}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Far-Right 3-Dots Options Button */}
-                  {primary && (
-                    <div className="shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setDayMenuKey(dayMenuKey === group.key ? null : group.key)}
-                        className="w-7 h-7 rounded-full hover:bg-amber-50 text-gray-500 flex items-center justify-center cursor-pointer"
-                        aria-label="Memory options"
-                      >
-                        <MoreHorizontal className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Expanded list when "+N more" clicked */}
-                {showAllInGroup && (
-                  <div className="pt-2.5 border-t border-[#e2d5bd]/70 space-y-2 animate-in fade-in duration-150">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-[11px] font-extrabold text-[#0c4030]">
-                        All {group.items.length} Memories — Day {group.dayNumber}
-                      </span>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            openAddModal();
-                            const matchedDay = days.find((d) => d.id === group.key || d.dayNumber === group.dayNumber);
-                            if (matchedDay) {
-                              setFormDayId(matchedDay.id);
-                              if (matchedDay.date) setFormDate(matchedDay.date);
-                              if (matchedDay.title) setFormLocation(matchedDay.title);
-                            }
-                          }}
-                          className="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#0c4030] text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3" />
-                          <span>Add</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (selectionMode) {
-                              setSelectionMode(false);
-                              setSelectedMemoryIds(new Set());
-                            } else {
-                              setSelectionMode(true);
-                              setSelectedMemoryIds(new Set());
-                            }
-                          }}
-                          className={`px-2.5 py-1 rounded-full border text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                            selectionMode
-                              ? 'bg-[#0c4030] text-white border-[#0c4030]'
-                              : 'bg-white hover:bg-emerald-50 border-[#e2d5bd] text-[#0c4030]'
-                          }`}
-                        >
-                          <CheckSquare className="w-3 h-3" />
-                          <span>{selectionMode ? 'Done' : 'Select'}</span>
-                        </button>
-                        {selectionMode && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const allSelected = group.items.every((i) => selectedMemoryIds.has(i.id));
-                              setSelectedMemoryIds((prev) => {
-                                const next = new Set(prev);
-                                if (allSelected) {
-                                  group.items.forEach((i) => next.delete(i.id));
-                                } else {
-                                  group.items.forEach((i) => next.add(i.id));
-                                }
-                                return next;
-                              });
-                            }}
-                            className="px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-[10.5px] font-bold cursor-pointer"
-                          >
-                            {group.items.every((i) => selectedMemoryIds.has(i.id)) ? 'Deselect All' : 'Select All'}
-                          </button>
-                        )}
-                        {onDeleteNote && group.items.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDeleteDayTarget({
-                                dayNumber: group.dayNumber,
-                                title: group.title,
-                                items: group.items,
-                              })
-                            }
-                            className="px-2.5 py-1 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span>Delete All</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            toggleDayCollapsed(group.key);
-                            setSelectionMode(false);
-                            setSelectedMemoryIds(new Set());
-                          }}
-                          className="px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-[10.5px] font-bold cursor-pointer"
-                        >
-                          ▲ Close
-                        </button>
-                      </div>
-                    </div>
-
-                    {selectionMode && (() => {
-                      const selectedItems = group.items.filter((i) => selectedMemoryIds.has(i.id));
-                      return (
-                        <div className="rounded-2xl bg-[#0c4030] text-white p-2.5 flex items-center justify-between gap-2 flex-wrap shadow-sm">
-                          <span className="text-[11px] font-extrabold px-1">
-                            {selectedItems.length} selected
-                          </span>
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <button
-                              type="button"
-                              disabled={selectedItems.length === 0}
-                              onClick={() => {
-                                if (selectedItems.length === 1) {
-                                  openAddModal(selectedItems[0]);
-                                } else {
-                                  setBulkEditDayId('');
-                                  setBulkEditAlbum('');
-                                  setBulkEditLocation('');
-                                  setBulkEditTarget(selectedItems);
-                                }
-                              }}
-                              className="px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-40 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
-                            >
-                              <Edit3 className="w-3 h-3" />
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={selectedItems.length === 0}
-                              onClick={async () => {
-                                for (const item of selectedItems) {
-                                  await handleToggleHighlight(item);
-                                }
-                                showToast(`Updated Highlights for ${selectedItems.length} item(s)`);
-                              }}
-                              className="px-2.5 py-1 rounded-full bg-amber-500/90 hover:bg-amber-500 disabled:opacity-40 text-white text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
-                            >
-                              <Star className="w-3 h-3" />
-                              <span>Highlight</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={selectedItems.length === 0}
-                              onClick={async () => {
-                                for (const item of selectedItems) {
-                                  await handleToggleFavorite(item);
-                                }
-                                showToast(`Updated Favorites for ${selectedItems.length} item(s)`);
-                              }}
-                              className="px-2.5 py-1 rounded-full bg-rose-500/90 hover:bg-rose-500 disabled:opacity-40 text-white text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
-                            >
-                              <Heart className="w-3 h-3" />
-                              <span>Favorite</span>
-                            </button>
-                            {onDeleteNote && (
-                              <button
-                                type="button"
-                                disabled={selectedItems.length === 0}
-                                onClick={() => setBulkDeleteTargets(selectedItems)}
-                                className="px-2.5 py-1 rounded-full bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>Delete ({selectedItems.length})</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })()}
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {group.items.map((item, idx) => {
-                        const isSelected = selectedMemoryIds.has(item.id);
-                        return (
-                          <div
-                            key={item.id}
-                            onClick={() => {
-                              if (selectionMode) {
-                                setSelectedMemoryIds((prev) => {
-                                  const next = new Set(prev);
-                                  if (next.has(item.id)) next.delete(item.id);
-                                  else next.add(item.id);
-                                  return next;
-                                });
-                              } else {
-                                openInViewer(item);
-                              }
-                            }}
-                            className={`relative h-24 rounded-xl overflow-hidden bg-stone-900 cursor-pointer group ${
-                              selectionMode && isSelected ? 'ring-2 ring-emerald-500 ring-offset-1' : ''
-                            }`}
-                          >
-                            <MemoryCardThumb note={item} index={idx} />
-                            {selectionMode ? (
-                              <span
-                                className={`absolute top-1.5 left-1.5 z-10 w-5 h-5 rounded-full flex items-center justify-center border-2 transition-colors ${
-                                  isSelected
-                                    ? 'bg-emerald-600 border-emerald-600 text-white'
-                                    : 'bg-black/45 border-white text-transparent'
-                                }`}
-                              >
-                                <Check className="w-3 h-3" />
-                              </span>
-                            ) : (
-                              <div className="absolute top-1.5 right-1.5 z-10 flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openAddModal(item);
-                                  }}
-                                  aria-label={`Edit ${item.title}`}
-                                  className="w-6 h-6 rounded-full bg-black/65 hover:bg-amber-600 text-white flex items-center justify-center shadow-xs cursor-pointer transition-colors"
-                                >
-                                  <Edit3 className="w-3 h-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setDeleteMode(item.originalMediaUrl ? 'local' : 'permanent');
-                                    setDeleteTarget(item);
-                                  }}
-                                  aria-label={`Delete ${item.title}`}
-                                  className="w-6 h-6 rounded-full bg-black/65 hover:bg-red-600 text-white flex items-center justify-center shadow-xs cursor-pointer transition-colors"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                </button>
-                              </div>
-                            )}
-                            {inferMediaType(item) === 'video' && (
-                              <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center">
-                                <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
-                              </span>
-                            )}
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
-                            <p className="absolute bottom-1.5 inset-x-2 text-[10px] font-bold text-white truncate">
-                              {item.title}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => toggleDayCollapsed(group.key)}
-                      className="w-full py-2 rounded-xl bg-[#FAF5EA] hover:bg-amber-100 border border-[#e2d5bd] text-[#0c4030] text-xs font-extrabold cursor-pointer transition-colors"
-                    >
-                      ▲ Show Less (Close Day {group.dayNumber})
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ===================================================================== */}
-      {/* 4b. STORAGE & SYNC SUMMARY + PROMINENT ADD MEMORY CTA                 */}
-      {/* ===================================================================== */}
-      <div className="space-y-3 pt-1 pb-24 sm:pb-4">
-        <div className="rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] shadow-xs p-3 flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0">
-              <Cloud className="w-4 h-4" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs font-black text-[#0c4030]">Storage &amp; Sync</p>
-              <p className="text-[10.5px] text-gray-500 font-semibold truncate">
-                {formatBytes(stats.localTotal)} device • {formatBytes(stats.originalTotal)} vault
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-700">
-              <Check className="w-3.5 h-3.5 bg-emerald-600 text-white rounded-full p-0.5" />
-              <span>Ready</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setIsStorageOpen(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-[10.5px] font-bold cursor-pointer transition-colors"
-            >
-              Free Up
-            </button>
-          </div>
-        </div>
-
-        <div className="flex justify-center">
-          <button
-            type="button"
-            onClick={() => openAddModal()}
-            className="w-full sm:w-auto sm:min-w-[240px] py-3 px-6 rounded-full bg-gradient-to-r from-[#094031] via-[#136c52] to-[#094031] hover:brightness-110 text-white text-sm font-black shadow-[0_8px_24px_rgba(12,64,48,0.32)] border border-emerald-300/40 flex items-center justify-center gap-2 card-press-3d cursor-pointer"
-          >
-            <Camera className="w-4 h-4" />
-            <span>Add Memory</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ===================================================================== */}
-      {/* 5. ADD / EDIT MEMORY MODAL WITH SMART COMPRESSION PREVIEW             */}
-      {/* ===================================================================== */}
-      {isAddOpen && (
-        <div className="fixed inset-0 z-[95] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+      {/* ================================================================= */}
+      {/* CREATE / EDIT MEMORY MODAL                                        */}
+      {/* ================================================================= */}
+      {isComposerOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <form
-            onSubmit={handleSave}
-            className="bg-[#FFFDF9] w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl border border-[#e2d5bd] shadow-2xl p-4 sm:p-5 space-y-3.5 max-h-[92dvh] overflow-y-auto"
+            onSubmit={handleSaveSingleMemory}
+            className="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border border-[#E6D9C2] space-y-3 my-auto"
           >
-            <div className="flex items-center justify-between pb-2 border-b border-[#e2d5bd]">
-              <h3 className="text-base font-black text-[#0c4030] font-serif flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#C06206]" />
-                <span>{editingMemory ? 'Edit Memory' : 'Add Trip Memory'}</span>
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-serif font-black text-[#0B3528]">
+                {editingMemory ? 'Edit Memory' : 'Create Travel Memory'}
               </h3>
               <button
                 type="button"
-                onClick={() => setIsAddOpen(false)}
-                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-600 cursor-pointer"
+                onClick={() => setIsComposerOpen(false)}
+                className="w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center text-gray-500"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Memory Type Selector */}
-            <div className="grid grid-cols-3 gap-2">
-              {(['photo', 'video', 'story'] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setFormMediaType(t)}
-                  className={`py-2 rounded-xl text-xs font-bold capitalize border transition-all cursor-pointer ${
-                    formMediaType === t
-                      ? 'bg-[#0c4030] text-white border-[#0c4030]'
-                      : 'bg-white text-gray-700 border-[#e2d5bd]'
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
+            <input
+              ref={singleInputRef}
+              type="file"
+              accept="image/*,video/*"
+              className="hidden"
+              onChange={handleSingleFilePick}
+            />
 
-            {/* Upload Photo / Video + Compression Quality */}
-            <div className="space-y-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*,video/*"
-                multiple={!editingMemory}
-                onChange={handleFileChange}
-                className="hidden"
-              />
+            <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full py-2.5 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#0c4030] text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                onClick={() => singleInputRef.current?.click()}
+                className="px-3.5 py-2 rounded-xl bg-[#FAF6ED] border border-[#E6D9C2] text-xs font-bold text-[#0B3528] flex items-center gap-1.5"
               >
-                <Upload className="w-4 h-4" />
-                <span>
-                  {isCompressing
-                    ? 'Optimizing media...'
-                    : formMediaUrl
-                    ? 'Change Uploaded Photo / Video'
-                    : 'Upload Photo(s) / Video(s) (Max 200 MB each)'}
-                </span>
+                <ImageIcon className="w-4 h-4 text-[#0F5B44]" />
+                <span>{formPreviewSrc ? 'Change Photo / Video' : 'Attach Photo / Video'}</span>
               </button>
-
-              {oversizedWarnings.length > 0 && (
-                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] space-y-1">
-                  <div className="flex items-center justify-between gap-2 font-extrabold">
-                    <span>
-                      ⚠️ {oversizedWarnings.length} oversized file(s) (&gt;200 MB) skipped
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setOversizedWarnings([])}
-                      className="text-amber-700 hover:text-amber-950 cursor-pointer"
-                      aria-label="Dismiss warning"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <p className="text-[10.5px] text-amber-800">
-                    Please compress and re-upload them. Remaining photos/videos will continue saving normally:
-                  </p>
-                  <div className="max-h-16 overflow-y-auto space-y-0.5 text-[10px] font-semibold">
-                    {oversizedWarnings.map((w, i) => (
-                      <div key={`${w.name}-${i}`} className="flex justify-between gap-2">
-                        <span className="truncate">{w.name}</span>
-                        <span className="shrink-0 text-amber-700">{formatBytes(w.size)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {places.length > 0 && (
-                <div>
-                  <label className="block text-[10px] font-bold text-gray-600 uppercase tracking-wider px-1 mb-1">
-                    Destination / Place
-                  </label>
-                  <select
-                    value={places.some((p) => p.name === formLocation) ? formLocation : ''}
-                    onChange={(e) => {
-                      if (e.target.value) setFormLocation(e.target.value);
-                    }}
-                    className="w-full px-3 py-2 rounded-xl border border-[#e2d5bd] bg-white text-xs font-bold text-[#0c4030] outline-none focus:border-[#0c4030]"
-                  >
-                    <option value="">Select destination / place (optional)...</option>
-                    {places.map((p) => (
-                      <option key={p.id} value={p.name}>
-                        {p.name} ({p.city})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {/* Smart Compression Quality & Savings Preview (Single & Batch) */}
-              {(formOriginalBytes > 0 || formRawFile || batchPhotos.length > 0 || batchVideos.length > 0) && (() => {
-                const isBatch = batchPhotos.length > 0 || batchVideos.length > 0;
-                const batchTotalBytes = [...batchPhotos, ...batchVideos].reduce((s, f) => s + (f.size || 0), 0);
-                const estRatio = formQuality === 'saver' ? 0.15 : formQuality === 'balanced' ? 0.28 : 0.48;
-                const estBatchOptimized = Math.round(
-                  batchPhotos.reduce((s, f) => s + f.size * estRatio, 0) + batchVideos.length * 45000
-                );
-                const estBatchSavings =
-                  batchTotalBytes > 0
-                    ? Math.max(0, Math.min(99, Math.round(((batchTotalBytes - estBatchOptimized) / batchTotalBytes) * 100)))
-                    : 0;
-
-                const shownOriginal = isBatch ? batchTotalBytes : formOriginalBytes;
-                const shownOptimized = isBatch ? estBatchOptimized : formOptimizedBytes;
-                const shownSavings = isBatch ? estBatchSavings : formSavingsPercent;
-
-                return (
-                  <div className="p-3 rounded-2xl bg-[#FAF5EA] border border-[#e2d5bd] space-y-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-[#0c4030]">Smart Storage Optimization</span>
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-700 text-white text-[10px] font-black">
-                        {isBatch ? `Est. Save ${shownSavings}%` : `Saved ${shownSavings}%`}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 text-[11px]">
-                      <div>
-                        <span className="text-gray-500 block">Original (Server Vault)</span>
-                        <span className="font-bold text-gray-900">{formatBytes(shownOriginal)}</span>
-                      </div>
-                      <div>
-                        <span className="text-gray-500 block">
-                          {isBatch ? 'Est. Device Size' : 'Optimized (Device)'}
-                        </span>
-                        <span className="font-bold text-[#0c4030]">{formatBytes(shownOptimized)}</span>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5 pt-1">
-                      {(
-                        [
-                          { key: 'saver', label: 'Low (Saver)' },
-                          { key: 'balanced', label: 'Medium' },
-                          { key: 'high', label: 'High' },
-                        ] as { key: CompressionQuality; label: string }[]
-                      ).map((opt) => (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          onClick={() => handleRecompressQuality(opt.key)}
-                          className={`py-1.5 rounded-lg text-[10.5px] font-bold cursor-pointer transition-colors ${
-                            formQuality === opt.key
-                              ? 'bg-[#0c4030] text-white shadow-xs'
-                              : 'bg-white border border-[#e2d5bd] text-gray-700 hover:bg-amber-50'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {singleVideoPreviewUrl ? (
-                <div className="rounded-xl overflow-hidden border border-[#e2d5bd] bg-black">
-                  <video
-                    src={singleVideoPreviewUrl}
-                    poster={formThumbUrl || undefined}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    className="w-full h-40 object-contain"
-                  />
-                </div>
-              ) : (
-                formThumbUrl &&
-                !formThumbUrl.startsWith('data:video/') && (
-                  <div className="h-28 rounded-xl overflow-hidden border border-[#e2d5bd]">
-                    <img src={formThumbUrl} alt="Preview" className="w-full h-full object-cover" />
-                  </div>
-                )
-              )}
-
-              {/* Separated Batch Queue: Photos & Videos with Visual Previews */}
-              {(batchPhotos.length > 0 || batchVideos.length > 0) && (
-                <div className="p-3 rounded-2xl bg-[#FAF5EA] border border-[#e2d5bd] space-y-3 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-black text-[#0c4030]">
-                      Separated Media Queue ({batchPhotos.length + batchVideos.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBatchPhotos([]);
-                        setBatchVideos([]);
-                      }}
-                      className="text-[10.5px] font-bold text-red-600 hover:underline cursor-pointer"
-                    >
-                      Clear All
-                    </button>
-                  </div>
-
-                  {batchPhotoPreviews.length > 0 && (
-                    <div className="space-y-1.5">
-                      <p className="text-[10.5px] font-extrabold text-emerald-800 flex items-center gap-1">
-                        <ImageIcon className="w-3.5 h-3.5" />
-                        <span>Photos ({batchPhotoPreviews.length}) — tap to preview</span>
-                      </p>
-                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-44 overflow-y-auto pr-0.5">
-                        {batchPhotoPreviews.map((item, idx) => (
-                          <div
-                            key={`${item.file.name}-${idx}`}
-                            onClick={() =>
-                              setQueuePreviewItem({
-                                url: item.url,
-                                kind: 'photo',
-                                name: item.file.name,
-                              })
-                            }
-                            className="relative aspect-square rounded-xl overflow-hidden bg-stone-900 border border-emerald-300/70 cursor-pointer group"
-                          >
-                            <img
-                              src={item.url}
-                              alt={item.file.name}
-                              loading="lazy"
-                              decoding="async"
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                            />
-                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-1 text-white">
-                              <p className="text-[9px] font-bold truncate">{item.file.name}</p>
-                              <p className="text-[8px] text-emerald-200">{formatBytes(item.file.size)}</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setBatchPhotos((prev) => prev.filter((_, i) => i !== idx));
-                              }}
-                              className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 hover:bg-red-600 text-white flex items-center justify-center cursor-pointer"
-                              aria-label="Remove photo"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {batchVideoPreviews.length > 0 && (
-                    <div className="space-y-1.5">
-                      <p className="text-[10.5px] font-extrabold text-rose-700 flex items-center gap-1">
-                        <Film className="w-3.5 h-3.5" />
-                        <span>Videos ({batchVideoPreviews.length}) — tap to play preview</span>
-                      </p>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-44 overflow-y-auto pr-0.5">
-                        {batchVideoPreviews.map((item, idx) => (
-                          <div
-                            key={`${item.file.name}-${idx}`}
-                            onClick={() =>
-                              setQueuePreviewItem({
-                                url: item.url,
-                                kind: 'video',
-                                name: item.file.name,
-                              })
-                            }
-                            className="relative aspect-video rounded-xl overflow-hidden bg-black border border-rose-300/70 cursor-pointer group"
-                          >
-                            <div className="w-full h-full bg-gradient-to-br from-stone-900 via-stone-800 to-rose-950 flex flex-col items-center justify-center p-2">
-                              <Film className="w-6 h-6 text-rose-300/80 mb-1" />
-                              <span className="w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center border border-white/40">
-                                <Play className="w-3 h-3 fill-white ml-0.5" />
-                              </span>
-                            </div>
-                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-1 text-white">
-                              <p className="text-[9px] font-bold truncate">{item.file.name}</p>
-                              <p className="text-[8px] text-rose-200">{formatBytes(item.file.size)}</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setBatchVideos((prev) => prev.filter((_, i) => i !== idx));
-                              }}
-                              className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 hover:bg-red-600 text-white flex items-center justify-center cursor-pointer"
-                              aria-label="Remove video"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Lightbox Preview for Queued Photo / Video */}
-              {queuePreviewItem && (
-                <div
-                  className="fixed inset-0 z-[105] bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center p-4"
-                  onClick={() => setQueuePreviewItem(null)}
-                >
-                  <div
-                    className="w-full max-w-lg flex items-center justify-between text-white mb-2"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <p className="text-xs font-bold truncate">{queuePreviewItem.name}</p>
-                    <button
-                      type="button"
-                      onClick={() => setQueuePreviewItem(null)}
-                      className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
-                      aria-label="Close Preview"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <div
-                    className="max-w-lg w-full flex items-center justify-center"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {queuePreviewItem.kind === 'video' ? (
-                      <video
-                        src={queuePreviewItem.url}
-                        controls
-                        autoPlay
-                        playsInline
-                        className="max-h-[70vh] w-full rounded-2xl bg-black shadow-2xl"
-                      />
-                    ) : (
-                      <img
-                        src={queuePreviewItem.url}
-                        alt={queuePreviewItem.name}
-                        className="max-h-[70vh] max-w-full rounded-2xl object-contain shadow-2xl"
-                      />
-                    )}
-                  </div>
-                </div>
-              )}
+              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formPersonalOnly}
+                  onChange={(e) => setFormPersonalOnly(e.target.checked)}
+                />
+                <span>Personal Memory (no trip link)</span>
+              </label>
             </div>
 
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-[#0c4030]">
-                Memory Title {batchPhotos.length + batchVideos.length > 0 ? '(optional prefix for batch)' : ''}
-              </label>
+            <input
+              type="text"
+              required
+              value={formTitle}
+              onChange={(e) => setFormTitle(e.target.value)}
+              placeholder="Memory Title (e.g. Rameswaram Sunrise Darshan)"
+              className="w-full px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs font-bold"
+            />
+
+            <textarea
+              rows={3}
+              value={formContent}
+              onChange={(e) => setFormContent(e.target.value)}
+              placeholder="Write your personal experience, story, or feeling..."
+              className="w-full px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs"
+            />
+
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="date"
+                value={formDate}
+                onChange={(e) => setFormDate(e.target.value)}
+                className="px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs"
+              />
               <input
                 type="text"
-                required={batchPhotos.length + batchVideos.length === 0}
-                value={formTitle}
-                onChange={(e) => setFormTitle(e.target.value)}
-                placeholder="e.g., Trimbakeshwar Morning Darshan"
-                className="w-full px-3 py-2 rounded-xl border border-[#e2d5bd] bg-white text-xs sm:text-sm text-gray-900 outline-none focus:border-[#0c4030]"
+                value={formLocation}
+                onChange={(e) => setFormLocation(e.target.value)}
+                placeholder="Place / Location"
+                className="px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs"
               />
             </div>
 
-            {/* Album Category */}
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-[#0c4030]">Category</label>
-              <div className="grid grid-cols-5 gap-1.5">
-                {(['temples', 'places', 'food', 'travel', 'people'] as const).map((alb) => (
-                  <button
-                    key={alb}
-                    type="button"
-                    onClick={() => setFormAlbum(alb)}
-                    className={`py-1.5 rounded-lg text-[11px] font-bold capitalize border cursor-pointer ${
-                      formAlbum === alb
-                        ? 'bg-amber-600 text-white border-amber-600'
-                        : 'bg-white text-gray-700 border-[#e2d5bd]'
-                    }`}
-                  >
-                    {alb}
-                  </button>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={formAlbum}
+                onChange={(e) => setFormAlbum(e.target.value as MemoryAlbumId)}
+                className="px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs font-bold text-[#0B3528]"
+              >
+                <option value="temples">Temples</option>
+                <option value="places">Places &amp; Nature</option>
+                <option value="food">Food &amp; Prasad</option>
+                <option value="travel">Travel &amp; Transit</option>
+                <option value="people">People</option>
+              </select>
+
+              <select
+                value={formMood}
+                onChange={(e) => setFormMood(e.target.value as MemoryMood)}
+                className="px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs font-bold text-[#0B3528]"
+              >
+                {MOOD_OPTIONS.map((m) => (
+                  <option key={m} value={m}>
+                    Mood: {m}
+                  </option>
                 ))}
-              </div>
+              </select>
             </div>
 
-            {/* Date (Auto-links Trip Day & Place) + Trip Day */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#0c4030]">Date (Auto-links Day)</label>
-                <input
-                  type="date"
-                  value={formDate}
-                  onChange={(e) => handleDateAutoLink(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#e2d5bd] bg-white text-xs text-gray-900 outline-none"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#0c4030]">Trip Day</label>
-                <select
-                  value={formDayId}
-                  onChange={(e) => {
-                    const d = days.find((x) => x.id === e.target.value);
-                    setFormDayId(e.target.value);
-                    if (d?.date) setFormDate(d.date);
-                    if (d?.title) setFormLocation(d.title);
-                  }}
-                  className="w-full px-3 py-2 rounded-xl border border-[#e2d5bd] bg-white text-xs text-gray-900 outline-none"
-                >
-                  {days.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      Day {d.dayNumber} — {d.title}
-                    </option>
-                  ))}
-                  {days.length === 0 && <option value="">Day 1</option>}
-                </select>
-              </div>
-            </div>
+            {!formPersonalOnly && days.length > 0 && (
+              <select
+                value={formDayNumber}
+                onChange={(e) => setFormDayNumber(e.target.value ? Number(e.target.value) : '')}
+                className="w-full px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs font-bold text-[#0B3528]"
+              >
+                <option value="">General Trip Memory (All Days)</option>
+                {days.map((d) => (
+                  <option key={d.id} value={d.dayNumber}>
+                    Day {d.dayNumber}: {d.title}
+                  </option>
+                ))}
+              </select>
+            )}
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#0c4030]">Place / Temple</label>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="relative">
+                <Users className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  value={formLocation}
-                  onChange={(e) => setFormLocation(e.target.value)}
-                  placeholder="Temple or city"
-                  className="w-full px-3 py-2 rounded-xl border border-[#e2d5bd] bg-white text-xs text-gray-900 outline-none"
+                  value={formPeople}
+                  onChange={(e) => setFormPeople(e.target.value)}
+                  placeholder="Travelled with..."
+                  className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-[#E6D9C2] text-xs"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#0c4030]">Tags</label>
-                <input
-                  type="text"
-                  value={formTags}
-                  onChange={(e) => setFormTags(e.target.value)}
-                  placeholder="#Jyotirlinga #Darshan"
-                  className="w-full px-3 py-2 rounded-xl border border-[#e2d5bd] bg-white text-xs text-gray-900 outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-[#0c4030]">Description / Experience</label>
-              <textarea
-                rows={2}
-                value={formContent}
-                onChange={(e) => setFormContent(e.target.value)}
-                placeholder="Write what made this moment special..."
-                className="w-full px-3 py-2 rounded-xl border border-[#e2d5bd] bg-white text-xs text-gray-900 outline-none resize-none"
+              <input
+                type="text"
+                value={formTags}
+                onChange={(e) => setFormTags(e.target.value)}
+                placeholder="Tags (comma separated)"
+                className="px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="flex items-center gap-1.5 text-xs font-bold text-[#0c4030] cursor-pointer">
+            <div className="flex items-center gap-4 text-xs font-bold text-gray-700">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={formFavorite}
                   onChange={(e) => setFormFavorite(e.target.checked)}
-                  className="rounded accent-rose-600"
                 />
-                <Heart className="w-3.5 h-3.5 text-rose-500" />
-                <span>Favorite</span>
+                <span>Favourite</span>
               </label>
-              <label className="flex items-center gap-1.5 text-xs font-bold text-[#0c4030] cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={formHighlight}
                   onChange={(e) => setFormHighlight(e.target.checked)}
-                  className="rounded accent-amber-600"
                 />
-                <Star className="w-3.5 h-3.5 text-amber-500" />
-                <span>Highlight</span>
+                <span>Day Highlight</span>
               </label>
-              {formMediaType !== 'video' && onUpdateTripCover && (
-                <label className="flex items-center gap-1.5 text-xs font-bold text-[#0c4030] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formSetAsCover}
-                    onChange={(e) => setFormSetAsCover(e.target.checked)}
-                    className="rounded accent-emerald-700"
-                  />
-                  <ImageIcon className="w-3.5 h-3.5 text-emerald-700" />
-                  <span>Set as Trip Cover Image</span>
-                </label>
-              )}
             </div>
 
-            {/* Live Processing & Upload Progress Panel */}
-            {isSaving && saveProgress && (() => {
-              const pending = Math.max(0, saveProgress.total - saveProgress.completed);
-              const pct =
-                saveProgress.totalBytes > 0
-                  ? Math.min(99, Math.round((saveProgress.completedBytes / saveProgress.totalBytes) * 100))
-                  : saveProgress.total > 0
-                  ? Math.min(99, Math.round((saveProgress.completed / saveProgress.total) * 100))
-                  : 0;
-              const elapsedSec = Math.max(1, Math.round((Date.now() - saveProgress.startedAt) / 1000));
-              const ratio =
-                saveProgress.totalBytes > 0 && saveProgress.completedBytes > 0
-                  ? saveProgress.completedBytes / saveProgress.totalBytes
-                  : saveProgress.completed > 0
-                  ? saveProgress.completed / saveProgress.total
-                  : 0;
-              const etaSec = ratio > 0 ? Math.max(1, Math.round((elapsedSec / ratio) - elapsedSec)) : null;
-
-              const formatTime = (s: number) =>
-                s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
-
-              return (
-                <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 font-black text-[#0c4030]">
-                      <Loader2 className="w-4 h-4 animate-spin text-emerald-700 shrink-0" />
-                      <span>Processing &amp; Saving Memories...</span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-full bg-[#0c4030] text-white text-[10px] font-black">
-                      {pct}%
-                    </span>
-                  </div>
-
-                  <div className="w-full h-2 rounded-full bg-emerald-200/70 overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-[#0c4030] to-emerald-500 transition-all duration-300"
-                      style={{ width: `${Math.max(4, pct)}%` }}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px] font-bold text-[#0c4030]">
-                    <span>
-                      Completed: <strong className="text-emerald-700">{saveProgress.completed}</strong> • Pending:{' '}
-                      <strong className="text-amber-700">{pending}</strong> ({saveProgress.completed}/{saveProgress.total})
-                    </span>
-                    <span className="text-[10.5px] text-gray-600">
-                      {formatTime(elapsedSec)}
-                      {etaSec !== null ? ` • ~${formatTime(etaSec)} left` : ' • Calculating ETA...'}
-                    </span>
-                  </div>
-
-                  {saveProgress.currentFile && (
-                    <p className="text-[10.5px] text-gray-600 truncate">
-                      Current: <span className="font-semibold text-gray-800">{saveProgress.currentFile}</span>
-                    </p>
-                  )}
-                </div>
-              );
-            })()}
-
-            <div className="flex items-center gap-2 pt-1">
+            <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
-                disabled={isSaving}
-                onClick={() => setIsAddOpen(false)}
-                className="flex-1 py-2.5 rounded-xl bg-gray-100 text-gray-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                onClick={() => setIsComposerOpen(false)}
+                className="px-4 py-2 rounded-xl bg-gray-100 text-xs font-bold text-gray-700"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={isSaving || isCompressing}
-                className="flex-1 py-2.5 rounded-xl bg-[#0c4030] text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-70 flex items-center justify-center gap-1.5"
+                disabled={isSavingSingle}
+                className="px-4 py-2 rounded-xl bg-[#0B3528] text-white text-xs font-bold disabled:opacity-50"
               >
-                {isSaving ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>
-                      {saveProgress
-                        ? `Saving ${saveProgress.completed}/${saveProgress.total}...`
-                        : 'Saving...'}
-                    </span>
-                  </>
-                ) : editingMemory ? (
-                  'Update Memory'
-                ) : batchPhotos.length + batchVideos.length > 0 ? (
-                  `Save ${batchPhotos.length} Photos & ${batchVideos.length} Videos`
-                ) : (
-                  'Save Memory'
-                )}
+                {isSavingSingle ? 'Saving...' : 'Save Memory'}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* 6. FULL-SCREEN PHOTO / VIDEO VIEWER (Loads Original Online)           */}
-      {/* ===================================================================== */}
-      {activeViewerMemory && viewerIndex !== null && (
-        <div className="fixed inset-0 z-[80] bg-black/95 backdrop-blur-md flex flex-col justify-between text-white">
-          {/* Top Viewer Bar */}
-          <div className="flex items-center justify-between p-4">
-            <button
-              type="button"
-              onClick={() => setViewerIndex(null)}
-              className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
-              aria-label="Close Viewer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div className="text-center">
-              <p className="text-xs font-black truncate max-w-[200px]">{activeViewerMemory.title}</p>
-              <p className="text-[10px] text-amber-200">
-                {resolveViewerMedia(activeViewerMemory, viewerIndex).isOriginal
-                  ? '☁ Original Quality'
-                  : '📱 Offline Optimized Copy'}
+      {/* ================================================================= */}
+      {/* FULL-SCREEN LIGHTBOX & SLIDESHOW VIEWER                           */}
+      {/* ================================================================= */}
+      {activeViewerNote && viewerIndex !== null && (
+        <div className="fixed inset-0 z-50 bg-black/95 text-white flex flex-col justify-between p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-black">{activeViewerNote.title}</h4>
+              <p className="text-[11px] text-white/70">
+                {activeViewerNote.location || trip.destination} •{' '}
+                {activeViewerNote.date || activeViewerNote.createdAt.slice(0, 10)}
               </p>
             </div>
-
-            <div className="text-[11px] font-bold text-white/75">
-              {viewerIndex + 1} / {filteredMemories.length}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsSlideshow((p) => !p)}
+                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold"
+              >
+                {isSlideshow ? 'Pause Slideshow' : 'Slideshow'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSlideshow(false);
+                  setViewerIndex(null);
+                }}
+                className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
           </div>
 
-          {/* Center Media + Prev/Next */}
-          <div className="relative flex-1 flex items-center justify-center px-3 min-h-0">
-            {viewerIndex > 0 && (
-              <button
-                type="button"
-                onClick={() => setViewerIndex(viewerIndex - 1)}
-                className="absolute left-3 z-10 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
-                aria-label="Previous Memory"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-            )}
-
-            {inferMediaType(activeViewerMemory) === 'video' &&
-            (activeViewerMemory.originalMediaUrl || activeViewerMemory.mediaDataUrl?.startsWith('data:video/')) &&
-            !viewerMediaFailed[activeViewerMemory.id] ? (
-              <video
-                key={`${activeViewerMemory.id}-${viewerFallbackSrc[activeViewerMemory.id] || 'primary'}`}
-                src={viewerFallbackSrc[activeViewerMemory.id] || resolveViewerMedia(activeViewerMemory, viewerIndex).src}
-                poster={resolveGalleryThumb(activeViewerMemory, viewerIndex) || undefined}
-                controls
-                autoPlay
-                playsInline
-                preload="metadata"
-                onError={() => {
-                  const localVid = activeViewerMemory.mediaDataUrl?.startsWith('data:video/')
-                    ? activeViewerMemory.mediaDataUrl
-                    : '';
-                  const currentSrc =
-                    viewerFallbackSrc[activeViewerMemory.id] ||
-                    resolveViewerMedia(activeViewerMemory, viewerIndex).src;
-                  if (localVid && currentSrc !== localVid) {
-                    setViewerFallbackSrc((prev) => ({ ...prev, [activeViewerMemory.id]: localVid }));
-                  } else {
-                    setViewerMediaFailed((prev) => ({ ...prev, [activeViewerMemory.id]: true }));
-                  }
-                }}
-                className="max-h-full max-w-full rounded-2xl shadow-2xl bg-black"
-              />
-            ) : inferMediaType(activeViewerMemory) === 'video' ? (
-              <div className="flex flex-col items-center justify-center gap-3 text-center max-w-sm p-4">
-                {resolveGalleryThumb(activeViewerMemory, viewerIndex) ? (
-                  <img
-                    src={resolveGalleryThumb(activeViewerMemory, viewerIndex)}
-                    alt={activeViewerMemory.title}
-                    className="max-h-[55vh] rounded-2xl shadow-2xl object-contain opacity-80"
+          <div className="relative flex-1 flex items-center justify-center my-3 overflow-hidden">
+            {(() => {
+              const { src } = getMemoryViewerSrc(activeViewerNote, isOnline);
+              const thumb = getMemoryThumbSrc(activeViewerNote);
+              const isVid = inferMediaType(activeViewerNote) === 'video';
+              if (isVid && src) {
+                return (
+                  <video
+                    key={activeViewerNote.id}
+                    src={src}
+                    poster={thumb || undefined}
+                    controls
+                    autoPlay
+                    className="max-h-full max-w-full rounded-2xl"
                   />
-                ) : (
-                  <div className="w-48 h-36 rounded-2xl bg-gradient-to-br from-[#0c4030] to-stone-900 border border-white/15 flex items-center justify-center">
-                    <Film className="w-10 h-10 text-amber-300/80" />
-                  </div>
-                )}
-                <p className="text-xs text-amber-200 font-semibold">
-                  {viewerMediaFailed[activeViewerMemory.id]
-                    ? 'Video stream unavailable — ensure your phone is on the same Wi-Fi as the NIKDHARA server or re-upload on this device.'
-                    : 'Video preview thumbnail only — re-upload video to play full stream.'}
-                </p>
-              </div>
-            ) : (viewerFallbackSrc[activeViewerMemory.id] || resolveViewerMedia(activeViewerMemory, viewerIndex).src) &&
-              !viewerMediaFailed[activeViewerMemory.id] ? (
-              <img
-                src={viewerFallbackSrc[activeViewerMemory.id] || resolveViewerMedia(activeViewerMemory, viewerIndex).src}
-                alt={activeViewerMemory.title}
-                onError={() => {
-                  const currentSrc =
-                    viewerFallbackSrc[activeViewerMemory.id] ||
-                    resolveViewerMedia(activeViewerMemory, viewerIndex).src;
-                  const fallback =
-                    activeViewerMemory.mediaDataUrl ||
-                    activeViewerMemory.photos?.[0] ||
-                    activeViewerMemory.thumbnailUrl ||
-                    '';
-                  if (fallback && currentSrc !== fallback) {
-                    setViewerFallbackSrc((prev) => ({ ...prev, [activeViewerMemory.id]: fallback }));
-                  } else {
-                    setViewerMediaFailed((prev) => ({ ...prev, [activeViewerMemory.id]: true }));
-                  }
-                }}
-                className="max-h-full max-w-full object-contain rounded-2xl shadow-2xl"
-              />
-            ) : (
-              <div className="w-56 h-40 rounded-2xl bg-gradient-to-br from-[#0c4030] to-stone-900 border border-white/15 flex flex-col items-center justify-center p-4 text-center">
-                <ImageIcon className="w-10 h-10 text-amber-300/75 mb-2" />
-                <p className="text-xs text-white/80 font-bold">{activeViewerMemory.title}</p>
-              </div>
-            )}
+                );
+              }
+              if (src || thumb) {
+                return (
+                  <img
+                    src={src || thumb}
+                    alt={activeViewerNote.title}
+                    className="max-h-full max-w-full object-contain rounded-2xl"
+                  />
+                );
+              }
+              return (
+                <div className="max-w-md p-6 rounded-2xl bg-white/10 text-center space-y-2">
+                  <p className="text-sm font-bold">{activeViewerNote.title}</p>
+                  <p className="text-xs text-white/80">
+                    {parseMemoryMeta(activeViewerNote).cleanContent || 'Story Memory'}
+                  </p>
+                </div>
+              );
+            })()}
 
-            {viewerIndex < filteredMemories.length - 1 && (
-              <button
-                type="button"
-                onClick={() => setViewerIndex(viewerIndex + 1)}
-                className="absolute right-3 z-10 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
-                aria-label="Next Memory"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
+            {filteredMemories.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setViewerIndex(
+                      (viewerIndex - 1 + filteredMemories.length) % filteredMemories.length
+                    )
+                  }
+                  className="absolute left-2 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 flex items-center justify-center"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewerIndex((viewerIndex + 1) % filteredMemories.length)}
+                  className="absolute right-2 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 flex items-center justify-center"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </>
             )}
           </div>
 
-          {/* Bottom Metadata & Action Bar */}
-          <div className="p-4 bg-gradient-to-t from-black via-black/85 to-transparent space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-sm font-black truncate">{activeViewerMemory.title}</p>
-                <p className="text-[11px] text-amber-200 font-semibold">
-                  {activeViewerMemory.location || trip.destination} • Day {activeViewerMemory.dayNumber || 1}
-                  {activeViewerMemory.date ? ` • ${activeViewerMemory.date}` : ''}
-                </p>
-                <p className="text-xs text-white/80 mt-1 line-clamp-2">{activeViewerMemory.content}</p>
-              </div>
-              {activeViewerMemory.originalSizeBytes && (
-                <span className="text-[10px] font-bold bg-white/15 px-2 py-1 rounded-lg shrink-0">
-                  {formatBytes(activeViewerMemory.originalSizeBytes)}
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-6 gap-1.5 text-[10px] font-bold">
+          <div className="flex items-center justify-between gap-2 flex-wrap border-t border-white/15 pt-3">
+            <p className="text-xs text-white/80 max-w-xl truncate">
+              {parseMemoryMeta(activeViewerNote).cleanContent}
+            </p>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => handleToggleFavorite(activeViewerMemory)}
-                className="py-2 rounded-xl bg-white/10 hover:bg-white/20 flex flex-col items-center gap-1 cursor-pointer"
+                onClick={() => toggleFavorite(activeViewerNote)}
+                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold flex items-center gap-1"
               >
                 <Heart
-                  className={`w-4 h-4 ${activeViewerMemory.isFavorite ? 'text-rose-400 fill-rose-400' : ''}`}
+                  className={`w-3.5 h-3.5 ${activeViewerNote.isFavorite ? 'fill-rose-500 text-rose-500' : ''}`}
                 />
-                <span>Favorite</span>
+                <span>Favourite</span>
               </button>
               <button
                 type="button"
-                onClick={() => handleToggleHighlight(activeViewerMemory)}
-                className="py-2 rounded-xl bg-white/10 hover:bg-white/20 flex flex-col items-center gap-1 cursor-pointer"
+                onClick={() => handleDownloadMemory(activeViewerNote)}
+                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold flex items-center gap-1"
               >
-                <Star
-                  className={`w-4 h-4 ${
-                    activeViewerMemory.isPinned || activeViewerMemory.isBookmark
-                      ? 'text-amber-400 fill-amber-400'
-                      : ''
-                  }`}
-                />
-                <span>Highlight</span>
+                <Download className="w-3.5 h-3.5" />
+                <span>Download</span>
               </button>
+              {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigator.share({
+                      title: activeViewerNote.title,
+                      text: parseMemoryMeta(activeViewerNote).cleanContent,
+                    }).catch(() => {})
+                  }
+                  className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold flex items-center gap-1"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>Share</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => {
-                  const target = activeViewerMemory;
+                onClick={async () => {
+                  await moveToTrash(activeViewerNote);
                   setViewerIndex(null);
-                  openAddModal(target);
                 }}
-                className="py-2 rounded-xl bg-white/10 hover:bg-white/20 flex flex-col items-center gap-1 cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-red-500/30 hover:bg-red-500/50 text-red-200 text-xs font-bold flex items-center gap-1"
               >
-                <Edit3 className="w-4 h-4" />
-                <span>Edit</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDownloadMenuMemory(activeViewerMemory)}
-                className="py-2 rounded-xl bg-white/10 hover:bg-white/20 flex flex-col items-center gap-1 cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                <span>Download</span>
-              </button>
-              {onUpdateTripCover && inferMediaType(activeViewerMemory) === 'photo' && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const url = resolveViewerMedia(activeViewerMemory, viewerIndex).src;
-                    await onUpdateTripCover(url);
-                    showToast('Set as Trip Cover!');
-                  }}
-                  className="py-2 rounded-xl bg-white/10 hover:bg-emerald-600/80 flex flex-col items-center gap-1 cursor-pointer"
-                >
-                  <Camera className="w-4 h-4" />
-                  <span>Set Cover</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => handleShare(activeViewerMemory)}
-                className="py-2 rounded-xl bg-white/10 hover:bg-white/20 flex flex-col items-center gap-1 cursor-pointer"
-              >
-                <Share2 className="w-4 h-4" />
-                <span>Share</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteMode(activeViewerMemory.originalMediaUrl ? 'local' : 'permanent');
-                  setDeleteTarget(activeViewerMemory);
-                }}
-                className="py-2 rounded-xl bg-red-500/25 hover:bg-red-500/40 text-red-200 flex flex-col items-center gap-1 cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>Delete</span>
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Trash</span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Download Quality Choice Modal */}
-      {downloadMenuMemory && (
-        <div className="fixed inset-0 z-[95] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white text-gray-900 w-full max-w-xs rounded-3xl p-5 shadow-2xl space-y-3">
-            <h3 className="text-sm font-black text-[#0c4030] font-serif">Download Quality</h3>
-            <button
-              type="button"
-              onClick={() => handleDownload(downloadMenuMemory, 'optimized')}
-              className="w-full py-2.5 px-3 rounded-xl bg-[#FAF5EA] border border-[#e2d5bd] text-left text-xs font-bold text-[#0c4030] cursor-pointer"
-            >
-              Optimized Copy {downloadMenuMemory.optimizedSizeBytes ? `(${formatBytes(downloadMenuMemory.optimizedSizeBytes)})` : ''}
-            </button>
-            {downloadMenuMemory.originalMediaUrl && (
-              <button
-                type="button"
-                onClick={() => handleDownload(downloadMenuMemory, 'original')}
-                className="w-full py-2.5 px-3 rounded-xl bg-[#0c4030] text-white text-left text-xs font-bold cursor-pointer"
-              >
-                Original Quality {downloadMenuMemory.originalSizeBytes ? `(${formatBytes(downloadMenuMemory.originalSizeBytes)})` : ''}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setDownloadMenuMemory(null)}
-              className="w-full py-2 rounded-xl bg-gray-100 text-gray-700 text-xs font-bold cursor-pointer"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Top-Level Day 3-Dots Options Modal (outside card-3d stacking context) */}
-      {dayMenuKey && (() => {
-        const group = dayGroups.find((g) => g.key === dayMenuKey);
-        const primary = group?.items[0];
-        if (!group || !primary) return null;
-        const retryEntry =
-          pendingRetryBatch[group.key] ||
-          pendingRetryBatch[`day-${group.dayNumber}`] ||
-          Object.values(pendingRetryBatch)[0];
-        const pendingCount = retryEntry
-          ? retryEntry.photos.length + retryEntry.videos.length
-          : 0;
-        return (
-          <div
-            className="fixed inset-0 z-[100] bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-            onClick={() => setDayMenuKey(null)}
-          >
-            <div
-              className="w-full sm:max-w-sm max-h-[85vh] overflow-y-auto bg-[#FFFDF9] rounded-t-3xl sm:rounded-3xl border-t sm:border border-[#e2d5bd] shadow-2xl p-4 pb-6 sm:pb-4 space-y-1.5 text-xs font-bold text-gray-800 animate-in fade-in duration-150"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between pb-2 mb-1 border-b border-[#e2d5bd]/70">
-                <div className="min-w-0">
-                  <p className="text-sm font-black text-[#0c4030] font-serif truncate">
-                    Day {group.dayNumber} — {group.title}
-                  </p>
-                  <p className="text-[10.5px] text-gray-500 font-semibold">
-                    {group.items.length} Memories ({group.items.filter((x) => inferMediaType(x) !== 'video').length} Photos • {group.items.filter((x) => inferMediaType(x) === 'video').length} Videos)
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDayMenuKey(null)}
-                  className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-600 cursor-pointer shrink-0"
-                  aria-label="Close options"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setDayMenuKey(null);
-                  const idx = filteredMemories.findIndex((m) => m.id === primary.id);
-                  setViewerIndex(idx >= 0 ? idx : 0);
-                }}
-                className="w-full text-left px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 border border-[#e2d5bd]/60 flex items-center gap-2.5 cursor-pointer"
-              >
-                <ImageIcon className="w-4 h-4 text-[#0c4030]" />
-                <span>View All Media</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDayMenuKey(null);
-                  openAddModal();
-                  const matchedDay = days.find((d) => d.id === group.key || d.dayNumber === group.dayNumber);
-                  if (matchedDay) {
-                    setFormDayId(matchedDay.id);
-                    if (matchedDay.date) setFormDate(matchedDay.date);
-                    if (matchedDay.title) setFormLocation(matchedDay.title);
-                  }
-                }}
-                className="w-full text-left px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#0c4030] flex items-center gap-2.5 cursor-pointer"
-              >
-                <Plus className="w-4 h-4 text-emerald-700" />
-                <span>Add Photos / Videos to Day {group.dayNumber}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDayMenuKey(null);
-                  openAddModal();
-                  if (retryEntry && pendingCount > 0) {
-                    setFormDayId(retryEntry.dayId);
-                    setFormDate(retryEntry.date);
-                    setFormLocation(retryEntry.location);
-                    setFormAlbum(retryEntry.album);
-                    setBatchPhotos(retryEntry.photos);
-                    setBatchVideos(retryEntry.videos);
-                    showToast(`Loaded ${pendingCount} remaining file(s) — tap Save to continue`);
-                  } else {
-                    const matchedDay = days.find(
-                      (d) => d.id === group.key || d.dayNumber === group.dayNumber
-                    );
-                    if (matchedDay) {
-                      setFormDayId(matchedDay.id);
-                      if (matchedDay.date) setFormDate(matchedDay.date);
-                      if (matchedDay.title) setFormLocation(matchedDay.title);
-                    }
-                    setTimeout(() => fileInputRef.current?.click(), 120);
-                  }
-                }}
-                className="w-full text-left px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-extrabold flex items-center justify-between gap-2 cursor-pointer"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Upload className="w-4 h-4 text-amber-700" />
-                  <span>
-                    {pendingCount > 0
-                      ? `Continue Remaining Upload (${pendingCount})`
-                      : 'Continue Upload Remaining Media'}
-                  </span>
-                </span>
-                {pendingCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10px]">
-                    Retry
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDayMenuKey(null);
-                  openAddModal(primary);
-                }}
-                className="w-full text-left px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 border border-[#e2d5bd]/60 flex items-center gap-2.5 cursor-pointer"
-              >
-                <Edit3 className="w-4 h-4 text-amber-700" />
-                <span>Edit Memory</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDayMenuKey(null);
-                  handleToggleHighlight(primary);
-                }}
-                className="w-full text-left px-3 py-2 rounded-xl bg-white hover:bg-amber-50 border border-[#e2d5bd]/60 flex items-center gap-2.5 cursor-pointer"
-              >
-                <Star className="w-4 h-4 text-amber-500" />
-                <span>Add to Highlights</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDayMenuKey(null);
-                  setDownloadMenuMemory(primary);
-                }}
-                className="w-full text-left px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 border border-[#e2d5bd]/60 flex items-center gap-2.5 cursor-pointer"
-              >
-                <Download className="w-4 h-4 text-[#0c4030]" />
-                <span>Download</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDayMenuKey(null);
-                  setIsStorageOpen(true);
-                }}
-                className="w-full text-left px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 border border-[#e2d5bd]/60 flex items-center gap-2.5 cursor-pointer"
-              >
-                <HardDrive className="w-4 h-4 text-sky-700" />
-                <span>Optimize Storage</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDayMenuKey(null);
-                  setDeleteMode(primary.originalMediaUrl ? 'local' : 'permanent');
-                  setDeleteTarget(primary);
-                }}
-                className="w-full text-left px-3 py-2 rounded-xl bg-white hover:bg-red-50 border border-red-200/70 text-red-600 flex items-center gap-2.5 cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4 text-red-600" />
-                <span>Delete This Memory</span>
-              </button>
-              {onDeleteNote && group.items.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDayMenuKey(null);
-                    setDeleteDayTarget({
-                      dayNumber: group.dayNumber,
-                      title: group.title,
-                      items: group.items,
-                    });
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 font-extrabold flex items-center gap-2.5 cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4 text-red-700" />
-                  <span>Delete All Day {group.dayNumber} Media ({group.items.length})</span>
-                </button>
-              )}
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* Safe Delete Modal (Local Copy vs Permanent) */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-[95] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white text-gray-900 w-full max-w-sm rounded-3xl p-5 shadow-2xl space-y-4">
-            <div>
-              <h3 className="text-base font-black text-red-700 font-serif">Delete Memory?</h3>
-              <p className="text-xs text-gray-600 mt-1">{deleteTarget.title}</p>
-            </div>
-            <div className="space-y-2 text-xs">
-              {deleteTarget.originalMediaUrl && (
-                <label className="flex items-start gap-2 p-2.5 rounded-xl border border-[#e2d5bd] bg-[#FAF5EA] cursor-pointer">
-                  <input
-                    type="radio"
-                    name="delMode"
-                    checked={deleteMode === 'local'}
-                    onChange={() => setDeleteMode('local')}
-                    className="mt-0.5 accent-[#0c4030]"
-                  />
-                  <div>
-                    <span className="font-bold text-[#0c4030] block">Delete Local Copy Only</span>
-                    <span className="text-[11px] text-gray-500">
-                      Frees phone storage while keeping the original safely in server vault.
-                    </span>
-                  </div>
-                </label>
-              )}
-              <label className="flex items-start gap-2 p-2.5 rounded-xl border border-red-200 bg-red-50/50 cursor-pointer">
-                <input
-                  type="radio"
-                  name="delMode"
-                  checked={deleteMode === 'permanent'}
-                  onChange={() => setDeleteMode('permanent')}
-                  className="mt-0.5 accent-red-600"
-                />
-                <div>
-                  <span className="font-bold text-red-700 block">Delete Permanently</span>
-                  <span className="text-[11px] text-gray-500">
-                    Removes this memory from {trip.title} and deletes the original file.
-                  </span>
-                </div>
-              </label>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="flex-1 py-2.5 rounded-xl bg-gray-100 text-gray-700 text-xs font-bold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleExecuteDelete}
-                className="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-xs font-bold cursor-pointer"
-              >
-                Confirm Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Delete All Day Media Modal */}
-      {deleteDayTarget && (
-        <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white text-gray-900 w-full max-w-sm rounded-3xl p-5 shadow-2xl space-y-4">
-            <div>
-              <h3 className="text-base font-black text-red-700 font-serif">
-                Delete All Day {deleteDayTarget.dayNumber} Media?
-              </h3>
-              <p className="text-xs text-gray-600 mt-1">
-                This will permanently remove all {deleteDayTarget.items.length} photos/videos from{' '}
-                <span className="font-bold">{deleteDayTarget.title}</span>.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteDayTarget(null)}
-                className="flex-1 py-2.5 rounded-xl bg-gray-100 text-gray-700 text-xs font-bold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const itemsToDelete = deleteDayTarget.items;
-                  setDeleteDayTarget(null);
-                  for (const item of itemsToDelete) {
-                    if (item.originalMediaUrl) {
-                      await deleteOriginalMediaFromServer(item.id);
-                    }
-                    if (onDeleteNote) await onDeleteNote(item.id);
-                  }
-                  showToast(`Deleted ${itemsToDelete.length} memories from Day ${deleteDayTarget.dayNumber}`);
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-xs font-bold cursor-pointer"
-              >
-                Delete All ({deleteDayTarget.items.length})
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Bulk Edit Selected Memories Modal */}
-      {bulkEditTarget && bulkEditTarget.length > 0 && (
-        <div className="fixed inset-0 z-[105] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white text-gray-900 w-full max-w-sm rounded-3xl p-5 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-black text-[#0c4030] font-serif">
-                Edit {bulkEditTarget.length} Selected Memories
-              </h3>
-              <button
-                type="button"
-                onClick={() => setBulkEditTarget(null)}
-                className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-3 text-xs">
-              <div className="space-y-1">
-                <label className="font-bold text-[#0c4030]">Move to Day (optional)</label>
-                <select
-                  value={bulkEditDayId}
-                  onChange={(e) => setBulkEditDayId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#e2d5bd] bg-[#FAF5EA] font-semibold"
-                >
-                  <option value="">Keep current day</option>
-                  {days.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      Day {d.dayNumber} — {d.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="font-bold text-[#0c4030]">Album Category (optional)</label>
-                <select
-                  value={bulkEditAlbum}
-                  onChange={(e) => setBulkEditAlbum(e.target.value as any)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#e2d5bd] bg-[#FAF5EA] font-semibold"
-                >
-                  <option value="">Keep current album</option>
-                  <option value="temples">Temples</option>
-                  <option value="places">Places</option>
-                  <option value="food">Food</option>
-                  <option value="travel">Travel</option>
-                  <option value="people">People</option>
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="font-bold text-[#0c4030]">Location / Place (optional)</label>
-                <input
-                  type="text"
-                  value={bulkEditLocation}
-                  onChange={(e) => setBulkEditLocation(e.target.value)}
-                  placeholder="Leave blank to keep existing"
-                  className="w-full px-3 py-2 rounded-xl border border-[#e2d5bd] bg-[#FAF5EA] font-semibold"
-                />
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setBulkEditTarget(null)}
-                className="flex-1 py-2.5 rounded-xl bg-gray-100 text-gray-700 text-xs font-bold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const targets = bulkEditTarget;
-                  const chosenDay = bulkEditDayId ? days.find((d) => d.id === bulkEditDayId) : undefined;
-                  setBulkEditTarget(null);
-                  for (const item of targets) {
-                    await onSaveNote({
-                      id: item.id,
-                      title: item.title,
-                      content: item.content,
-                      category: item.category,
-                      dayId: chosenDay ? chosenDay.id : item.dayId,
-                      dayNumber: chosenDay ? chosenDay.dayNumber : item.dayNumber,
-                      date: chosenDay?.date || item.date,
-                      location: bulkEditLocation.trim() || item.location,
-                      memoryAlbum: (bulkEditAlbum || item.memoryAlbum) as any,
-                    });
-                  }
-                  setSelectionMode(false);
-                  setSelectedMemoryIds(new Set());
-                  showToast(`Updated ${targets.length} selected memories`);
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-[#0c4030] text-white text-xs font-bold cursor-pointer"
-              >
-                Apply to {bulkEditTarget.length}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Bulk Delete Selected Memories Modal */}
-      {bulkDeleteTargets && bulkDeleteTargets.length > 0 && (
-        <div className="fixed inset-0 z-[105] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white text-gray-900 w-full max-w-sm rounded-3xl p-5 shadow-2xl space-y-4">
-            <div>
-              <h3 className="text-base font-black text-red-700 font-serif">
-                Delete {bulkDeleteTargets.length} Selected Memories?
-              </h3>
-              <p className="text-xs text-gray-600 mt-1">
-                This will permanently remove the {bulkDeleteTargets.length} selected photo(s)/video(s).
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setBulkDeleteTargets(null)}
-                className="flex-1 py-2.5 rounded-xl bg-gray-100 text-gray-700 text-xs font-bold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const targets = bulkDeleteTargets;
-                  setBulkDeleteTargets(null);
-                  for (const item of targets) {
-                    if (item.originalMediaUrl) {
-                      await deleteOriginalMediaFromServer(item.id);
-                    }
-                    if (onDeleteNote) await onDeleteNote(item.id);
-                  }
-                  setSelectionMode(false);
-                  setSelectedMemoryIds(new Set());
-                  showToast(`Deleted ${targets.length} selected memories`);
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-xs font-bold cursor-pointer"
-              >
-                Delete ({bulkDeleteTargets.length})
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Storage Manager Modal */}
-      {isStorageOpen && (
-        <div className="fixed inset-0 z-[95] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-[#e2d5bd] space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-black text-[#0c4030] font-serif flex items-center gap-2">
-                <HardDrive className="w-4 h-4 text-[#C06206]" />
-                <span>NIKDHARA Media Storage</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsStorageOpen(false)}
-                className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-2 text-xs">
-              <div className="p-3 rounded-2xl bg-white border border-[#e2d5bd] flex justify-between">
-                <span className="font-bold text-gray-600">Original Vault (Server)</span>
-                <span className="font-black text-[#0c4030]">{formatBytes(stats.originalTotal)}</span>
-              </div>
-              <div className="p-3 rounded-2xl bg-white border border-[#e2d5bd] flex justify-between">
-                <span className="font-bold text-gray-600">Local Optimized Copies</span>
-                <span className="font-black text-amber-700">{formatBytes(stats.localTotal)}</span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleFreeAllLocalSpace}
-              className="w-full py-2.5 rounded-xl bg-[#0c4030] text-white text-xs font-bold cursor-pointer"
-            >
-              Free Device Space (Keep Originals)
-            </button>
           </div>
         </div>
       )}
     </div>
   );
 };
+
+export default TripMemoriesView;

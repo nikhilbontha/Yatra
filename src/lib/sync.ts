@@ -1046,7 +1046,7 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
         const { data: freshData } = await client.auth.getUser();
         if (freshData?.user) user = freshData.user;
       }
-    } catch {}
+    } catch { }
 
     // 3b. Multi-User Global Sync: sync profile, deleted-trip tombstones, and all user trips
     try {
@@ -1745,19 +1745,13 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
       for (const rawNote of cloudNotes) {
         const localNote = await db.notes.get(rawNote.id);
         const camelNote: TripNote = {
+          ...(localNote || {}),
           id: rawNote.id,
           tripId: rawNote.trip_id,
-          dayId: rawNote.day_id || undefined,
+          dayId: rawNote.day_id || localNote?.dayId || undefined,
           title: rawNote.title || 'Memory',
           content: rawNote.content || '',
           category: rawNote.category || 'General',
-          dayNumber: localNote?.dayNumber,
-          location: localNote?.location,
-          mediaType: localNote?.mediaType,
-          mediaDataUrl: localNote?.mediaDataUrl,
-          thumbnailUrl: localNote?.thumbnailUrl,
-          originalMediaUrl: localNote?.originalMediaUrl,
-          photos: localNote?.photos,
           createdAt: rawNote.created_at || new Date().toISOString(),
           updatedAt: rawNote.updated_at || new Date().toISOString(),
         };
@@ -1995,7 +1989,7 @@ async function syncUserMetadataAndAllTripsWithCloud(
     try {
       const raw = localStorage.getItem('yatra_trip_covers');
       if (raw) localCoverMap = JSON.parse(raw);
-    } catch {}
+    } catch { }
   }
   let coversChangedForCloud = false;
   let localCoverMapDirty = false;
@@ -2030,7 +2024,7 @@ async function syncUserMetadataAndAllTripsWithCloud(
   if (localCoverMapDirty && typeof window !== 'undefined') {
     try {
       localStorage.setItem('yatra_trip_covers', JSON.stringify(localCoverMap));
-    } catch {}
+    } catch { }
   }
 
   // 2. Sync user profile (last-write-wins via updatedAt)
