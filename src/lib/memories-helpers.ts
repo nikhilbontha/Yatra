@@ -22,6 +22,18 @@ export interface RichMemoryMeta {
   collectionIds?: string[];
   deletedAt?: string;
   timelineEvents?: DailyTimelineEntry[];
+  // Cross-device cloud sync fields (carried safely in trip_notes.content)
+  mediaType?: 'photo' | 'video' | 'story';
+  memoryAlbum?: 'temples' | 'places' | 'food' | 'travel' | 'people';
+  date?: string;
+  time?: string;
+  location?: string;
+  dayNumber?: number;
+  tags?: string[];
+  isFavorite?: boolean;
+  videoDuration?: string;
+  originalMediaUrl?: string;
+  thumbnailUrl?: string;
 }
 
 const META_MARKER = '\n<!--NIKDHARA_META:';
@@ -63,9 +75,73 @@ export function encodeMemoryContent(cleanContent: string, meta: RichMemoryMeta):
     meta.isPersonalOnly ||
     (meta.collectionIds && meta.collectionIds.length > 0) ||
     meta.deletedAt ||
-    (meta.timelineEvents && meta.timelineEvents.length > 0);
+    (meta.timelineEvents && meta.timelineEvents.length > 0) ||
+    meta.mediaType ||
+    meta.memoryAlbum ||
+    meta.date ||
+    meta.time ||
+    meta.location ||
+    meta.dayNumber !== undefined ||
+    (meta.tags && meta.tags.length > 0) ||
+    meta.isFavorite ||
+    meta.videoDuration ||
+    meta.originalMediaUrl ||
+    meta.thumbnailUrl;
   if (!hasAny) return cleanContent.trim();
   return `${cleanContent.trim()}${META_MARKER}${JSON.stringify(meta)}-->`;
+}
+
+const MAX_SYNC_THUMB_CHARS = 120_000;
+
+export function encodeTripNoteForCloud(note: Partial<TripNote>): string {
+  const { cleanContent, meta } = parseMemoryMeta(note as TripNote);
+  const rawThumb =
+    (isUsableUrl(note.thumbnailUrl) ? note.thumbnailUrl : undefined) ||
+    (isUsableUrl(note.mediaDataUrl) && !note.mediaDataUrl!.startsWith('data:video/')
+      ? note.mediaDataUrl
+      : undefined) ||
+    meta.thumbnailUrl;
+  const safeThumb =
+    rawThumb && rawThumb.length <= MAX_SYNC_THUMB_CHARS ? rawThumb : meta.thumbnailUrl;
+
+  const mergedMeta: RichMemoryMeta = {
+    ...meta,
+    mediaType: note.mediaType || meta.mediaType,
+    memoryAlbum: note.memoryAlbum || meta.memoryAlbum,
+    date: note.date || meta.date,
+    time: note.time || meta.time,
+    location: note.location || meta.location,
+    dayNumber: note.dayNumber ?? meta.dayNumber,
+    tags: note.tags && note.tags.length > 0 ? note.tags : meta.tags,
+    isFavorite: note.isFavorite ?? meta.isFavorite,
+    isHighlight: note.isPinned || note.isBookmark || meta.isHighlight || undefined,
+    videoDuration: note.videoDuration || meta.videoDuration,
+    originalMediaUrl: note.originalMediaUrl || meta.originalMediaUrl,
+    thumbnailUrl: safeThumb,
+  };
+  return encodeMemoryContent(cleanContent, mergedMeta);
+}
+
+export function hydrateTripNoteFromCloud<T extends Partial<TripNote>>(note: T): T {
+  const { meta } = parseMemoryMeta(note as TripNote);
+  const thumb = note.thumbnailUrl || meta.thumbnailUrl;
+  const originalUrl = note.originalMediaUrl || meta.originalMediaUrl;
+  return {
+    ...note,
+    mediaType: note.mediaType || meta.mediaType,
+    memoryAlbum: note.memoryAlbum || meta.memoryAlbum,
+    date: note.date || meta.date,
+    time: note.time || meta.time,
+    location: note.location || meta.location,
+    dayNumber: note.dayNumber ?? meta.dayNumber,
+    tags: note.tags && note.tags.length > 0 ? note.tags : meta.tags,
+    isFavorite: note.isFavorite ?? meta.isFavorite,
+    isPinned: note.isPinned ?? meta.isHighlight,
+    videoDuration: note.videoDuration || meta.videoDuration,
+    originalMediaUrl: originalUrl,
+    thumbnailUrl: thumb,
+    mediaDataUrl: note.mediaDataUrl || thumb,
+  };
 }
 
 export function inferMediaType(note: TripNote): 'photo' | 'video' | 'story' {
@@ -91,7 +167,7 @@ function isUsableUrl(url?: string): boolean {
 }
 
 export function extractDriveFileId(note: TripNote): string | null {
-  const raw = note.originalMediaUrl?.trim() || '';
+  const raw = (note.originalMediaUrl || parseMemoryMeta(note).meta.originalMediaUrl || '').trim();
   if (raw.startsWith('gdrive:')) {
     const id = raw.slice('gdrive:'.length).trim();
     return id || null;
@@ -103,6 +179,10 @@ export function getMemoryThumbSrc(note: TripNote): string {
   const isVid = inferMediaType(note) === 'video';
   if (isUsableUrl(note.thumbnailUrl)) {
     return note.thumbnailUrl!;
+  }
+  const metaThumb = parseMemoryMeta(note).meta.thumbnailUrl;
+  if (isUsableUrl(metaThumb)) {
+    return metaThumb!;
   }
   if (
     isUsableUrl(note.mediaDataUrl) &&

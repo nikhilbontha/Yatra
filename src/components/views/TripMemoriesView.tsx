@@ -219,6 +219,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   onDeleteNote,
   onUpdateTripCover,
   onOpenTripSwitcher,
+  onSync,
 }) => {
   const [activeTab, setActiveTab] = useState<MemorySectionTab>('overview');
   const [galleryLayout, setGalleryLayout] = useState<GalleryLayout>('grid');
@@ -653,6 +654,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
           }
         }
         setIsComposerOpen(false);
+        onSync?.();
         showToast(
           driveBackedCount > 0
             ? `Saved ${formMediaItems.length} memories & backed up ${driveBackedCount} to Google Drive`
@@ -697,6 +699,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
       });
 
       setIsComposerOpen(false);
+      onSync?.();
       showToast(
         driveRef
           ? 'Memory saved & backed up to Google Drive'
@@ -863,6 +866,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
           await onSaveNote(item as any);
         }
       }
+      onSync?.();
     }
 
     setUploadProgress({
