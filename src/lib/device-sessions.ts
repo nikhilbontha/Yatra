@@ -30,6 +30,113 @@ export async function buildSessionAuthHeaders(): Promise<Record<string, string>>
   return headers;
 }
 
+export interface CloudDeviceMetadataEntry {
+  deviceId: string;
+  userId: string;
+  deviceName: string;
+  deviceCategory: DeviceCategory;
+  browser: string;
+  os: string;
+  appVersion: string;
+  isTrusted: boolean;
+  firstRegisteredAt: string;
+  lastLoginAt: string;
+  lastActiveAt: string;
+  revokedAt?: string;
+}
+
+export async function syncDeviceToSupabaseMetadata(
+  info: ClientDeviceInfo,
+  options?: { isLoginEvent?: boolean; force?: boolean; patch?: { deviceId: string; deviceName?: string; isTrusted?: boolean; revokedAt?: string; revokeOthersExcept?: string } }
+): Promise<CloudDeviceMetadataEntry[] | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const sb = getSupabaseClient();
+    if (!sb) return null;
+    const { data: userData, error } = await sb.auth.getUser();
+    const user = userData?.user;
+    if (error || !user) return null;
+
+    const existingList: CloudDeviceMetadataEntry[] = Array.isArray(
+      user.user_metadata?.nikdhara_devices
+    )
+      ? (user.user_metadata.nikdhara_devices as CloudDeviceMetadataEntry[])
+      : [];
+
+    const now = new Date().toISOString();
+    let changed = false;
+    let nextList = existingList.map((d) => ({ ...d }));
+
+    if (options?.patch) {
+      const p = options.patch;
+      if (p.revokeOthersExcept) {
+        nextList = nextList.map((d) =>
+          d.deviceId !== p.revokeOthersExcept && !d.revokedAt
+            ? { ...d, revokedAt: now }
+            : d
+        );
+        changed = true;
+      } else {
+        nextList = nextList.map((d) => {
+          if (d.deviceId !== p.deviceId) return d;
+          changed = true;
+          return {
+            ...d,
+            ...(typeof p.deviceName === 'string' ? { deviceName: p.deviceName } : {}),
+            ...(typeof p.isTrusted === 'boolean' ? { isTrusted: p.isTrusted } : {}),
+            ...(p.revokedAt ? { revokedAt: p.revokedAt } : {}),
+            lastActiveAt: now,
+          };
+        });
+      }
+    } else {
+      const idx = nextList.findIndex((d) => d.deviceId === info.deviceId);
+      if (idx >= 0) {
+        const cur = nextList[idx];
+        const ageMs = Date.now() - new Date(cur.lastActiveAt || 0).getTime();
+        if (options?.force || options?.isLoginEvent || ageMs > 5 * 60 * 1000) {
+          nextList[idx] = {
+            ...cur,
+            deviceCategory: info.deviceCategory,
+            browser: info.browser,
+            os: info.os,
+            appVersion: info.appVersion,
+            lastActiveAt: now,
+            lastLoginAt: options?.isLoginEvent ? now : cur.lastLoginAt || now,
+          };
+          changed = true;
+        }
+      } else {
+        nextList.unshift({
+          deviceId: info.deviceId,
+          userId: user.id,
+          deviceName: info.deviceName,
+          deviceCategory: info.deviceCategory,
+          browser: info.browser,
+          os: info.os,
+          appVersion: info.appVersion,
+          isTrusted: false,
+          firstRegisteredAt: now,
+          lastLoginAt: now,
+          lastActiveAt: now,
+        });
+        changed = true;
+      }
+    }
+
+    if (nextList.length > 20) {
+      nextList = nextList.slice(0, 20);
+    }
+
+    if (changed) {
+      await sb.auth.updateUser({ data: { nikdhara_devices: nextList } });
+    }
+    return nextList;
+  } catch {
+    return null;
+  }
+}
+
 let lastHeartbeatKey = '';
 let lastHeartbeatAt = 0;
 
@@ -44,19 +151,22 @@ export async function registerDeviceHeartbeat(
   }
   lastHeartbeatKey = userId;
   lastHeartbeatAt = now;
-  try {
-    const headers = await buildSessionAuthHeaders();
-    const info = detectClientDeviceInfo();
-    await fetch(getSessionsApiUrl(), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        userId,
-        isLoginEvent,
-        ...info,
-      }),
-    });
-  } catch {}
+  const info = detectClientDeviceInfo();
+  await Promise.allSettled([
+    (async () => {
+      const headers = await buildSessionAuthHeaders();
+      await fetch(getSessionsApiUrl(), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          userId,
+          isLoginEvent,
+          ...info,
+        }),
+      });
+    })(),
+    syncDeviceToSupabaseMetadata(info, { isLoginEvent }),
+  ]);
 }
 
 export interface ClientDeviceInfo {

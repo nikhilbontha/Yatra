@@ -29,6 +29,7 @@ import {
   formatRelativeActive,
   getOrCreateInstallationDeviceId,
   getSessionsApiUrl,
+  syncDeviceToSupabaseMetadata,
 } from '@/lib/device-sessions';
 import {
   AppCurrency,
@@ -261,8 +262,12 @@ export const ConnectedDevicesSubScreen: React.FC<{
   const loadSessions = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
+    const info = detectClientDeviceInfo();
+    const metaPromise = cloudUser
+      ? syncDeviceToSupabaseMetadata(info, { force: true }).catch(() => null)
+      : Promise.resolve(null);
+
     try {
-      const info = detectClientDeviceInfo();
       const authHeaders = await buildSessionAuthHeaders();
       const postRes = await fetch(getSessionsApiUrl(), {
         method: 'POST',
@@ -283,29 +288,106 @@ export const ConnectedDevicesSubScreen: React.FC<{
         }
       }
 
-      const res = await fetch(
-        getSessionsApiUrl(
-          `?userId=${encodeURIComponent(effectiveUserId)}&currentDeviceId=${encodeURIComponent(currentDeviceId)}`
+      const [res, metaDevices] = await Promise.all([
+        fetch(
+          getSessionsApiUrl(
+            `?userId=${encodeURIComponent(effectiveUserId)}&currentDeviceId=${encodeURIComponent(currentDeviceId)}`
+          ),
+          { headers: authHeaders }
         ),
-        { headers: authHeaders }
-      );
+        metaPromise,
+      ]);
       if (!res.ok) throw new Error('Could not load connected devices');
       const data = await safeParseJson<any>(res);
       if (!data) throw new Error('Session server unavailable offline');
+
+      const serverList: DeviceSessionRow[] = Array.isArray(data.sessions) ? data.sessions : [];
+      const mergedMap = new Map<string, DeviceSessionRow>();
+      for (const s of serverList) {
+        mergedMap.set(s.deviceId, s);
+      }
+      const nowMs = Date.now();
+      let metaRevokedCurrent = false;
+      if (Array.isArray(metaDevices)) {
+        for (const m of metaDevices) {
+          if (m.revokedAt) {
+            if (m.deviceId === currentDeviceId) metaRevokedCurrent = true;
+            mergedMap.delete(m.deviceId);
+            continue;
+          }
+          if (!mergedMap.has(m.deviceId)) {
+            const diffMs = nowMs - new Date(m.lastActiveAt).getTime();
+            const isCurrent = m.deviceId === currentDeviceId;
+            mergedMap.set(m.deviceId, {
+              deviceId: m.deviceId,
+              userId: m.userId,
+              deviceName: m.deviceName,
+              deviceCategory: m.deviceCategory,
+              browser: m.browser,
+              os: m.os,
+              appVersion: m.appVersion,
+              isTrusted: Boolean(m.isTrusted),
+              firstRegisteredAt: m.firstRegisteredAt,
+              lastLoginAt: m.lastLoginAt,
+              lastActiveAt: m.lastActiveAt,
+              sessionStatus: isCurrent || diffMs < 15 * 60 * 1000 ? 'active' : 'inactive',
+              isCurrent,
+            });
+          }
+        }
+      }
+
+      const mergedList = Array.from(mergedMap.values()).sort((a, b) =>
+        b.lastActiveAt.localeCompare(a.lastActiveAt)
+      );
       setUsingLocalFallback(false);
-      setSessions(Array.isArray(data.sessions) ? data.sessions : []);
+      setSessions(mergedList);
       setEvents(Array.isArray(data.events) ? data.events : []);
-      if (data.summary) setSummary(data.summary);
-      setNote(data.remoteEnumerationNote || '');
-      if (data.currentRevoked && onRevokedCurrentSession) {
+      setSummary(buildLocalSummary(mergedList));
+      setNote(
+        cloudUser
+          ? data.remoteEnumerationNote || ''
+          : 'Local profile mode — sign in with your NIKDHARA Cloud Account (Email & Password) on your devices to view all connected devices together here.'
+      );
+      if ((data.currentRevoked || metaRevokedCurrent) && onRevokedCurrentSession) {
         onRevokedCurrentSession();
       }
     } catch {
-      loadLocalFallbackSessions();
+      const metaDevices = await metaPromise;
+      if (Array.isArray(metaDevices) && metaDevices.length > 0) {
+        const nowMs = Date.now();
+        const activeMeta: DeviceSessionRow[] = metaDevices
+          .filter((m) => !m.revokedAt)
+          .map((m) => {
+            const diffMs = nowMs - new Date(m.lastActiveAt).getTime();
+            const isCurrent = m.deviceId === currentDeviceId;
+            return {
+              deviceId: m.deviceId,
+              userId: m.userId,
+              deviceName: m.deviceName,
+              deviceCategory: m.deviceCategory,
+              browser: m.browser,
+              os: m.os,
+              appVersion: m.appVersion,
+              isTrusted: Boolean(m.isTrusted),
+              firstRegisteredAt: m.firstRegisteredAt,
+              lastLoginAt: m.lastLoginAt,
+              lastActiveAt: m.lastActiveAt,
+              sessionStatus: isCurrent || diffMs < 15 * 60 * 1000 ? 'active' : 'inactive',
+              isCurrent,
+            };
+          });
+        setUsingLocalFallback(false);
+        setSessions(activeMeta);
+        setSummary(buildLocalSummary(activeMeta));
+        setNote('Synced via NIKDHARA Cloud Account.');
+      } else {
+        loadLocalFallbackSessions();
+      }
     } finally {
       setLoading(false);
     }
-  }, [effectiveUserId, currentDeviceId, onRevokedCurrentSession, loadLocalFallbackSessions]);
+  }, [effectiveUserId, currentDeviceId, cloudUser, onRevokedCurrentSession, loadLocalFallbackSessions]);
 
   useEffect(() => {
     loadSessions();
@@ -340,6 +422,11 @@ export const ConnectedDevicesSubScreen: React.FC<{
       return;
     }
     try {
+      if (cloudUser) {
+        await syncDeviceToSupabaseMetadata(detectClientDeviceInfo(), {
+          patch: { deviceId, deviceName: trimmed },
+        });
+      }
       const authHeaders = await buildSessionAuthHeaders();
       const res = await fetch(getSessionsApiUrl(), {
         method: 'PATCH',
@@ -379,6 +466,11 @@ export const ConnectedDevicesSubScreen: React.FC<{
       return;
     }
     try {
+      if (cloudUser) {
+        await syncDeviceToSupabaseMetadata(detectClientDeviceInfo(), {
+          patch: { deviceId: device.deviceId, isTrusted: !device.isTrusted },
+        });
+      }
       const authHeaders = await buildSessionAuthHeaders();
       const res = await fetch(getSessionsApiUrl(), {
         method: 'PATCH',
@@ -425,6 +517,11 @@ export const ConnectedDevicesSubScreen: React.FC<{
       return;
     }
     try {
+      if (cloudUser) {
+        await syncDeviceToSupabaseMetadata(detectClientDeviceInfo(), {
+          patch: { deviceId: pendingRevokeDevice.deviceId, revokedAt: new Date().toISOString() },
+        });
+      }
       const authHeaders = await buildSessionAuthHeaders();
       const res = await fetch(getSessionsApiUrl(), {
         method: 'DELETE',
@@ -476,6 +573,11 @@ export const ConnectedDevicesSubScreen: React.FC<{
         setShowRevokeOthersConfirm(false);
         loadLocalFallbackSessions();
         return;
+      }
+      if (cloudUser) {
+        await syncDeviceToSupabaseMetadata(detectClientDeviceInfo(), {
+          patch: { deviceId: currentDeviceId, revokeOthersExcept: currentDeviceId },
+        });
       }
       const authHeaders = await buildSessionAuthHeaders();
       const res = await fetch(getSessionsApiUrl(), {
