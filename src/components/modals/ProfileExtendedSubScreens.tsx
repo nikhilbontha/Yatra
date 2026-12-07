@@ -24,9 +24,11 @@ import {
 } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
 import {
+  buildSessionAuthHeaders,
   detectClientDeviceInfo,
   formatRelativeActive,
   getOrCreateInstallationDeviceId,
+  getSessionsApiUrl,
 } from '@/lib/device-sessions';
 import {
   AppCurrency,
@@ -47,7 +49,6 @@ import {
 } from '@/lib/i18n';
 import { getSupabaseClient } from '@/lib/supabase';
 import { isCapacitorNative } from '@/lib/capacitor-native';
-import { getLocalSyncBaseUrl } from '@/lib/local-sync';
 
 /* ============================================================================
    A. CONNECTED DEVICES (BACKEND SESSION REGISTRY & SECURITY DASHBOARD)
@@ -115,11 +116,6 @@ function formatEventLabel(type: string): string {
   }
 }
 
-function getSessionsApiUrl(query = ''): string {
-  const base = isCapacitorNative() ? getLocalSyncBaseUrl() : '';
-  return `${base}/api/sessions${query}`;
-}
-
 function getLocalSessionStoreKeys(userId: string) {
   return {
     sessions: `nikdhara_local_device_sessions_${userId}`,
@@ -173,7 +169,7 @@ export const ConnectedDevicesSubScreen: React.FC<{
   onRevokedCurrentSession?: () => void;
   showToast: (msg: string) => void;
 }> = ({ userId, cloudUser, onManageAccount, onRevokedCurrentSession, showToast }) => {
-  const effectiveUserId = userId || cloudUser?.id || 'local-user';
+  const effectiveUserId = cloudUser?.id || userId || 'local-user';
   const [sessions, setSessions] = useState<DeviceSessionRow[]>([]);
   const [events, setEvents] = useState<SecurityEventRow[]>([]);
   const [summary, setSummary] = useState<DeviceSummary>({
@@ -267,9 +263,10 @@ export const ConnectedDevicesSubScreen: React.FC<{
     setErrorMsg(null);
     try {
       const info = detectClientDeviceInfo();
+      const authHeaders = await buildSessionAuthHeaders();
       const postRes = await fetch(getSessionsApiUrl(), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           userId: effectiveUserId,
           ...info,
@@ -289,7 +286,8 @@ export const ConnectedDevicesSubScreen: React.FC<{
       const res = await fetch(
         getSessionsApiUrl(
           `?userId=${encodeURIComponent(effectiveUserId)}&currentDeviceId=${encodeURIComponent(currentDeviceId)}`
-        )
+        ),
+        { headers: authHeaders }
       );
       if (!res.ok) throw new Error('Could not load connected devices');
       const data = await safeParseJson<any>(res);
@@ -342,9 +340,10 @@ export const ConnectedDevicesSubScreen: React.FC<{
       return;
     }
     try {
+      const authHeaders = await buildSessionAuthHeaders();
       const res = await fetch(getSessionsApiUrl(), {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({ userId: effectiveUserId, deviceId, deviceName: trimmed }),
       });
       const json = await safeParseJson<{ ok?: boolean; error?: string }>(res);
@@ -380,9 +379,10 @@ export const ConnectedDevicesSubScreen: React.FC<{
       return;
     }
     try {
+      const authHeaders = await buildSessionAuthHeaders();
       const res = await fetch(getSessionsApiUrl(), {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           userId: effectiveUserId,
           deviceId: device.deviceId,
@@ -425,9 +425,10 @@ export const ConnectedDevicesSubScreen: React.FC<{
       return;
     }
     try {
+      const authHeaders = await buildSessionAuthHeaders();
       const res = await fetch(getSessionsApiUrl(), {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           userId: effectiveUserId,
           deviceId: pendingRevokeDevice.deviceId,
@@ -476,9 +477,10 @@ export const ConnectedDevicesSubScreen: React.FC<{
         loadLocalFallbackSessions();
         return;
       }
+      const authHeaders = await buildSessionAuthHeaders();
       const res = await fetch(getSessionsApiUrl(), {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           userId: effectiveUserId,
           scope: 'others',

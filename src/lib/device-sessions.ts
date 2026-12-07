@@ -1,7 +1,63 @@
 'use client';
 
 import { isCapacitorNative } from './capacitor-native';
+import { getLocalSyncBaseUrl } from './local-sync';
+import { getSupabaseClient } from './supabase';
 import type { DeviceCategory } from '@/app/api/sessions/route';
+
+export function getSessionsApiUrl(query = ''): string {
+  if (isCapacitorNative()) {
+    const prodBase = (process.env.NEXT_PUBLIC_API_BASE_URL || '').trim().replace(/\/+$/, '');
+    const base = prodBase || getLocalSyncBaseUrl();
+    return base ? `${base}/api/sessions${query}` : `/api/sessions${query}`;
+  }
+  return `/api/sessions${query}`;
+}
+
+export async function buildSessionAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (typeof window === 'undefined') return headers;
+  try {
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { data } = await sb.auth.getSession();
+      const token = data?.session?.access_token;
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+    }
+  } catch {}
+  return headers;
+}
+
+let lastHeartbeatKey = '';
+let lastHeartbeatAt = 0;
+
+export async function registerDeviceHeartbeat(
+  userId: string,
+  isLoginEvent = false
+): Promise<void> {
+  if (typeof window === 'undefined' || !userId) return;
+  const now = Date.now();
+  if (!isLoginEvent && lastHeartbeatKey === userId && now - lastHeartbeatAt < 180_000) {
+    return;
+  }
+  lastHeartbeatKey = userId;
+  lastHeartbeatAt = now;
+  try {
+    const headers = await buildSessionAuthHeaders();
+    const info = detectClientDeviceInfo();
+    await fetch(getSessionsApiUrl(), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        userId,
+        isLoginEvent,
+        ...info,
+      }),
+    });
+  } catch {}
+}
 
 export interface ClientDeviceInfo {
   deviceId: string;
