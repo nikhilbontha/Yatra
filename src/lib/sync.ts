@@ -3,6 +3,7 @@ import { getSupabaseClient } from './supabase';
 import { ConflictItem, SyncQueueItem, Expense, BookingDocument, AccommodationStay, TransportLeg, ItineraryDay, ItineraryItem, Place, ChecklistItem, TripNote } from '@/types/trip';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { toDeterministicUUID } from './seed-data';
+import { encodeTripNoteForCloud, hydrateTripNoteFromCloud } from './memories-helpers';
 
 export interface CloudRowCounts {
   trips: number;
@@ -418,7 +419,7 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         trip_id: record.tripId,
         day_id: sanitizeUuid(record.dayId),
         title: (record.title || '').trim() || 'Memory',
-        content: record.content ?? '',
+        content: encodeTripNoteForCloud(record),
         category: safeCategory,
         created_at: record.createdAt || now,
         updated_at: record.updatedAt || now,
@@ -1769,7 +1770,7 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
     if (!notesPullErr && cloudNotes && cloudNotes.length > 0) {
       for (const rawNote of cloudNotes) {
         const localNote = await db.notes.get(rawNote.id);
-        const camelNote: TripNote = {
+        const camelNote: TripNote = hydrateTripNoteFromCloud({
           ...(localNote || {}),
           id: rawNote.id,
           tripId: rawNote.trip_id,
@@ -1779,7 +1780,7 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
           category: rawNote.category || 'General',
           createdAt: rawNote.created_at || new Date().toISOString(),
           updatedAt: rawNote.updated_at || new Date().toISOString(),
-        };
+        });
         if (!localNote) {
           await db.notes.put(camelNote);
           syncedCount++;
@@ -2188,13 +2189,16 @@ async function syncUserMetadataAndAllTripsWithCloud(
       const { data: rows } = await q.eq('trip_id', cid);
       if (Array.isArray(rows) && rows.length > 0) {
         for (const row of rows) {
-          await tbl.dexie.put({
+          const baseRow = {
             ...row,
             tripId: row.trip_id || cid,
             dayId: row.day_id || undefined,
             createdAt: row.created_at || new Date().toISOString(),
             updatedAt: row.updated_at || new Date().toISOString(),
-          }).catch(() => { });
+          };
+          const finalRow =
+            tbl.pg === 'trip_notes' ? hydrateTripNoteFromCloud(baseRow) : baseRow;
+          await tbl.dexie.put(finalRow).catch(() => { });
         }
         count += rows.length;
       }

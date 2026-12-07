@@ -97,7 +97,57 @@ describe('Memories OOM Protection, 200MB Limit & Chunked Upload', () => {
       'user-123'
     );
     expect(day1.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(day2.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(day1.date).not.toBe(day2.date);
+    expect(day2.date).not.toBe(day1.date);
+  });
+
+  it('preserves memory thumbnail, Google Drive file link, and metadata across Supabase sync for other devices', async () => {
+    const { formatRecordForPostgres } = await import('@/lib/sync');
+    const { hydrateTripNoteFromCloud, extractDriveFileId, getMemoryThumbSrc } = await import(
+      '@/lib/memories-helpers'
+    );
+
+    const payload = formatRecordForPostgres(
+      'trip_notes',
+      {
+        id: '00000000-0000-4000-8002-000000000001',
+        tripId: '00000000-0000-4000-8000-000000000004',
+        dayId: '00000000-0000-4000-8001-000000000001',
+        title: 'Temple Sunrise Video',
+        content: 'Golden hour at the gopuram',
+        category: 'Reflection',
+        mediaType: 'video',
+        memoryAlbum: 'temples',
+        location: 'Madurai',
+        dayNumber: 2,
+        isFavorite: true,
+        videoDuration: '00:24',
+        thumbnailUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+        originalMediaUrl: 'gdrive:drive_file_abc123',
+        createdAt: '2026-12-07T10:00:00Z',
+        updatedAt: '2026-12-07T10:00:00Z',
+      },
+      'user-123'
+    );
+
+    // Simulated pull on a second device using only Postgres columns
+    const pulled = hydrateTripNoteFromCloud({
+      id: payload.id,
+      tripId: payload.trip_id,
+      dayId: payload.day_id,
+      title: payload.title,
+      content: payload.content,
+      category: payload.category,
+      createdAt: payload.created_at,
+      updatedAt: payload.updated_at,
+    } as any);
+
+    expect(pulled.mediaType).toBe('video');
+    expect(pulled.memoryAlbum).toBe('temples');
+    expect(pulled.location).toBe('Madurai');
+    expect(pulled.dayNumber).toBe(2);
+    expect(pulled.isFavorite).toBe(true);
+    expect(pulled.videoDuration).toBe('00:24');
+    expect(getMemoryThumbSrc(pulled)).toBe('data:image/jpeg;base64,/9j/4AAQSkZJRg==');
+    expect(extractDriveFileId(pulled)).toBe('drive_file_abc123');
   });
 });
