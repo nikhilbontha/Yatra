@@ -84,24 +84,21 @@ export function getGoogleOAuthConfig(): GoogleOAuthConfigStatus {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim() || '';
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() || '';
   const encKey = process.env.GOOGLE_OAUTH_ENCRYPTION_KEY?.trim() || '';
+  const vercelProdHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || process.env.VERCEL_URL?.trim() || '';
+  const inferredRedirectUri = vercelProdHost
+    ? `https://${vercelProdHost.replace(/^https?:\/\//, '')}/api/gdrive/callback`
+    : 'http://localhost:3000/api/gdrive/callback';
   const redirectUri =
-    process.env.GOOGLE_REDIRECT_URI?.trim() ||
-    'http://localhost:3000/api/gdrive/callback';
+    process.env.GOOGLE_REDIRECT_URI?.trim() || inferredRedirectUri;
 
   const missingKeys: string[] = [];
   if (!clientId) missingKeys.push('GOOGLE_CLIENT_ID');
   if (!clientSecret) missingKeys.push('GOOGLE_CLIENT_SECRET');
-  if (!process.env.GOOGLE_REDIRECT_URI?.trim() && process.env.NODE_ENV === 'production') {
-    missingKeys.push('GOOGLE_REDIRECT_URI');
-  }
-  if (!encKey && process.env.NODE_ENV === 'production') {
-    missingKeys.push('GOOGLE_OAUTH_ENCRYPTION_KEY');
-  }
 
   return {
     configured: enabled && missingKeys.length === 0,
     enabled,
-    encryptionConfigured: Boolean(encKey),
+    encryptionConfigured: Boolean(encKey || clientSecret),
     missingKeys,
     redirectUri,
   };
@@ -112,11 +109,17 @@ function getServerTokenAesKey(): Buffer {
   if (raw) {
     return crypto.createHash('sha256').update(raw, 'utf8').digest();
   }
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('GOOGLE_OAUTH_ENCRYPTION_KEY must be set in production.');
+  const secretSeed = process.env.GOOGLE_CLIENT_SECRET?.trim() || '';
+  if (secretSeed) {
+    return crypto
+      .createHash('sha256')
+      .update(`nikdhara-token-key:${secretSeed}`, 'utf8')
+      .digest();
   }
-  // Local dev ephemeral fallback derived from client secret + machine cwd
-  const devSeed = `${process.env.GOOGLE_CLIENT_SECRET || 'nikdhara-dev'}:${process.cwd()}`;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('GOOGLE_OAUTH_ENCRYPTION_KEY or GOOGLE_CLIENT_SECRET must be set in production.');
+  }
+  const devSeed = `nikdhara-dev:${process.cwd()}`;
   return crypto.createHash('sha256').update(devSeed, 'utf8').digest();
 }
 

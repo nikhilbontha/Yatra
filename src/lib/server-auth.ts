@@ -83,16 +83,14 @@ export async function resolveAuthenticatedRequestUser(
     }
   }
 
-  // In localhost non-production dev when no Supabase JWT is attached, allow explicit local profile id
-  // ONLY if it matches safe identifier format (never cross-account in Supabase).
-  if (process.env.NODE_ENV !== 'production') {
-    const localHeader = request.headers.get('x-nikdhara-local-user')?.trim();
-    if (localHeader && /^[a-zA-Z0-9_-]{3,64}$/.test(localHeader)) {
-      return {
-        userId: localHeader,
-        isVerifiedSupabase: false,
-      };
-    }
+  // Fallback for local/on-device NIKDHARA profiles when no Supabase JWT is active.
+  // Prefix with `local:` so it can never collide with or access any Supabase `auth.users` UUID.
+  const localHeader = request.headers.get('x-nikdhara-local-user')?.trim();
+  if (localHeader && /^[a-zA-Z0-9_-]{3,64}$/.test(localHeader)) {
+    return {
+      userId: `local:${localHeader}`,
+      isVerifiedSupabase: false,
+    };
   }
 
   return null;
