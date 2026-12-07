@@ -15,10 +15,17 @@ export function resolveRequestPublicOrigin(request: NextRequest): string {
   const fwdHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
   const host = fwdHost || request.headers.get('host')?.split(',')[0]?.trim();
   const fwdProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || 'https';
-  if (host && !host.includes('localhost') && !host.includes('127.0.0.1')) {
+  if (host && !host.includes('0.0.0.0')) {
+    if (host.includes('localhost') || host.includes('127.0.0.1')) {
+      return `${fwdProto === 'https' ? 'https' : 'http'}://${host}`;
+    }
     return `${fwdProto}://${host}`;
   }
-  return request.nextUrl.origin;
+  const fallbackOrigin = request.nextUrl.origin;
+  if (fallbackOrigin.includes('0.0.0.0')) {
+    return fallbackOrigin.replace('0.0.0.0', 'localhost');
+  }
+  return fallbackOrigin;
 }
 
 export interface AuthenticatedUserContext {

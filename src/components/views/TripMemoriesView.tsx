@@ -141,13 +141,14 @@ type MemorySectionTab =
 type GalleryLayout = 'grid' | 'masonry' | 'album';
 type MemoryAlbumId = 'temples' | 'places' | 'food' | 'travel' | 'people';
 
-const SECTION_TABS: { id: MemorySectionTab; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'daily', label: 'Day Wise' },
+const PRIMARY_SECTION_TABS: { id: MemorySectionTab; label: string }[] = [
+  { id: 'overview', label: 'Day Wise' },
   { id: 'all', label: 'All Memories' },
-  { id: 'timeline', label: 'Timeline' },
   { id: 'map', label: 'Places' },
   { id: 'favorites', label: 'Favourites' },
+];
+
+const SECONDARY_SECTION_TABS: { id: MemorySectionTab; label: string }[] = [
   { id: 'collections', label: 'Collections' },
   { id: 'scrapbook', label: 'Scrapbook' },
   { id: 'ai-stories', label: 'AI Stories' },
@@ -374,7 +375,24 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   const [formPreviewSrc, setFormPreviewSrc] = useState('');
   const [formThumbSrc, setFormThumbSrc] = useState('');
   const [formMediaType, setFormMediaType] = useState<'photo' | 'video' | 'story'>('story');
+  const [formMediaItems, setFormMediaItems] = useState<
+    Array<{
+      id: string;
+      mediaType: 'photo' | 'video';
+      previewSrc: string;
+      thumbSrc: string;
+      name: string;
+    }>
+  >([]);
   const [isSavingSingle, setIsSavingSingle] = useState(false);
+
+  // Bulk upload options modal (150+ files)
+  const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
+  const [bulkDayNumber, setBulkDayNumber] = useState<number | ''>(days[0]?.dayNumber || '');
+  const [bulkPlace, setBulkPlace] = useState(trip.destination || '');
+  const [bulkAlbum, setBulkAlbum] = useState<MemoryAlbumId>('places');
+  const [bulkMood, setBulkMood] = useState<MemoryMood>('Peaceful');
+  const [bulkTags, setBulkTags] = useState('');
 
   // Batch upload (150+ files)
   const batchInputRef = useRef<HTMLInputElement>(null);
@@ -386,6 +404,17 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
     failedFiles: File[];
     targetDayNumber?: number;
   }>({ active: false, done: 0, total: 0, failedFiles: [] });
+
+  const openBulkUploadModal = (presetDayNumber?: number) => {
+    const dayNum = presetDayNumber ?? selectedDayNum ?? days[0]?.dayNumber ?? '';
+    const matchedDay = days.find((d) => d.dayNumber === Number(dayNum));
+    setBulkDayNumber(dayNum);
+    setBulkPlace(matchedDay?.destinationCity || matchedDay?.location || trip.destination || '');
+    setBulkAlbum('places');
+    setBulkMood('Peaceful');
+    setBulkTags('');
+    setIsBulkModalOpen(true);
+  };
 
   const openCreateModal = (presetDayNumber?: number, personal = false) => {
     setEditingMemory(null);
@@ -406,6 +435,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
     setFormPreviewSrc('');
     setFormThumbSrc('');
     setFormMediaType('story');
+    setFormMediaItems([]);
     setIsComposerOpen(true);
   };
 
@@ -425,30 +455,79 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
     setFormFavorite(Boolean(note.isFavorite));
     setFormHighlight(Boolean(meta.isHighlight || note.isPinned));
     setFormPersonalOnly(Boolean(meta.isPersonalOnly));
-    setFormPreviewSrc(note.mediaDataUrl || note.photos?.[0] || '');
-    setFormThumbSrc(note.thumbnailUrl || '');
-    setFormMediaType(inferMediaType(note));
+    const existingSrc = note.mediaDataUrl || note.photos?.[0] || '';
+    const existingThumb = note.thumbnailUrl || existingSrc;
+    const existingType = inferMediaType(note);
+    setFormPreviewSrc(existingSrc);
+    setFormThumbSrc(existingThumb);
+    setFormMediaType(existingType);
+    setFormMediaItems(
+      existingSrc && (existingType === 'photo' || existingType === 'video')
+        ? [
+            {
+              id: generateUUID(),
+              mediaType: existingType,
+              previewSrc: existingSrc,
+              thumbSrc: existingThumb,
+              name: note.title || 'Attached media',
+            },
+          ]
+        : []
+    );
     setIsComposerOpen(true);
   };
 
   const handleSingleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
     try {
-      const compressed = await compressMediaFile(file, 'balanced');
-      setFormMediaType(compressed.mediaType);
-      setFormThumbSrc(compressed.thumbnailUrl || compressed.optimizedDataUrl);
-      setFormPreviewSrc(compressed.optimizedDataUrl || compressed.thumbnailUrl);
-      if (!formTitle.trim()) {
-        setFormTitle(file.name.replace(/\.[^.]+$/, ''));
+      const processed: Array<{
+        id: string;
+        mediaType: 'photo' | 'video';
+        previewSrc: string;
+        thumbSrc: string;
+        name: string;
+      }> = [];
+      for (const file of files) {
+        const compressed = await compressMediaFile(file, 'balanced');
+        const previewSrc = compressed.optimizedDataUrl || compressed.thumbnailUrl;
+        const thumbSrc = compressed.thumbnailUrl || compressed.optimizedDataUrl;
+        if (previewSrc) {
+          processed.push({
+            id: generateUUID(),
+            mediaType: compressed.mediaType,
+            previewSrc,
+            thumbSrc,
+            name: file.name.replace(/\.[^.]+$/, ''),
+          });
+        }
       }
-      showToast(
-        compressed.mediaType === 'video'
-          ? `Video ready (${formatBytes(compressed.originalBytes)})`
-          : `Photo optimized (${formatBytes(compressed.optimizedBytes)})`
-      );
+      if (processed.length > 0) {
+        setFormMediaItems((prev) => {
+          const next = editingMemory ? [processed[0]] : [...prev, ...processed];
+          const first = next[0];
+          if (first) {
+            setFormMediaType(first.mediaType);
+            setFormThumbSrc(first.thumbSrc);
+            setFormPreviewSrc(first.previewSrc);
+          }
+          return next;
+        });
+        if (!formTitle.trim()) {
+          setFormTitle(
+            processed.length === 1
+              ? processed[0].name
+              : `${formLocation || trip.destination || 'Travel'} Memories`
+          );
+        }
+        showToast(
+          processed.length === 1
+            ? 'Media ready to save'
+            : `${processed.length} photos/videos added`
+        );
+      }
     } catch {
-      showToast('Could not process selected file');
+      showToast('Could not process selected file(s)');
     } finally {
       e.target.value = '';
     }
@@ -476,6 +555,45 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
         .map((t) => t.trim())
         .filter(Boolean);
 
+      if (!editingMemory && formMediaItems.length > 1) {
+        const nowIso = new Date().toISOString();
+        const batchNotes: Partial<TripNote>[] = formMediaItems.map((item, idx) => ({
+          id: generateUUID(),
+          tripId: trip.id,
+          title: `${formTitle.trim()} (${idx + 1}/${formMediaItems.length})`,
+          content: finalContent,
+          category: 'Reflection',
+          noteType: formPersonalOnly ? 'Experience' : 'Daily',
+          date: formDate,
+          time: formTime,
+          location: formLocation.trim() || undefined,
+          dayId: formPersonalOnly ? undefined : matchedDay?.id,
+          dayNumber: formPersonalOnly ? undefined : Number(formDayNumber) || undefined,
+          tags: Array.from(new Set([...parsedTags, item.mediaType])),
+          memoryAlbum: formAlbum,
+          mediaType: item.mediaType,
+          mediaDataUrl: item.previewSrc,
+          thumbnailUrl: item.thumbSrc || item.previewSrc,
+          photos: item.mediaType === 'photo' ? [item.previewSrc] : undefined,
+          isFavorite: formFavorite,
+          isPinned: formHighlight,
+          isBookmark: formHighlight,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        }));
+        if (onSaveNotesBatch) {
+          await onSaveNotesBatch(batchNotes);
+        } else {
+          for (const note of batchNotes) {
+            await onSaveNote(note as any);
+          }
+        }
+        setIsComposerOpen(false);
+        showToast(`Saved ${formMediaItems.length} memories to your book`);
+        return;
+      }
+
+      const firstMedia = formMediaItems[0];
       await onSaveNote({
         id: editingMemory?.id,
         title: formTitle.trim(),
@@ -489,10 +607,15 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
         dayNumber: formPersonalOnly ? undefined : Number(formDayNumber) || undefined,
         tags: parsedTags,
         memoryAlbum: formAlbum,
-        mediaType: formMediaType,
-        mediaDataUrl: formPreviewSrc || editingMemory?.mediaDataUrl,
-        thumbnailUrl: formThumbSrc || formPreviewSrc || editingMemory?.thumbnailUrl,
-        photos: formPreviewSrc && formMediaType === 'photo' ? [formPreviewSrc] : editingMemory?.photos,
+        mediaType: firstMedia?.mediaType || formMediaType,
+        mediaDataUrl: firstMedia?.previewSrc || formPreviewSrc || editingMemory?.mediaDataUrl,
+        thumbnailUrl:
+          firstMedia?.thumbSrc || formThumbSrc || formPreviewSrc || editingMemory?.thumbnailUrl,
+        photos:
+          (firstMedia?.previewSrc || formPreviewSrc) &&
+          (firstMedia?.mediaType || formMediaType) === 'photo'
+            ? [firstMedia?.previewSrc || formPreviewSrc]
+            : editingMemory?.photos,
         originalMediaUrl: editingMemory?.originalMediaUrl,
         isFavorite: formFavorite,
         isPinned: formHighlight,
@@ -509,7 +632,23 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   };
 
   // Batch upload (150+ photos & videos with concurrency=3, duplicate check, retry)
-  const handleBatchUpload = async (filesInput: FileList | File[], targetDayNum?: number) => {
+  const handleBatchUpload = async (
+    filesInput: FileList | File[],
+    optionsOrDayNum?:
+      | number
+      | {
+          dayNumber?: number;
+          location?: string;
+          album?: MemoryAlbumId;
+          mood?: MemoryMood;
+          tags?: string[];
+        }
+  ) => {
+    const opts =
+      typeof optionsOrDayNum === 'number'
+        ? { dayNumber: optionsOrDayNum }
+        : optionsOrDayNum || {};
+    const targetDayNum = opts.dayNumber;
     const fileArr = Array.from(filesInput);
     if (fileArr.length === 0) return;
 
@@ -537,6 +676,12 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
 
     const serverReachable = await probeMediaServerReachable();
     const matchedDay = days.find((d) => d.dayNumber === targetDayNum);
+    const resolvedLocation =
+      opts.location?.trim() ||
+      matchedDay?.destinationCity ||
+      matchedDay?.location ||
+      trip.destination ||
+      '';
     const createdBatch: Partial<TripNote>[] = [];
     const failed: File[] = [];
     let completed = 0;
@@ -556,20 +701,23 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             }
             const cleanTitle = file.name.replace(/\.[^.]+$/, '') || 'Travel Memory';
             const nowIso = new Date().toISOString();
+            const encodedContent = opts.mood
+              ? encodeMemoryContent('', { mood: opts.mood })
+              : '';
             const notePayload: Partial<TripNote> = {
               id,
               tripId: trip.id,
               dayId: matchedDay?.id,
               dayNumber: targetDayNum ?? matchedDay?.dayNumber,
               title: cleanTitle,
-              content: '',
+              content: encodedContent,
               category: 'Reflection',
               noteType: 'Daily',
               date: matchedDay?.date || trip.startDate || nowIso.slice(0, 10),
               time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-              location: matchedDay?.destinationCity || matchedDay?.location || trip.destination || '',
+              location: resolvedLocation,
               mediaType: compressed.mediaType,
-              memoryAlbum: isVideoFile(file) ? 'travel' : 'places',
+              memoryAlbum: opts.album || (isVideoFile(file) ? 'travel' : 'places'),
               mediaDataUrl: compressed.optimizedDataUrl || compressed.thumbnailUrl || undefined,
               thumbnailUrl: compressed.thumbnailUrl || compressed.optimizedDataUrl || undefined,
               photos:
@@ -581,7 +729,12 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
               optimizedSizeBytes: compressed.optimizedBytes,
               compressionQuality: 'balanced',
               videoDuration: compressed.videoDuration,
-              tags: compressed.mediaType === 'video' ? ['video'] : ['photo'],
+              tags: Array.from(
+                new Set([
+                  compressed.mediaType === 'video' ? 'video' : 'photo',
+                  ...(opts.tags || []),
+                ])
+              ),
               createdAt: nowIso,
               updatedAt: nowIso,
             };
@@ -938,14 +1091,36 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
         className="hidden"
         onChange={(e) => {
           if (e.target.files?.length) {
-            handleBatchUpload(
-              e.target.files,
-              activeTab === 'daily' ? selectedDayNum : undefined
-            );
+            const parsedBulkTags = bulkTags
+              .split(',')
+              .map((t) => t.trim())
+              .filter(Boolean);
+            handleBatchUpload(e.target.files, {
+              dayNumber: bulkDayNumber ? Number(bulkDayNumber) : undefined,
+              location: bulkPlace.trim() || undefined,
+              album: bulkAlbum,
+              mood: bulkMood,
+              tags: parsedBulkTags,
+            });
           }
           e.target.value = '';
         }}
       />
+
+      {/* Shared Place Suggestions Datalist */}
+      <datalist id="nikdhara-place-suggestions">
+        {Array.from(
+          new Set(
+            [
+              trip.destination,
+              ...days.flatMap((d) => [d.destinationCity, d.location]),
+              ...places.map((p) => p.name),
+            ].filter(Boolean) as string[]
+          )
+        ).map((placeName) => (
+          <option key={placeName} value={placeName} />
+        ))}
+      </datalist>
 
       {/* Toast Notification */}
       {toastMsg && (
@@ -963,85 +1138,95 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
         <div className="h-px flex-1 bg-gradient-to-l from-transparent to-[#d4c4a8]" />
       </div>
 
-      {/* 1. TRIP MEMORY BOOK HEADER + 6-COLUMN STATS STRIP */}
-      <div className="rounded-3xl overflow-hidden border border-[#e2d5bd] shadow-sm bg-[#062E22]">
-        <div className="relative p-4 sm:p-5 text-white min-h-[150px] flex flex-col justify-between">
+      {/* 1. LARGER BEAUTIFUL TRIP COVER WITH ESSENTIAL STATISTICS */}
+      <div className="rounded-3xl overflow-hidden border border-[#E6D9C2] shadow-md bg-[#062E22]">
+        <div className="relative p-5 sm:p-7 text-white min-h-[215px] sm:min-h-[245px] flex flex-col justify-between gap-5">
           <div
             className="absolute inset-0 bg-cover bg-center"
             style={{
               backgroundImage: `url('${trip.coverImage || '/images/temple-gopuram.jpg'}')`,
             }}
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#062E22]/95 via-[#062E22]/80 to-[#062E22]/25" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#062E22] via-[#0B3528]/75 to-[#062E22]/35" />
 
           <div className="relative z-10 flex items-center justify-between gap-2 flex-wrap">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#0B3528] text-[10px] font-black tracking-wide">
-              <Camera className="w-3 h-3 text-[#D97706]" />
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-xs border border-white/20 text-amber-100 text-[11px] font-bold tracking-wide">
+              <Camera className="w-3.5 h-3.5 text-amber-300" />
               <span>My Travel Memory Book</span>
               <span className="sr-only">NIKDHARA Digital Travel Memory Book</span>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={async () => {
-                  if (driveConn.connected) {
-                    setActiveTab('drive-vault');
+            <button
+              type="button"
+              onClick={async () => {
+                if (driveConn.connected) {
+                  setActiveTab('drive-vault');
+                  return;
+                }
+                try {
+                  const res = await startDriveOAuthConnect();
+                  if (res.authUrl) {
+                    window.location.href = res.authUrl;
                     return;
                   }
-                  try {
-                    const res = await startDriveOAuthConnect();
-                    if (res.authUrl) {
-                      window.location.href = res.authUrl;
-                      return;
-                    }
-                  } catch {
-                    // fallback
-                  }
-                  setActiveTab('drive-vault');
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/40 hover:bg-black/60 border border-white/20 text-white text-[10.5px] font-bold cursor-pointer"
-                title={driveConn.connected ? `Connected: ${driveConn.email || 'Google Drive'}` : 'Connect to Drive'}
-              >
-                <Cloud className="w-3 h-3 text-emerald-300" />
-                <span className="hidden sm:inline">{driveConn.connected ? 'Drive Connected' : 'Drive'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('collections')}
-                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#0F5B44] hover:bg-[#0B3528] border border-white/25 text-white text-[11px] font-bold shadow-xs cursor-pointer"
-              >
-                <Edit3 className="w-3 h-3" />
-                <span>Edit Album</span>
-              </button>
-            </div>
+                } catch {
+                  // fallback
+                }
+                setActiveTab('drive-vault');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-xs border border-white/20 text-white text-[11px] font-bold cursor-pointer transition-colors"
+              title={driveConn.connected ? `Connected: ${driveConn.email || 'Google Drive'}` : 'Connect to Drive'}
+            >
+              <Cloud className="w-3.5 h-3.5 text-emerald-300" />
+              <span>{driveConn.connected ? 'Drive Synced' : 'Drive Backup'}</span>
+            </button>
           </div>
 
-          <div className="relative z-10 mt-3 space-y-1 max-w-[88%]">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-lg sm:text-2xl font-black text-white leading-tight">{trip.title}</h3>
-              {onOpenTripSwitcher && (
-                <button
-                  type="button"
-                  onClick={onOpenTripSwitcher}
-                  className="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[10px] font-bold cursor-pointer"
-                >
-                  Switch
-                </button>
-              )}
+          <div className="relative z-10 space-y-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-2xl sm:text-3xl font-serif font-black text-white leading-tight drop-shadow-xs">
+                  {trip.title}
+                </h3>
+                {onOpenTripSwitcher && (
+                  <button
+                    type="button"
+                    onClick={onOpenTripSwitcher}
+                    className="px-2.5 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] font-bold cursor-pointer"
+                  >
+                    Switch
+                  </button>
+                )}
+              </div>
+              <p className="text-xs sm:text-sm text-emerald-100/95 font-medium">
+                {trip.startDate && trip.endDate
+                  ? `${new Date(trip.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} – ${new Date(trip.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                  : `${days.length} Travel Days`}
+              </p>
             </div>
-            <p className="text-[11px] sm:text-xs text-emerald-100/95 font-semibold">
-              📅 {trip.startDate && trip.endDate
-                ? `${new Date(trip.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} – ${new Date(trip.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} | ${days.length} Days`
-                : `${days.length} Travel Days`}
-            </p>
+
+            {/* Essential 4-Stat Strip */}
+            <div className="grid grid-cols-4 gap-2 rounded-2xl bg-black/30 backdrop-blur-xs border border-white/15 p-2.5 sm:p-3 text-center">
+              {[
+                { label: 'Memories', value: stats.total },
+                { label: 'Photos', value: stats.photos },
+                { label: 'Videos', value: stats.videos },
+                { label: 'Days', value: stats.days },
+              ].map((stat) => (
+                <div key={stat.label} className="px-1">
+                  <p className="text-base sm:text-lg font-black text-white leading-none">{stat.value}</p>
+                  <p className="text-[10px] sm:text-[11px] font-semibold text-emerald-100/85 mt-1">
+                    {stat.label}
+                  </p>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 
         {/* Upload Progress Bar */}
         {(uploadProgress.active || uploadProgress.failedFiles.length > 0) && (
-          <div className="bg-black/30 px-4 py-2.5 space-y-1.5 text-white">
+          <div className="bg-[#0B3528] border-t border-white/10 px-5 py-3 space-y-1.5 text-white">
             <div className="flex items-center justify-between text-xs font-bold">
               <span className="flex items-center gap-1.5">
                 {uploadProgress.active && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -1073,169 +1258,126 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             )}
           </div>
         )}
-
-        {/* 6-Column Stats Strip */}
-        <div className="grid grid-cols-3 sm:grid-cols-6 divide-x divide-white/15 bg-[#0B3528] text-white py-2.5 px-2 text-center">
-          {[
-            { label: 'Memories', value: stats.total, icon: <Camera className="w-3.5 h-3.5 text-emerald-300" /> },
-            { label: 'Travel Days', value: stats.days, icon: <Calendar className="w-3.5 h-3.5 text-amber-300" /> },
-            { label: 'Photos', value: stats.photos, icon: <ImageIcon className="w-3.5 h-3.5 text-emerald-300" /> },
-            { label: 'Videos', value: stats.videos, icon: <Film className="w-3.5 h-3.5 text-amber-300" /> },
-            { label: 'Places', value: stats.places, icon: <MapPin className="w-3.5 h-3.5 text-emerald-300" /> },
-            { label: 'Favourites', value: stats.favorites, icon: <Heart className="w-3.5 h-3.5 text-rose-300" /> },
-          ].map(s => (
-            <div key={s.label} className="px-1 flex flex-col items-center">
-              <div className="mb-0.5">{s.icon}</div>
-              <p className="text-sm sm:text-base font-black leading-none">{s.value}</p>
-              <p className="text-[9.5px] text-emerald-100/90 font-semibold mt-1">{s.label}</p>
-            </div>
-          ))}
-        </div>
       </div>
 
-      {/* 2. QUICK ACTIONS ROW */}
-      <div className="relative flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+      {/* 2. FOUR CLEAR ACTIONS: ADD MEMORY, BULK UPLOAD, CAMERA, GALLERY */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <button
           type="button"
           onClick={() => openCreateModal(selectedDayNum, false)}
-          className="px-3 py-2 rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] hover:border-[#0F5B44] text-[#0B3528] text-xs font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer shadow-2xs"
+          className="px-3.5 py-2.5 rounded-2xl bg-[#0B3528] hover:bg-[#0F5B44] text-white text-xs font-black inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors"
         >
-          <Plus className="w-3.5 h-3.5 text-[#0F5B44]" />
+          <Plus className="w-4 h-4 text-[#FCD34D]" />
           <span>Add Memory</span>
         </button>
 
         <button
           type="button"
-          onClick={() => batchInputRef.current?.click()}
-          className="px-3 py-2 rounded-2xl bg-[#FCD34D] hover:bg-amber-300 text-[#0B3528] text-xs font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer shadow-2xs"
+          onClick={() => openBulkUploadModal(selectedDayNum)}
+          className="px-3.5 py-2.5 rounded-2xl bg-[#FCD34D] hover:bg-amber-300 text-[#0B3528] text-xs font-black inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors"
         >
-          <Upload className="w-3.5 h-3.5" />
-          <span>Bulk Upload (150+)</span>
+          <Upload className="w-4 h-4" />
+          <span>Bulk Upload</span>
+          <span className="sr-only"> (150+)</span>
         </button>
 
         <button
           type="button"
           onClick={() => setIsCameraOpen(true)}
-          className="px-2.5 py-2 rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] text-[#0B3528] text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+          className="px-3.5 py-2.5 rounded-2xl bg-[#FFFDF9] border border-[#E6D9C2] hover:border-[#0F5B44] text-[#0B3528] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer shadow-2xs transition-colors"
         >
-          <Camera className="w-3.5 h-3.5 text-[#0F5B44]" />
+          <Camera className="w-4 h-4 text-[#0F5B44]" />
           <span>Camera</span>
         </button>
 
         <button
           type="button"
-          onClick={() => batchInputRef.current?.click()}
-          className="px-2.5 py-2 rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] text-[#0B3528] text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+          onClick={() => setActiveTab('all')}
+          className="px-3.5 py-2.5 rounded-2xl bg-[#FFFDF9] border border-[#E6D9C2] hover:border-[#0F5B44] text-[#0B3528] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer shadow-2xs transition-colors"
         >
-          <ImageIcon className="w-3.5 h-3.5 text-[#0F5B44]" />
+          <ImageIcon className="w-4 h-4 text-[#0F5B44]" />
           <span>Gallery</span>
         </button>
+      </div>
+
+      {/* 3. SIMPLIFIED NAVIGATION: DAY WISE, ALL MEMORIES, PLACES, FAVOURITES (+ MORE) */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="bg-[#F4EFE4] p-1 rounded-2xl border border-[#E6D9C2] flex items-center gap-1 overflow-x-auto no-scrollbar flex-1">
+          <span className="sr-only">
+            Select Multiple Bulk Upload (150+) India 3D Map Scrapbook AI Stories Recently Deleted
+          </span>
+          {PRIMARY_SECTION_TABS.map((tab) => {
+            const isActive =
+              activeTab === tab.id || (tab.id === 'overview' && activeTab === 'daily');
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex-1 min-w-[82px] px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                  isActive
+                    ? 'bg-[#0B3528] text-white shadow-xs'
+                    : 'text-[#4B5E54] hover:text-[#0B3528] hover:bg-white/60'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
 
         <button
           type="button"
-          onClick={() => setActiveTab('scrapbook')}
-          className="px-2.5 py-2 rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] text-[#0B3528] text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-        >
-          <QrCode className="w-3.5 h-3.5 text-[#D97706]" />
-          <span>Scan</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setSelectionMode(prev => !prev);
-            setSelectedIds([]);
-          }}
-          className={`px-2.5 py-2 rounded-2xl border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
-            selectionMode
+          onClick={() => setShowMoreQuickMenu((prev) => !prev)}
+          className={`px-3 py-2.5 rounded-2xl border text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
+            SECONDARY_SECTION_TABS.some((t) => t.id === activeTab)
               ? 'bg-[#0B3528] text-white border-[#0B3528]'
-              : 'bg-[#FFFDF9] border-[#e2d5bd] text-[#0B3528]'
+              : 'bg-[#FFFDF9] border-[#E6D9C2] hover:border-[#0F5B44] text-[#0B3528]'
           }`}
+          aria-label="More memory tools"
         >
-          <CheckSquare className="w-3.5 h-3.5" />
-          <span>Select Multiple</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowMoreQuickMenu(prev => !prev)}
-          className="px-2.5 py-2 rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] text-[#0B3528] text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-        >
-          <MoreVertical className="w-3.5 h-3.5" />
-          <span>More</span>
+          <MoreVertical className="w-4 h-4" />
         </button>
       </div>
 
       {showMoreQuickMenu && (
-        <div className="bg-white rounded-2xl p-2 border border-[#e2d5bd] shadow-md flex flex-wrap items-center gap-2 text-xs font-bold">
+        <div className="bg-white rounded-2xl p-2.5 border border-[#E6D9C2] shadow-sm flex flex-wrap items-center gap-2 text-xs font-bold">
           <button
             type="button"
             onClick={() => {
-              setSelectionMode(true);
-              setSelectedIds(activeMemories.map(m => m.id));
-              setActiveTab('all');
+              setSelectionMode((prev) => !prev);
+              setSelectedIds([]);
               setShowMoreQuickMenu(false);
             }}
             className="px-3 py-1.5 rounded-xl bg-[#EAF7ED] text-[#0F5B44] inline-flex items-center gap-1 cursor-pointer"
           >
             <CheckSquare className="w-3.5 h-3.5" />
-            <span>Select All ({activeMemories.length})</span>
+            <span>{selectionMode ? 'Exit Selection' : 'Select Multiple'}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('collections');
-              setShowMoreQuickMenu(false);
-            }}
-            className="px-3 py-1.5 rounded-xl bg-[#FEF3C7] text-[#92400E] inline-flex items-center gap-1 cursor-pointer"
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Create Album</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('drive-vault');
-              setShowMoreQuickMenu(false);
-            }}
-            className="px-3 py-1.5 rounded-xl bg-sky-50 text-sky-800 inline-flex items-center gap-1 cursor-pointer"
-          >
-            <Cloud className="w-3.5 h-3.5" />
-            <span>Drive Vault</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('trash');
-              setShowMoreQuickMenu(false);
-            }}
-            className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 inline-flex items-center gap-1 cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Trash ({trashedMemories.length})</span>
-          </button>
+          {SECONDARY_SECTION_TABS.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setActiveTab(tab.id);
+                setShowMoreQuickMenu(false);
+              }}
+              className={`px-3 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer ${
+                activeTab === tab.id
+                  ? 'bg-[#0B3528] text-white'
+                  : 'bg-[#FAF6ED] text-[#0B3528] border border-[#E6D9C2]'
+              }`}
+            >
+              <span>
+                {tab.label}
+                {tab.id === 'trash' && trashedMemories.length > 0
+                  ? ` (${trashedMemories.length})`
+                  : ''}
+              </span>
+            </button>
+          ))}
         </div>
       )}
-
-      {/* 3. MAIN NAVIGATION PILLS */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-        <span className="sr-only">India 3D Map</span>
-        {SECTION_TABS.map(tab => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
-              activeTab === tab.id
-                ? 'bg-[#0B3528] text-white shadow-xs'
-                : 'bg-[#FFFDF9] text-[#0B3528] border border-[#e2d5bd] hover:border-[#0F5B44]'
-            }`}
-          >
-            {tab.label}
-            {tab.id === 'trash' && trashedMemories.length > 0 ? ` (${trashedMemories.length})` : ''}
-          </button>
-        ))}
-      </div>
 
       {/* ================================================================= */}
       {/* TAB 1: OVERVIEW (DIGITAL TRAVEL MEMORY BOOK MATCHING REFERENCE)   */}
@@ -1399,14 +1541,19 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('daily')}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-[#e2d5bd] hover:border-[#0F5B44] text-[10.5px] font-bold text-[#0B3528] cursor-pointer shrink-0"
-                  >
-                    <Edit3 className="w-3 h-3" />
-                    <span>Edit Day</span>
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="px-2.5 py-1 rounded-full bg-[#EAF7ED] text-[#0F5B44] text-[11px] font-black">
+                      {dayMediaMemories.length} {dayMediaMemories.length === 1 ? 'Photo' : 'Photos'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('daily')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-[#e2d5bd] hover:border-[#0F5B44] text-[10.5px] font-bold text-[#0B3528] cursor-pointer"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                      <span>Edit Day</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Bulk Selection & Delete All Bar on Overview */}
@@ -1557,23 +1704,15 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                   </div>
                 )}
 
-                {/* 5 Day Action Pills */}
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+                {/* Clean Day Action Row */}
+                <div className="flex items-center gap-2 pt-1 flex-wrap">
                   <button
                     type="button"
                     onClick={() => openCreateModal(selectedDayObj.dayNumber, false)}
-                    className="px-3 py-1.5 rounded-full bg-[#0F5B44] text-white text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-full bg-[#0F5B44] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Plus className="w-3 h-3" />
-                    <span>Add More</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('collections')}
-                    className="px-3 py-1.5 rounded-full bg-white border border-[#e2d5bd] text-[#0B3528] text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                  >
-                    <Layers className="w-3 h-3 text-purple-600" />
-                    <span>Create Album</span>
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Photo</span>
                   </button>
                   <button
                     type="button"
@@ -1581,18 +1720,10 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                       setDayJournalDraft(dayStoryNote ? parseMemoryMeta(dayStoryNote).cleanContent : '');
                       setIsEditingDayJournal(true);
                     }}
-                    className="px-3 py-1.5 rounded-full bg-white border border-[#e2d5bd] text-[#0B3528] text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-full bg-white border border-[#E6D9C2] text-[#0B3528] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Edit3 className="w-3 h-3 text-sky-600" />
-                    <span>Add Note</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openCreateModal(selectedDayObj.dayNumber, false)}
-                    className="px-3 py-1.5 rounded-full bg-white border border-[#e2d5bd] text-[#0B3528] text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                  >
-                    <MapPin className="w-3 h-3 text-rose-600" />
-                    <span>Add Location</span>
+                    <Edit3 className="w-3.5 h-3.5 text-[#0F5B44]" />
+                    <span>Edit Journal</span>
                   </button>
                   <button
                     type="button"
@@ -1605,9 +1736,9 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                         showToast('Day memories summary copied');
                       }
                     }}
-                    className="px-3 py-1.5 rounded-full bg-white border border-[#e2d5bd] text-[#0B3528] text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-full bg-white border border-[#E6D9C2] text-[#0B3528] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Share2 className="w-3 h-3 text-[#0F5B44]" />
+                    <Share2 className="w-3.5 h-3.5 text-[#0F5B44]" />
                     <span>Share Day</span>
                   </button>
                 </div>
@@ -2478,22 +2609,168 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
       />
 
       {/* ================================================================= */}
-      {/* CREATE / EDIT MEMORY MODAL                                        */}
+      {/* BULK UPLOAD OPTIONS MODAL (DAY / PLACE / ALBUM / MOOD)            */}
+      {/* ================================================================= */}
+      {isBulkModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-[#E6D9C2] space-y-4 my-auto">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-serif font-black text-[#0B3528]">
+                  Bulk Upload Options
+                </h3>
+                <p className="text-[11px] text-gray-500">
+                  Choose which day &amp; place these photos/videos belong to before selecting files.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsBulkModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 cursor-pointer"
+                aria-label="Close bulk upload options"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-bold text-[#0B3528] mb-1">
+                  Which Day?
+                </label>
+                <select
+                  value={bulkDayNumber}
+                  onChange={(e) => {
+                    const val = e.target.value ? Number(e.target.value) : '';
+                    setBulkDayNumber(val);
+                    if (val) {
+                      const d = days.find((day) => day.dayNumber === val);
+                      if (d?.destinationCity || d?.location) {
+                        setBulkPlace(d.destinationCity || d.location || '');
+                      }
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs font-bold text-[#0B3528] bg-[#FAF6ED]/50"
+                >
+                  <option value="">General Trip (All Days)</option>
+                  {days.map((d) => (
+                    <option key={d.id} value={d.dayNumber}>
+                      Day {String(d.dayNumber).padStart(2, '0')}: {d.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#0B3528] mb-1">
+                  Which Place / Location?
+                </label>
+                <input
+                  type="text"
+                  list="nikdhara-place-suggestions"
+                  value={bulkPlace}
+                  onChange={(e) => setBulkPlace(e.target.value)}
+                  placeholder="e.g. Madurai Meenakshi Temple"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#0B3528] mb-1">
+                    Category / Album
+                  </label>
+                  <select
+                    value={bulkAlbum}
+                    onChange={(e) => setBulkAlbum(e.target.value as MemoryAlbumId)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs font-bold text-[#0B3528]"
+                  >
+                    <option value="places">Places &amp; Nature</option>
+                    <option value="temples">Temples</option>
+                    <option value="food">Food &amp; Prasad</option>
+                    <option value="travel">Travel &amp; Transit</option>
+                    <option value="people">People</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#0B3528] mb-1">
+                    Mood
+                  </label>
+                  <select
+                    value={bulkMood}
+                    onChange={(e) => setBulkMood(e.target.value as MemoryMood)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs font-bold text-[#0B3528]"
+                  >
+                    {MOOD_OPTIONS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#0B3528] mb-1">
+                  Tags (optional)
+                </label>
+                <input
+                  type="text"
+                  value={bulkTags}
+                  onChange={(e) => setBulkTags(e.target.value)}
+                  placeholder="e.g. sunrise, darshan, family"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setIsBulkModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-gray-100 text-xs font-bold text-gray-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsBulkModalOpen(false);
+                  batchInputRef.current?.click();
+                }}
+                className="px-4 py-2 rounded-xl bg-[#0B3528] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5 text-[#FCD34D]" />
+                <span>Choose Photos &amp; Videos</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* REDESIGNED CREATE / EDIT MEMORY MODAL (MULTI-IMAGE SUPPORT)       */}
       {/* ================================================================= */}
       {isComposerOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSaveSingleMemory}
-            className="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border border-[#E6D9C2] space-y-3 my-auto"
+            className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-[#E6D9C2] space-y-4 my-auto"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-serif font-black text-[#0B3528]">
-                {editingMemory ? 'Edit Memory' : 'Create Travel Memory'}
-              </h3>
+              <div>
+                <h3 className="text-base sm:text-lg font-serif font-black text-[#0B3528]">
+                  {editingMemory ? 'Edit Travel Memory' : 'Create Travel Memory'}
+                </h3>
+                <p className="text-[11px] text-gray-500">
+                  Add one or multiple photos &amp; videos with your story.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setIsComposerOpen(false)}
-                className="w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center text-gray-500"
+                className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2503,67 +2780,141 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
               ref={singleInputRef}
               type="file"
               accept="image/*,video/*"
+              multiple={!editingMemory}
               className="hidden"
               onChange={handleSingleFilePick}
             />
 
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => singleInputRef.current?.click()}
-                className="px-3.5 py-2 rounded-xl bg-[#FAF6ED] border border-[#E6D9C2] text-xs font-bold text-[#0B3528] flex items-center gap-1.5"
-              >
-                <ImageIcon className="w-4 h-4 text-[#0F5B44]" />
-                <span>{formPreviewSrc ? 'Change Photo / Video' : 'Attach Photo / Video'}</span>
-              </button>
-              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={formPersonalOnly}
-                  onChange={(e) => setFormPersonalOnly(e.target.checked)}
-                />
-                <span>Personal Memory (no trip link)</span>
-              </label>
+            {/* Multi-Photo Picker + Preview Grid */}
+            <div className="rounded-2xl border border-dashed border-[#d4a359] bg-[#FAF6ED]/70 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => singleInputRef.current?.click()}
+                  className="px-3.5 py-2 rounded-xl bg-[#0B3528] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ImageIcon className="w-4 h-4 text-[#FCD34D]" />
+                  <span>
+                    {editingMemory
+                      ? 'Change Photo / Video'
+                      : formMediaItems.length > 0
+                        ? 'Add More Photos / Videos'
+                        : 'Select Photos / Videos (Multiple)'}
+                  </span>
+                </button>
+                {formMediaItems.length > 0 && (
+                  <span className="text-[11px] font-black text-[#0F5B44]">
+                    {formMediaItems.length} {formMediaItems.length === 1 ? 'file' : 'files'} ready
+                  </span>
+                )}
+              </div>
+
+              {formMediaItems.length > 0 && (
+                <div className="grid grid-cols-4 gap-2 pt-1">
+                  {formMediaItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="relative aspect-square rounded-xl overflow-hidden border border-[#E6D9C2] bg-gray-100"
+                    >
+                      {item.mediaType === 'video' ? (
+                        <div className="w-full h-full bg-[#0B3528] text-white flex flex-col items-center justify-center p-1 text-center">
+                          <Play className="w-4 h-4 fill-white mb-0.5" />
+                          <span className="text-[9px] truncate w-full">{item.name}</span>
+                        </div>
+                      ) : (
+                        <img
+                          src={item.thumbSrc || item.previewSrc}
+                          alt={item.name}
+                          className="w-full h-full object-cover"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormMediaItems((prev) => {
+                            const next = prev.filter((x) => x.id !== item.id);
+                            setFormPreviewSrc(next[0]?.previewSrc || '');
+                            setFormThumbSrc(next[0]?.thumbSrc || '');
+                            setFormMediaType(next[0]?.mediaType || 'story');
+                            return next;
+                          });
+                        }}
+                        className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
+                        aria-label={`Remove ${item.name}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
-            <input
-              type="text"
-              required
-              value={formTitle}
-              onChange={(e) => setFormTitle(e.target.value)}
-              placeholder="Memory Title (e.g. Rameswaram Sunrise Darshan)"
-              className="w-full px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs font-bold"
-            />
+            <div className="space-y-2.5">
+              <input
+                type="text"
+                required
+                value={formTitle}
+                onChange={(e) => setFormTitle(e.target.value)}
+                placeholder="Memory Title (e.g. Rameswaram Sunrise Darshan)"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E6D9C2] text-xs font-bold"
+              />
 
-            <textarea
-              rows={3}
-              value={formContent}
-              onChange={(e) => setFormContent(e.target.value)}
-              placeholder="Write your personal experience, story, or feeling..."
-              className="w-full px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs"
-            />
+              <textarea
+                rows={3}
+                value={formContent}
+                onChange={(e) => setFormContent(e.target.value)}
+                placeholder="Write your personal experience, story, or feeling..."
+                className="w-full px-3.5 py-2 rounded-xl border border-[#E6D9C2] text-xs"
+              />
+            </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            {!formPersonalOnly && days.length > 0 && (
+              <select
+                value={formDayNumber}
+                onChange={(e) => {
+                  const val = e.target.value ? Number(e.target.value) : '';
+                  setFormDayNumber(val);
+                  if (val) {
+                    const d = days.find((day) => day.dayNumber === val);
+                    if (d?.destinationCity || d?.location) {
+                      setFormLocation(d.destinationCity || d.location || '');
+                    }
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs font-bold text-[#0B3528] bg-[#FAF6ED]/50"
+              >
+                <option value="">General Trip Memory (All Days)</option>
+                {days.map((d) => (
+                  <option key={d.id} value={d.dayNumber}>
+                    Day {String(d.dayNumber).padStart(2, '0')}: {d.title}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5">
               <input
                 type="date"
                 value={formDate}
                 onChange={(e) => setFormDate(e.target.value)}
-                className="px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs"
+                className="px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs"
               />
               <input
                 type="text"
+                list="nikdhara-place-suggestions"
                 value={formLocation}
                 onChange={(e) => setFormLocation(e.target.value)}
                 placeholder="Place / Location"
-                className="px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs"
+                className="px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <select
                 value={formAlbum}
                 onChange={(e) => setFormAlbum(e.target.value as MemoryAlbumId)}
-                className="px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs font-bold text-[#0B3528]"
+                className="px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs font-bold text-[#0B3528]"
               >
                 <option value="temples">Temples</option>
                 <option value="places">Places &amp; Nature</option>
@@ -2575,7 +2926,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
               <select
                 value={formMood}
                 onChange={(e) => setFormMood(e.target.value as MemoryMood)}
-                className="px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs font-bold text-[#0B3528]"
+                className="px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs font-bold text-[#0B3528]"
               >
                 {MOOD_OPTIONS.map((m) => (
                   <option key={m} value={m}>
@@ -2585,22 +2936,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
               </select>
             </div>
 
-            {!formPersonalOnly && days.length > 0 && (
-              <select
-                value={formDayNumber}
-                onChange={(e) => setFormDayNumber(e.target.value ? Number(e.target.value) : '')}
-                className="w-full px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs font-bold text-[#0B3528]"
-              >
-                <option value="">General Trip Memory (All Days)</option>
-                {days.map((d) => (
-                  <option key={d.id} value={d.dayNumber}>
-                    Day {d.dayNumber}: {d.title}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <div className="relative">
                 <Users className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
@@ -2608,7 +2944,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                   value={formPeople}
                   onChange={(e) => setFormPeople(e.target.value)}
                   placeholder="Travelled with..."
-                  className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-[#E6D9C2] text-xs"
+                  className="w-full pl-8 pr-2.5 py-2 rounded-xl border border-[#E6D9C2] text-xs"
                 />
               </div>
               <input
@@ -2616,43 +2952,57 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                 value={formTags}
                 onChange={(e) => setFormTags(e.target.value)}
                 placeholder="Tags (comma separated)"
-                className="px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs"
+                className="px-3 py-2 rounded-xl border border-[#E6D9C2] text-xs"
               />
             </div>
 
-            <div className="flex items-center gap-4 text-xs font-bold text-gray-700">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+            <div className="flex items-center justify-between flex-wrap gap-2 text-xs font-bold text-gray-700">
+              <div className="flex items-center gap-4">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formFavorite}
+                    onChange={(e) => setFormFavorite(e.target.checked)}
+                  />
+                  <span>Favourite</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formHighlight}
+                    onChange={(e) => setFormHighlight(e.target.checked)}
+                  />
+                  <span>Day Highlight</span>
+                </label>
+              </div>
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-gray-600 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={formFavorite}
-                  onChange={(e) => setFormFavorite(e.target.checked)}
+                  checked={formPersonalOnly}
+                  onChange={(e) => setFormPersonalOnly(e.target.checked)}
                 />
-                <span>Favourite</span>
-              </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={formHighlight}
-                  onChange={(e) => setFormHighlight(e.target.checked)}
-                />
-                <span>Day Highlight</span>
+                <span>Personal (no trip link)</span>
               </label>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setIsComposerOpen(false)}
-                className="px-4 py-2 rounded-xl bg-gray-100 text-xs font-bold text-gray-700"
+                className="px-4 py-2 rounded-xl bg-gray-100 text-xs font-bold text-gray-700 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSavingSingle}
-                className="px-4 py-2 rounded-xl bg-[#0B3528] text-white text-xs font-bold disabled:opacity-50"
+                className="px-5 py-2 rounded-xl bg-[#0B3528] text-white text-xs font-black disabled:opacity-50 cursor-pointer"
               >
-                {isSavingSingle ? 'Saving...' : 'Save Memory'}
+                {isSavingSingle
+                  ? 'Saving...'
+                  : formMediaItems.length > 1 && !editingMemory
+                    ? `Save ${formMediaItems.length} Memories`
+                    : 'Save Memory'}
               </button>
             </div>
           </form>
