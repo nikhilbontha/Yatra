@@ -47,28 +47,39 @@ This guide explains how the **NIKDHARA application owner** configures real Googl
 ---
 
 ## 4. Configure Server & Build Environment Variables
-Add these variables to your **server host** (and `.env.local` for local dev — never commit `.env.local`):
+Add these variables to your **server host** (e.g. Vercel Project Settings → Environment Variables, and `.env.local` for local dev — never commit `.env.local`):
 
 ```bash
 # Required server-only Google OAuth secrets
 GOOGLE_CLIENT_ID=<your-client-id>
 GOOGLE_CLIENT_SECRET=<your-client-secret>
-GOOGLE_REDIRECT_URI=https://<your-production-domain>/api/gdrive/callback
+GOOGLE_REDIRECT_URI=https://nikdhara.vercel.app/api/gdrive/callback
 
-# Required 32+ char secret to encrypt Google refresh/access tokens at rest (AES-256-GCM)
+# Required 32+ char secret to encrypt Google refresh/access tokens & PKCE verifiers at rest (AES-256-GCM)
 GOOGLE_OAUTH_ENCRYPTION_KEY=<generate-random-64-hex-chars>
+
+# Required server-only Supabase credentials for persistent OAuth state & Drive token storage
+# NEVER expose SUPABASE_SERVICE_ROLE_KEY as NEXT_PUBLIC_* or bundle it into client/APK builds
+SUPABASE_URL=https://<your-supabase-project-ref>.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<your-supabase-service-role-key>
 
 # Feature toggle
 GOOGLE_DRIVE_BACKUP_ENABLED=true
 
 # Required for static Android APK builds so the app hits your production API server
-NEXT_PUBLIC_API_BASE_URL=https://<your-production-domain>
+NEXT_PUBLIC_API_BASE_URL=https://nikdhara.vercel.app
 ```
+
+> **Important (Production Behavior):** In production (`NODE_ENV=production` or `VERCEL=1`), NIKDHARA requires `SUPABASE_SERVICE_ROLE_KEY` and `GOOGLE_OAUTH_ENCRYPTION_KEY` and will fail closed rather than falling back to ephemeral `/tmp` storage.
 
 ---
 
 ## 5. Apply Supabase Database Migration
-Run [006_gdrive_backup_system.sql](file:///e:/BharatOneYatra/YATRA/supabase/migrations/006_gdrive_backup_system.sql) in your Supabase SQL Editor so per-user encrypted connections (`user_gdrive_connections`), folder mappings (`gdrive_folder_mappings`), backup records (`gdrive_backup_records`), and settings (`gdrive_backup_settings`) have Row Level Security (`auth.uid() = user_id`) enabled.
+Run [006_gdrive_backup_system.sql](file:///e:/BharatOneYatra/YATRA/supabase/migrations/006_gdrive_backup_system.sql) in your Supabase SQL Editor so:
+- `gdrive_oauth_states` (short single-use 10-minute OAuth state + encrypted PKCE verifier storage with RLS enabled and zero anon/auth policies — server-only via `SUPABASE_SERVICE_ROLE_KEY`)
+- `user_gdrive_connections` (per-user encrypted tokens, `backup_status`, `last_error`)
+- `gdrive_folder_mappings`, `gdrive_backup_records`, and `gdrive_backup_settings`
+all have Row Level Security configured.
 
 ---
 

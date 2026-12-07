@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  decryptServerTokens,
+  consumeOAuthStateAtomicallyWithDiagnostics,
   exchangeCodeForTokens,
-  OAuthTxPayload,
-  unsealOAuthTxState,
+  OAuthStateRecord,
   verifyOAuthState,
 } from '@/lib/gdrive-server';
-import { resolveRequestPublicOrigin } from '@/lib/server-auth';
+import {
+  resolveAuthenticatedRequestUser,
+  resolveRequestPublicOrigin,
+} from '@/lib/server-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,80 +30,121 @@ export async function GET(request: NextRequest) {
   const code = searchParams.get('code');
   const state = searchParams.get('state');
   const oauthError = searchParams.get('error');
-  const rawCookie = request.cookies.get('nikdhara_gdrive_oauth_tx')?.value;
+  const cookieState = request.cookies.get('nikdhara_gdrive_oauth_state')?.value;
 
-  let tx: OAuthTxPayload | null = null;
-  let verifiedViaSealedState = false;
+  // If the caller has an active NIKDHARA session cookie/header, bind cross-user check strictly
+  const callerAuth = await resolveAuthenticatedRequestUser(request);
 
-  // 1. Try cookie-less AES-256-GCM authenticated state (used by Android Chrome Custom Tab / system browser flow)
-  const sealedTx = unsealOAuthTxState(state);
-  if (sealedTx) {
-    tx = sealedTx;
-    verifiedViaSealedState = true;
-  } else if (rawCookie) {
-    // 2. Fallback to httpOnly cookie for standard Web browser flow
-    try {
-      const envelope = JSON.parse(rawCookie) as {
-        iv: string;
-        authTag: string;
-        ciphertext: string;
-      };
-      const unsealed = decryptServerTokens(envelope);
-      tx = JSON.parse(unsealed.accessToken) as OAuthTxPayload;
-    } catch {
-      tx = null;
+  console.info('[gdrive/callback] received', {
+    hasState: Boolean(state),
+    stateLength: state?.length || 0,
+    hasCookie: Boolean(cookieState),
+    cookieLength: cookieState?.length || 0,
+    hasCode: Boolean(code),
+    hasOAuthError: Boolean(oauthError),
+    hasCallerAuth: Boolean(callerAuth?.userId),
+  });
+
+  let consumed: OAuthStateRecord | null = null;
+  let failureReason = 'OAUTH_STATE_NOT_FOUND';
+  try {
+    const result = await consumeOAuthStateAtomicallyWithDiagnostics(
+      state,
+      callerAuth?.userId
+    );
+    consumed = result.record;
+    if (!consumed) {
+      failureReason = result.reason;
     }
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'OAuth persistent storage unavailable';
+    console.warn('[gdrive/callback] state_consume_error', {
+      code: 'OAUTH_STATE_CONSUME_FAILED',
+    });
+    return NextResponse.json(
+      { error: message, code: 'OAUTH_STATE_CONSUME_FAILED' },
+      { status: 503 }
+    );
   }
 
-  const platform: 'web' | 'android' = tx?.platform === 'android' ? 'android' : 'web';
+  if (!consumed) {
+    console.warn('[gdrive/callback] state_rejected', {
+      code: failureReason,
+      hasState: Boolean(state),
+      hasCookie: Boolean(cookieState),
+    });
+    const res = NextResponse.json(
+      {
+        error: 'Invalid, expired, cross-user, or already consumed OAuth state.',
+        code: failureReason,
+      },
+      { status: 403 }
+    );
+    res.cookies.delete('nikdhara_gdrive_oauth_state');
+    return res;
+  }
+
+  // On Web flow, also verify double-submit httpOnly state cookie matches when present
+  const cookieMatched = cookieState ? verifyOAuthState(state, cookieState) : null;
+  if (consumed.platform === 'web' && cookieState && !cookieMatched) {
+    console.warn('[gdrive/callback] cookie_mismatch', {
+      code: 'OAUTH_COOKIE_MISMATCH',
+      platform: consumed.platform,
+    });
+    const res = NextResponse.json(
+      { error: 'OAuth CSRF cookie mismatch.', code: 'OAUTH_COOKIE_MISMATCH' },
+      { status: 403 }
+    );
+    res.cookies.delete('nikdhara_gdrive_oauth_state');
+    return res;
+  }
+
+  console.info('[gdrive/callback] state_consumed', {
+    platform: consumed.platform,
+    cookiePresent: Boolean(cookieState),
+    cookieMatched,
+  });
 
   if (oauthError) {
     const redirect = NextResponse.redirect(
-      buildReturnUrl(origin, platform, { gdrive_error: oauthError })
+      buildReturnUrl(origin, consumed.platform, { gdrive_error: oauthError })
     );
-    redirect.cookies.delete('nikdhara_gdrive_oauth_tx');
+    redirect.cookies.delete('nikdhara_gdrive_oauth_state');
     return redirect;
   }
 
-  if (!tx || (!verifiedViaSealedState && !verifyOAuthState(state, tx.state))) {
-    const res = NextResponse.json(
-      { error: 'Invalid or missing OAuth CSRF state.' },
-      { status: 403 }
-    );
-    res.cookies.delete('nikdhara_gdrive_oauth_tx');
-    return res;
-  }
-
   if (!code) {
-    const res = NextResponse.json(
-      { error: 'Missing Google OAuth authorization code.' },
-      { status: 400 }
+    const redirect = NextResponse.redirect(
+      buildReturnUrl(origin, consumed.platform, {
+        gdrive_error: 'Missing Google OAuth authorization code.',
+      })
     );
-    res.cookies.delete('nikdhara_gdrive_oauth_tx');
-    return res;
+    redirect.cookies.delete('nikdhara_gdrive_oauth_state');
+    return redirect;
   }
 
   try {
     const session = await exchangeCodeForTokens(code, {
-      userId: tx.userId,
-      codeVerifier: tx.codeVerifier,
-      supabaseJwt: tx.supabaseJwt,
+      userId: consumed.userId,
+      codeVerifier: consumed.codeVerifier,
       requestOrigin: origin,
+      redirectUri: consumed.redirectUri,
     });
     const redirect = NextResponse.redirect(
-      buildReturnUrl(origin, platform, {
+      buildReturnUrl(origin, consumed.platform, {
         gdrive_connected: '1',
         gdrive_email: session.email,
       })
     );
-    redirect.cookies.delete('nikdhara_gdrive_oauth_tx');
+    redirect.cookies.delete('nikdhara_gdrive_oauth_state');
     return redirect;
   } catch (err) {
     const message = err instanceof Error ? err.message : 'OAuth callback failed';
     const redirect = NextResponse.redirect(
-      buildReturnUrl(origin, platform, { gdrive_error: message })
+      buildReturnUrl(origin, consumed.platform, { gdrive_error: message })
     );
-    redirect.cookies.delete('nikdhara_gdrive_oauth_tx');
+    redirect.cookies.delete('nikdhara_gdrive_oauth_state');
     return redirect;
   }
 }
