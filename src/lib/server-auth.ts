@@ -1,5 +1,15 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+
+export const GDRIVE_CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Nikdhara-Local-User',
+};
+
+export function gdriveOptionsResponse(): NextResponse {
+  return new NextResponse(null, { status: 204, headers: GDRIVE_CORS_HEADERS });
+}
 
 export interface AuthenticatedUserContext {
   userId: string;

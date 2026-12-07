@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   decryptServerTokens,
   exchangeCodeForTokens,
+  OAuthTxPayload,
+  unsealOAuthTxState,
   verifyOAuthState,
 } from '@/lib/gdrive-server';
 
@@ -26,15 +28,16 @@ export async function GET(request: NextRequest) {
   const oauthError = searchParams.get('error');
   const rawCookie = request.cookies.get('nikdhara_gdrive_oauth_tx')?.value;
 
-  let tx: {
-    state: string;
-    userId: string;
-    codeVerifier?: string;
-    platform?: 'web' | 'android';
-    supabaseJwt?: string;
-  } | null = null;
+  let tx: OAuthTxPayload | null = null;
+  let verifiedViaSealedState = false;
 
-  if (rawCookie) {
+  // 1. Try cookie-less AES-256-GCM authenticated state (used by Android Chrome Custom Tab / system browser flow)
+  const sealedTx = unsealOAuthTxState(state);
+  if (sealedTx) {
+    tx = sealedTx;
+    verifiedViaSealedState = true;
+  } else if (rawCookie) {
+    // 2. Fallback to httpOnly cookie for standard Web browser flow
     try {
       const envelope = JSON.parse(rawCookie) as {
         iv: string;
@@ -42,7 +45,7 @@ export async function GET(request: NextRequest) {
         ciphertext: string;
       };
       const unsealed = decryptServerTokens(envelope);
-      tx = JSON.parse(unsealed.accessToken);
+      tx = JSON.parse(unsealed.accessToken) as OAuthTxPayload;
     } catch {
       tx = null;
     }
@@ -58,7 +61,7 @@ export async function GET(request: NextRequest) {
     return redirect;
   }
 
-  if (!tx || !verifyOAuthState(state, tx.state)) {
+  if (!tx || (!verifiedViaSealedState && !verifyOAuthState(state, tx.state))) {
     const res = NextResponse.json(
       { error: 'Invalid or missing OAuth CSRF state.' },
       { status: 403 }
