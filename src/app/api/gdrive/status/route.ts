@@ -14,7 +14,7 @@ export async function OPTIONS() {
 }
 
 export async function GET(request: NextRequest) {
-  const cfg = getGoogleOAuthConfig();
+  const cfg = getGoogleOAuthConfig(request.nextUrl.origin);
   const auth = await resolveAuthenticatedRequestUser(request);
 
   if (!auth) {

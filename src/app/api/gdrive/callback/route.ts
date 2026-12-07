@@ -84,6 +84,7 @@ export async function GET(request: NextRequest) {
       userId: tx.userId,
       codeVerifier: tx.codeVerifier,
       supabaseJwt: tx.supabaseJwt,
+      requestOrigin: origin,
     });
     const redirect = NextResponse.redirect(
       buildReturnUrl(origin, platform, {

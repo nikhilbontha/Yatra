@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const cfg = getGoogleOAuthConfig();
+  const cfg = getGoogleOAuthConfig(request.nextUrl.origin);
   if (!cfg.configured) {
     return NextResponse.json(
       {
@@ -57,7 +57,7 @@ export async function GET(request: NextRequest) {
 
   // For Android system-browser handoff, seal the authenticated tx inside `state` so Chrome does not depend on WebView cookies.
   const oauthState = platform === 'android' ? sealOAuthTxState(txPayload) : stateNonce;
-  const authUrl = buildGoogleOAuthUrl(oauthState, codeChallenge, switchAccount);
+  const authUrl = buildGoogleOAuthUrl(oauthState, codeChallenge, switchAccount, request.nextUrl.origin);
 
   const sealedCookie = encryptServerTokens({
     accessToken: JSON.stringify(txPayload),

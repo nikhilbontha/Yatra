@@ -79,17 +79,26 @@ const MEDIA_VAULT_DIR = path.join(process.cwd(), '.yatra-media-vault');
 const DRIVE_FOLDER_CACHE = new Map<string, string>();
 const DRIVE_FOLDER_INFLIGHT = new Map<string, Promise<string>>();
 
-export function getGoogleOAuthConfig(): GoogleOAuthConfigStatus {
+export function getGoogleOAuthConfig(requestOrigin?: string): GoogleOAuthConfigStatus {
   const enabled = process.env.GOOGLE_DRIVE_BACKUP_ENABLED !== 'false';
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim() || '';
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() || '';
   const encKey = process.env.GOOGLE_OAUTH_ENCRYPTION_KEY?.trim() || '';
   const vercelProdHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || process.env.VERCEL_URL?.trim() || '';
-  const inferredRedirectUri = vercelProdHost
-    ? `https://${vercelProdHost.replace(/^https?:\/\//, '')}/api/gdrive/callback`
-    : 'http://localhost:3000/api/gdrive/callback';
+  const envRedirect = process.env.GOOGLE_REDIRECT_URI?.trim() || '';
+  const cleanOrigin =
+    requestOrigin && !requestOrigin.includes('localhost') && !requestOrigin.includes('127.0.0.1')
+      ? requestOrigin.replace(/\/+$/, '')
+      : '';
+  const inferredRedirectUri = cleanOrigin
+    ? `${cleanOrigin}/api/gdrive/callback`
+    : vercelProdHost
+      ? `https://${vercelProdHost.replace(/^https?:\/\//, '')}/api/gdrive/callback`
+      : 'http://localhost:3000/api/gdrive/callback';
   const redirectUri =
-    process.env.GOOGLE_REDIRECT_URI?.trim() || inferredRedirectUri;
+    envRedirect && !(cleanOrigin && envRedirect.includes('localhost'))
+      ? envRedirect
+      : inferredRedirectUri;
 
   const missingKeys: string[] = [];
   if (!clientId) missingKeys.push('GOOGLE_CLIENT_ID');
@@ -219,9 +228,10 @@ export function verifyOAuthState(
 export function buildGoogleOAuthUrl(
   state: string,
   codeChallenge?: string,
-  switchAccount = false
+  switchAccount = false,
+  requestOrigin?: string
 ): string {
-  const cfg = getGoogleOAuthConfig();
+  const cfg = getGoogleOAuthConfig(requestOrigin);
   if (!cfg.configured) {
     throw new Error(
       `Missing Google OAuth credentials: ${cfg.missingKeys.join(', ')}`
@@ -406,9 +416,9 @@ export function readDriveSession(): StoredGoogleDriveSession | null {
 
 export async function exchangeCodeForTokens(
   code: string,
-  options?: { userId?: string; codeVerifier?: string; supabaseJwt?: string }
+  options?: { userId?: string; codeVerifier?: string; supabaseJwt?: string; requestOrigin?: string }
 ): Promise<StoredGoogleDriveSession> {
-  const cfg = getGoogleOAuthConfig();
+  const cfg = getGoogleOAuthConfig(options?.requestOrigin);
   if (!cfg.configured) {
     throw new Error(
       `Missing Google OAuth credentials: ${cfg.missingKeys.join(', ')}`
