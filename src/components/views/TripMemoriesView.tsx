@@ -417,7 +417,31 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
     total: number;
     failedFiles: File[];
     targetDayNumber?: number;
+    startedAt?: number;
+    bytesDone?: number;
+    bytesTotal?: number;
+    phase?: string;
   }>({ active: false, done: 0, total: 0, failedFiles: [] });
+
+  const formatUploadEta = (progress: typeof uploadProgress): string => {
+    if (!progress.active || !progress.startedAt || progress.total <= 0) return '';
+    if (progress.done <= 0) return 'Calculating time remaining...';
+    const elapsedSec = Math.max(0.4, (Date.now() - progress.startedAt) / 1000);
+    const hasBytes =
+      progress.bytesTotal &&
+      progress.bytesTotal > 0 &&
+      progress.bytesDone &&
+      progress.bytesDone > 0;
+    const fraction = hasBytes
+      ? Math.min(0.99, progress.bytesDone! / progress.bytesTotal!)
+      : Math.min(0.99, progress.done / progress.total);
+    if (fraction <= 0.01) return 'Calculating time remaining...';
+    const remainingSec = Math.max(1, Math.round((elapsedSec * (1 - fraction)) / fraction));
+    if (remainingSec < 60) return `~${remainingSec}s remaining`;
+    const mins = Math.floor(remainingSec / 60);
+    const secs = remainingSec % 60;
+    return secs > 0 ? `~${mins}m ${secs}s remaining` : `~${mins}m remaining`;
+  };
 
   const openBulkUploadModal = (presetDayNumber?: number) => {
     const dayNum = presetDayNumber ?? selectedDayNum ?? days[0]?.dayNumber ?? '';
@@ -612,40 +636,74 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
       if (!editingMemory && formMediaItems.length > 1) {
         const nowIso = new Date().toISOString();
         let driveBackedCount = 0;
-        const batchNotes: Partial<TripNote>[] = [];
-        for (let idx = 0; idx < formMediaItems.length; idx++) {
-          const item = formMediaItems[idx];
-          const driveRef = await uploadItemToDriveIfConnected(item);
-          if (driveRef) driveBackedCount++;
-          batchNotes.push({
-            id: generateUUID(),
-            tripId: trip.id,
-            title: `${formTitle.trim()} (${idx + 1}/${formMediaItems.length})`,
-            content: finalContent,
-            category: 'Reflection',
-            noteType: formPersonalOnly ? 'Experience' : 'Daily',
-            date: formDate,
-            time: formTime,
-            location: formLocation.trim() || undefined,
-            dayId: formPersonalOnly ? undefined : matchedDay?.id,
-            dayNumber: formPersonalOnly ? undefined : Number(formDayNumber) || undefined,
-            tags: Array.from(new Set([...parsedTags, item.mediaType])),
-            memoryAlbum: formAlbum,
-            mediaType: item.mediaType,
-            mediaDataUrl: item.previewSrc,
-            thumbnailUrl: item.thumbSrc || item.previewSrc,
-            photos: item.mediaType === 'photo' ? [item.previewSrc] : undefined,
-            originalMediaUrl: driveRef,
-            originalSizeBytes: item.originalBytes,
-            optimizedSizeBytes: item.optimizedBytes,
-            compressionQuality: 'balanced',
-            isFavorite: formFavorite,
-            isPinned: formHighlight,
-            isBookmark: formHighlight,
-            createdAt: nowIso,
-            updatedAt: nowIso,
-          });
+        const totalBytes = formMediaItems.reduce(
+          (acc, it) => acc + (it.optimizedBytes || it.originalBytes || 200_000),
+          0
+        );
+        let doneCount = 0;
+        let doneBytes = 0;
+        setUploadProgress({
+          active: true,
+          done: 0,
+          total: formMediaItems.length,
+          failedFiles: [],
+          startedAt: Date.now(),
+          bytesDone: 0,
+          bytesTotal: totalBytes,
+          phase: driveConn.connected ? 'Syncing to Google Drive' : 'Saving memories',
+        });
+
+        const driveRefs: Array<string | undefined> = new Array(formMediaItems.length).fill(undefined);
+        const CONCURRENCY = 5;
+        for (let i = 0; i < formMediaItems.length; i += CONCURRENCY) {
+          const slice = formMediaItems.slice(i, i + CONCURRENCY);
+          await Promise.all(
+            slice.map(async (item, offset) => {
+              const idx = i + offset;
+              const driveRef = await uploadItemToDriveIfConnected(item);
+              if (driveRef) {
+                driveBackedCount++;
+                driveRefs[idx] = driveRef;
+              }
+              doneCount += 1;
+              doneBytes += item.optimizedBytes || item.originalBytes || 200_000;
+              setUploadProgress((prev) => ({
+                ...prev,
+                done: doneCount,
+                bytesDone: doneBytes,
+              }));
+            })
+          );
         }
+
+        const batchNotes: Partial<TripNote>[] = formMediaItems.map((item, idx) => ({
+          id: generateUUID(),
+          tripId: trip.id,
+          title: `${formTitle.trim()} (${idx + 1}/${formMediaItems.length})`,
+          content: finalContent,
+          category: 'Reflection',
+          noteType: formPersonalOnly ? 'Experience' : 'Daily',
+          date: formDate,
+          time: formTime,
+          location: formLocation.trim() || undefined,
+          dayId: formPersonalOnly ? undefined : matchedDay?.id,
+          dayNumber: formPersonalOnly ? undefined : Number(formDayNumber) || undefined,
+          tags: Array.from(new Set([...parsedTags, item.mediaType])),
+          memoryAlbum: formAlbum,
+          mediaType: item.mediaType,
+          mediaDataUrl: item.previewSrc,
+          thumbnailUrl: item.thumbSrc || item.previewSrc,
+          photos: item.mediaType === 'photo' ? [item.previewSrc] : undefined,
+          originalMediaUrl: driveRefs[idx],
+          originalSizeBytes: item.originalBytes,
+          optimizedSizeBytes: item.optimizedBytes,
+          compressionQuality: 'balanced',
+          isFavorite: formFavorite,
+          isPinned: formHighlight,
+          isBookmark: formHighlight,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        }));
         if (onSaveNotesBatch) {
           await onSaveNotesBatch(batchNotes);
         } else {
@@ -653,6 +711,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             await onSaveNote(note as any);
           }
         }
+        setUploadProgress({ active: false, done: formMediaItems.length, total: formMediaItems.length, failedFiles: [] });
         setIsComposerOpen(false);
         onSync?.();
         showToast(
@@ -749,15 +808,23 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
       return;
     }
 
+    const totalBatchBytes = uniqueFiles.reduce((sum, f) => sum + Math.max(1, f.size), 0);
     setUploadProgress({
       active: true,
       done: 0,
       total: uniqueFiles.length,
       failedFiles: [],
       targetDayNumber: targetDayNum,
+      startedAt: Date.now(),
+      bytesDone: 0,
+      bytesTotal: totalBatchBytes,
+      phase: driveConn.connected ? 'Compressing & syncing to Drive' : 'Compressing & saving',
     });
 
-    const serverReachable = await probeMediaServerReachable();
+    const isLocalHost =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    const serverReachable = isLocalHost ? await probeMediaServerReachable() : false;
     const matchedDay = days.find((d) => d.dayNumber === targetDayNum);
     const resolvedLocation =
       opts.location?.trim() ||
@@ -768,8 +835,9 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
     const createdBatch: Partial<TripNote>[] = [];
     const failed: File[] = [];
     let completed = 0;
+    let completedBytes = 0;
 
-    const CONCURRENCY = 3;
+    const CONCURRENCY = 5;
     for (let i = 0; i < uniqueFiles.length; i += CONCURRENCY) {
       const slice = uniqueFiles.slice(i, i + CONCURRENCY);
       await Promise.all(
@@ -852,7 +920,12 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             failed.push(file);
           } finally {
             completed++;
-            setUploadProgress((prev) => ({ ...prev, done: completed }));
+            completedBytes += Math.max(1, file.size);
+            setUploadProgress((prev) => ({
+              ...prev,
+              done: completed,
+              bytesDone: completedBytes,
+            }));
           }
         })
       );
@@ -1371,16 +1444,21 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
           </div>
         </div>
 
-        {/* Upload Progress Bar */}
+        {/* Upload Progress Bar + Live ETA */}
         {(uploadProgress.active || uploadProgress.failedFiles.length > 0) && (
           <div className="bg-[#0B3528] border-t border-white/10 px-5 py-3 space-y-1.5 text-white">
             <div className="flex items-center justify-between text-xs font-bold">
               <span className="flex items-center gap-1.5">
                 {uploadProgress.active && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 {uploadProgress.active
-                  ? `Uploading ${uploadProgress.done} of ${uploadProgress.total}...`
+                  ? `${uploadProgress.phase || 'Uploading'} (${uploadProgress.done}/${uploadProgress.total})`
                   : `${uploadProgress.failedFiles.length} file(s) failed`}
               </span>
+              {uploadProgress.active && (
+                <span className="text-[11px] font-black text-amber-300">
+                  {Math.round((uploadProgress.done / Math.max(1, uploadProgress.total)) * 100)}%
+                </span>
+              )}
               {uploadProgress.failedFiles.length > 0 && !uploadProgress.active && (
                 <button
                   type="button"
@@ -1394,14 +1472,24 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
               )}
             </div>
             {uploadProgress.active && (
-              <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
-                <div
-                  className="h-full bg-amber-400 transition-all"
-                  style={{
-                    width: `${Math.round((uploadProgress.done / Math.max(1, uploadProgress.total)) * 100)}%`,
-                  }}
-                />
-              </div>
+              <>
+                <div className="w-full h-2 rounded-full bg-white/20 overflow-hidden">
+                  <div
+                    className="h-full bg-amber-400 transition-all duration-300"
+                    style={{
+                      width: `${Math.round((uploadProgress.done / Math.max(1, uploadProgress.total)) * 100)}%`,
+                    }}
+                  />
+                </div>
+                <p className="text-[10.5px] text-emerald-100/90 font-semibold flex items-center justify-between">
+                  <span>{formatUploadEta(uploadProgress)}</span>
+                  {uploadProgress.bytesTotal ? (
+                    <span>
+                      {formatBytes(uploadProgress.bytesDone || 0)} / {formatBytes(uploadProgress.bytesTotal)}
+                    </span>
+                  ) : null}
+                </p>
+              </>
             )}
           </div>
         )}
@@ -2872,6 +2960,43 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
               </div>
             </div>
 
+            {isSavingSingle && (
+              <div className="rounded-2xl bg-[#0B3528] text-white p-3 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FCD34D]" />
+                    <span>
+                      {uploadProgress.active
+                        ? `${uploadProgress.phase || 'Uploading'} (${uploadProgress.done}/${uploadProgress.total})`
+                        : driveConn.connected
+                          ? 'Compressing & uploading to Google Drive...'
+                          : 'Saving memory...'}
+                    </span>
+                  </span>
+                  {uploadProgress.active && (
+                    <span className="text-[11px] font-black text-amber-300">
+                      {Math.round((uploadProgress.done / Math.max(1, uploadProgress.total)) * 100)}%
+                    </span>
+                  )}
+                </div>
+                {uploadProgress.active && (
+                  <>
+                    <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
+                      <div
+                        className="h-full bg-amber-400 transition-all duration-300"
+                        style={{
+                          width: `${Math.round((uploadProgress.done / Math.max(1, uploadProgress.total)) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="text-[10.5px] text-emerald-100/90 font-semibold">
+                      {formatUploadEta(uploadProgress)}
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
+
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -3176,6 +3301,43 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                 <span>Personal (no trip link)</span>
               </label>
             </div>
+
+            {isSavingSingle && (
+              <div className="rounded-2xl bg-[#0B3528] text-white p-3 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FCD34D]" />
+                    <span>
+                      {uploadProgress.active
+                        ? `${uploadProgress.phase || 'Uploading'} (${uploadProgress.done}/${uploadProgress.total})`
+                        : driveConn.connected
+                          ? 'Compressing & uploading to Google Drive...'
+                          : 'Saving memory...'}
+                    </span>
+                  </span>
+                  {uploadProgress.active && (
+                    <span className="text-[11px] font-black text-amber-300">
+                      {Math.round((uploadProgress.done / Math.max(1, uploadProgress.total)) * 100)}%
+                    </span>
+                  )}
+                </div>
+                {uploadProgress.active && (
+                  <>
+                    <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
+                      <div
+                        className="h-full bg-amber-400 transition-all duration-300"
+                        style={{
+                          width: `${Math.round((uploadProgress.done / Math.max(1, uploadProgress.total)) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="text-[10.5px] text-emerald-100/90 font-semibold">
+                      {formatUploadEta(uploadProgress)}
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-1">
               <button

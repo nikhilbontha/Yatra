@@ -459,7 +459,7 @@ export function DriveStorageDashboard({ trip, notes }: DriveStorageDashboardProp
         tripName: trip.title || 'NIKDHARA_Trip',
         dayLabel: 'Memories',
         maxRetries: 2,
-        concurrency: 4,
+        concurrency: 6,
         shouldPause: () => pauseMigrationRef.current,
         onProgress: (updatedItems) => {
           persistSavedMediaIds(updatedItems);
@@ -484,7 +484,7 @@ export function DriveStorageDashboard({ trip, notes }: DriveStorageDashboardProp
           let uploadBlob: Blob = rawBlob;
           let uploadName = item.filename;
 
-          if (item.mimeType.startsWith('image/')) {
+          if (item.mimeType.startsWith('image/') && rawBlob.size > 350 * 1024) {
             try {
               const fileObj = new File([rawBlob], item.filename, {
                 type: item.mimeType || 'image/jpeg',
