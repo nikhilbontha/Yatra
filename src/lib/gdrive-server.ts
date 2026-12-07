@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
-import { createSupabaseUserClient } from './server-auth';
+import { createSupabaseAdminClient, createSupabaseUserClient } from './server-auth';
 
 export interface GoogleOAuthConfigStatus {
   configured: boolean;
@@ -106,6 +106,10 @@ export function getGoogleOAuthConfig(requestOrigin?: string): GoogleOAuthConfigS
   const missingKeys: string[] = [];
   if (!clientId) missingKeys.push('GOOGLE_CLIENT_ID');
   if (!clientSecret) missingKeys.push('GOOGLE_CLIENT_SECRET');
+  if (isProdRuntime && !encKey) missingKeys.push('GOOGLE_OAUTH_ENCRYPTION_KEY');
+  if (isProdRuntime && !(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim())) {
+    missingKeys.push('SUPABASE_SERVICE_ROLE_KEY');
+  }
 
   return {
     configured: enabled && missingKeys.length === 0,
@@ -185,58 +189,180 @@ export function generatePkcePair(): {
   return { codeVerifier, codeChallenge };
 }
 
-export interface OAuthTxPayload {
+export interface OAuthStateRecord {
   state: string;
   userId: string;
-  codeVerifier?: string;
+  codeVerifier: string;
   platform: 'web' | 'android';
-  supabaseJwt?: string;
-  exp: number;
+  redirectUri: string;
+  expiresAt: string;
+  consumedAt?: string;
 }
 
-export function sealOAuthTxState(tx: OAuthTxPayload): string {
-  // Strip large JWT before sealing into OAuth `state` query param so Google never rejects URL length with 400.
-  const compact = {
-    s: tx.state,
-    u: tx.userId,
-    v: tx.codeVerifier,
-    p: tx.platform === 'android' ? 'a' : 'w',
-    e: tx.exp,
-  };
-  const packed = encryptServerTokens({
-    accessToken: JSON.stringify(compact),
-    refreshToken: tx.state,
+const DEV_OAUTH_STATES_FILE = path.join(SESSIONS_DIR, '_oauth_states.json');
+
+export async function storeOAuthStateTransaction(params: {
+  state: string;
+  userId: string;
+  codeVerifier: string;
+  platform: 'web' | 'android';
+  redirectUri: string;
+  ttlMs?: number;
+}): Promise<void> {
+  const ttlMs = params.ttlMs ?? 10 * 60 * 1000;
+  const expiresAt = new Date(Date.now() + ttlMs).toISOString();
+  const sealedVerifier = encryptServerTokens({
+    accessToken: params.codeVerifier,
+    refreshToken: params.state,
   });
-  const combined = Buffer.from(JSON.stringify(packed), 'utf8').toString('base64url');
-  return `v2.${combined}`;
+
+  const admin = createSupabaseAdminClient();
+  if (admin) {
+    const { error } = await admin.from('gdrive_oauth_states').insert({
+      state: params.state,
+      user_id: params.userId,
+      encrypted_code_verifier: sealedVerifier.ciphertext,
+      verifier_iv: sealedVerifier.iv,
+      verifier_auth_tag: sealedVerifier.authTag,
+      platform: params.platform,
+      redirect_uri: params.redirectUri,
+      expires_at: expiresAt,
+    });
+    if (error) {
+      throw new Error(`Failed to persist OAuth state transaction: ${error.message}`);
+    }
+    return;
+  }
+
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
+    throw new Error(
+      'Persistent OAuth state storage unavailable: configure SUPABASE_SERVICE_ROLE_KEY and apply migration 006_gdrive_backup_system.sql.'
+    );
+  }
+
+  // Non-production localhost/test store only
+  if (!fs.existsSync(SESSIONS_DIR)) {
+    fs.mkdirSync(SESSIONS_DIR, { recursive: true, mode: 0o700 });
+  }
+  let list: Array<{
+    state: string;
+    userId: string;
+    iv: string;
+    authTag: string;
+    ciphertext: string;
+    platform: 'web' | 'android';
+    redirectUri: string;
+    expiresAt: string;
+    consumedAt?: string;
+  }> = [];
+  try {
+    if (fs.existsSync(DEV_OAUTH_STATES_FILE)) {
+      list = JSON.parse(fs.readFileSync(DEV_OAUTH_STATES_FILE, 'utf8')) || [];
+    }
+  } catch {}
+  const nowMs = Date.now();
+  list = list.filter((item) => new Date(item.expiresAt).getTime() > nowMs && !item.consumedAt);
+  list.push({
+    state: params.state,
+    userId: params.userId,
+    iv: sealedVerifier.iv,
+    authTag: sealedVerifier.authTag,
+    ciphertext: sealedVerifier.ciphertext,
+    platform: params.platform,
+    redirectUri: params.redirectUri,
+    expiresAt,
+  });
+  fs.writeFileSync(DEV_OAUTH_STATES_FILE, JSON.stringify(list, null, 2), {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
 }
 
-export function unsealOAuthTxState(rawState: string | null | undefined): OAuthTxPayload | null {
-  if (!rawState || !rawState.startsWith('v2.')) return null;
-  try {
-    const jsonStr = Buffer.from(rawState.slice(3), 'base64url').toString('utf8');
-    const envelope = JSON.parse(jsonStr) as { iv: string; authTag: string; ciphertext: string };
-    const unsealed = decryptServerTokens(envelope);
-    const raw = JSON.parse(unsealed.accessToken) as {
-      s?: string;
-      u?: string;
-      v?: string;
-      p?: string;
-      e?: number;
-      state?: string;
-      userId?: string;
-      codeVerifier?: string;
-      platform?: 'web' | 'android';
-      exp?: number;
+export async function consumeOAuthStateAtomically(
+  state: string | null | undefined,
+  expectedUserId?: string
+): Promise<OAuthStateRecord | null> {
+  if (!state || !/^[a-f0-9]{32,64}$/.test(state)) {
+    return null;
+  }
+
+  const nowIso = new Date().toISOString();
+  const admin = createSupabaseAdminClient();
+  if (admin) {
+    let query = admin
+      .from('gdrive_oauth_states')
+      .update({ consumed_at: nowIso })
+      .eq('state', state)
+      .is('consumed_at', null)
+      .gt('expires_at', nowIso);
+    if (expectedUserId) {
+      query = query.eq('user_id', expectedUserId);
+    }
+    const { data, error } = await query.select('*').maybeSingle();
+    if (error || !data) {
+      return null;
+    }
+    const decrypted = decryptServerTokens({
+      iv: data.verifier_iv,
+      authTag: data.verifier_auth_tag,
+      ciphertext: data.encrypted_code_verifier,
+    });
+    return {
+      state: data.state,
+      userId: data.user_id,
+      codeVerifier: decrypted.accessToken,
+      platform: data.platform === 'android' ? 'android' : 'web',
+      redirectUri: data.redirect_uri,
+      expiresAt: data.expires_at,
+      consumedAt: data.consumed_at,
     };
-    const userId = raw.u || raw.userId;
-    const exp = raw.e || raw.exp || 0;
-    const state = raw.s || raw.state || '';
-    const codeVerifier = raw.v || raw.codeVerifier;
-    const platform: 'web' | 'android' =
-      raw.p === 'a' || raw.platform === 'android' ? 'android' : 'web';
-    if (!userId || !exp || Date.now() > exp) return null;
-    return { state, userId, codeVerifier, platform, exp };
+  }
+
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
+    throw new Error(
+      'Persistent OAuth state storage unavailable: configure SUPABASE_SERVICE_ROLE_KEY.'
+    );
+  }
+
+  try {
+    if (!fs.existsSync(DEV_OAUTH_STATES_FILE)) return null;
+    const list = JSON.parse(fs.readFileSync(DEV_OAUTH_STATES_FILE, 'utf8')) as Array<{
+      state: string;
+      userId: string;
+      iv: string;
+      authTag: string;
+      ciphertext: string;
+      platform: 'web' | 'android';
+      redirectUri: string;
+      expiresAt: string;
+      consumedAt?: string;
+    }>;
+    const idx = list.findIndex((item) => item.state === state);
+    if (idx < 0) return null;
+    const row = list[idx];
+    if (row.consumedAt) return null;
+    if (new Date(row.expiresAt).getTime() <= Date.now()) return null;
+    if (expectedUserId && row.userId !== expectedUserId) return null;
+
+    row.consumedAt = nowIso;
+    fs.writeFileSync(DEV_OAUTH_STATES_FILE, JSON.stringify(list, null, 2), {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+    const decrypted = decryptServerTokens({
+      iv: row.iv,
+      authTag: row.authTag,
+      ciphertext: row.ciphertext,
+    });
+    return {
+      state: row.state,
+      userId: row.userId,
+      codeVerifier: decrypted.accessToken,
+      platform: row.platform,
+      redirectUri: row.redirectUri,
+      expiresAt: row.expiresAt,
+      consumedAt: nowIso,
+    };
   } catch {
     return null;
   }
@@ -291,40 +417,39 @@ export async function readDriveSessionForUser(
   userId: string,
   supabaseJwt?: string
 ): Promise<StoredGoogleDriveSession | null> {
-  // 1. Prefer Supabase RLS-scoped storage when verified JWT is available
-  if (supabaseJwt) {
-    const sb = createSupabaseUserClient(supabaseJwt);
-    if (sb) {
-      try {
-        const { data, error } = await sb
-          .from('user_gdrive_connections')
-          .select('*')
-          .eq('user_id', userId)
-          .maybeSingle();
-        if (!error && data && data.encrypted_access_token) {
-          const decrypted = decryptServerTokens({
-            iv: data.token_iv,
-            authTag: data.token_auth_tag,
-            ciphertext: data.encrypted_access_token,
-          });
-          return {
-            userId,
-            email: data.google_email,
-            accessToken: decrypted.accessToken,
-            refreshToken: decrypted.refreshToken,
-            expiresAt: Number(data.expires_at),
-            scope: data.scope,
-            connectedAt: data.connected_at,
-            lastSyncAt: data.last_sync_at || undefined,
-          };
-        }
-      } catch {
-        // Fall through to encrypted per-user file store if migration 006 hasn't been applied yet
-      }
+  // 1. Prefer Supabase RLS-scoped or admin storage
+  const sb = (supabaseJwt ? createSupabaseUserClient(supabaseJwt) : null) || createSupabaseAdminClient();
+  if (sb) {
+    const { data, error } = await sb
+      .from('user_gdrive_connections')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (!error && data && data.encrypted_access_token) {
+      const decrypted = decryptServerTokens({
+        iv: data.token_iv,
+        authTag: data.token_auth_tag,
+        ciphertext: data.encrypted_access_token,
+      });
+      return {
+        userId,
+        email: data.google_email,
+        accessToken: decrypted.accessToken,
+        refreshToken: decrypted.refreshToken,
+        expiresAt: Number(data.expires_at),
+        scope: data.scope,
+        connectedAt: data.connected_at,
+        lastSyncAt: data.last_sync_at || undefined,
+      };
     }
+    if (error && (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1')) {
+      throw new Error(`Failed to read Google Drive connection from database: ${error.message}`);
+    }
+  } else if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
+    throw new Error('Persistent Google Drive storage unavailable in production.');
   }
 
-  // 2. Per-user encrypted disk store
+  // 2. Non-production encrypted disk store
   try {
     const file = getUserSessionFilePath(userId);
     if (!fs.existsSync(file)) return null;
@@ -361,71 +486,67 @@ export async function writeDriveSessionForUser(
     refreshToken: session.refreshToken,
   });
 
-  if (supabaseJwt) {
-    const sb = createSupabaseUserClient(supabaseJwt);
-    if (sb) {
-      try {
-        await sb.from('user_gdrive_connections').upsert(
-          {
-            user_id: session.userId,
-            google_email: session.email,
-            encrypted_access_token: encrypted.ciphertext,
-            encrypted_refresh_token: encrypted.ciphertext,
-            token_iv: encrypted.iv,
-            token_auth_tag: encrypted.authTag,
-            expires_at: session.expiresAt,
-            scope: session.scope,
-            connected_at: session.connectedAt,
-            last_sync_at: session.lastSyncAt || null,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'user_id' }
-        );
-      } catch {
-        // Keep per-user local encrypted file store synced as fallback
-      }
+  const sb = (supabaseJwt ? createSupabaseUserClient(supabaseJwt) : null) || createSupabaseAdminClient();
+  if (sb) {
+    const { error } = await sb.from('user_gdrive_connections').upsert(
+      {
+        user_id: session.userId,
+        google_email: session.email,
+        encrypted_access_token: encrypted.ciphertext,
+        encrypted_refresh_token: encrypted.ciphertext,
+        token_iv: encrypted.iv,
+        token_auth_tag: encrypted.authTag,
+        expires_at: session.expiresAt,
+        scope: session.scope,
+        connected_at: session.connectedAt,
+        last_sync_at: session.lastSyncAt || null,
+        backup_status: 'connected',
+        last_error: null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id' }
+    );
+    if (error) {
+      throw new Error(`Failed to persist Google Drive connection: ${error.message}`);
     }
+    return;
   }
 
-  try {
-    if (!fs.existsSync(SESSIONS_DIR)) {
-      fs.mkdirSync(SESSIONS_DIR, { recursive: true, mode: 0o700 });
-    }
-    const envelope: EncryptedSessionEnvelope = {
-      v: 2,
-      userId: session.userId,
-      email: session.email,
-      connectedAt: session.connectedAt,
-      lastSyncAt: session.lastSyncAt,
-      expiresAt: session.expiresAt,
-      scope: session.scope,
-      iv: encrypted.iv,
-      authTag: encrypted.authTag,
-      ciphertext: encrypted.ciphertext,
-    };
-    fs.writeFileSync(
-      getUserSessionFilePath(session.userId),
-      JSON.stringify(envelope, null, 2),
-      { encoding: 'utf8', mode: 0o600 }
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
+    throw new Error(
+      'Persistent Supabase storage unavailable: cannot save Google Drive tokens without SUPABASE_SERVICE_ROLE_KEY.'
     );
-  } catch {
-    // Vercel serverless environments without writable fs rely on Supabase user_gdrive_connections
   }
+
+  if (!fs.existsSync(SESSIONS_DIR)) {
+    fs.mkdirSync(SESSIONS_DIR, { recursive: true, mode: 0o700 });
+  }
+  const envelope: EncryptedSessionEnvelope = {
+    v: 2,
+    userId: session.userId,
+    email: session.email,
+    connectedAt: session.connectedAt,
+    lastSyncAt: session.lastSyncAt,
+    expiresAt: session.expiresAt,
+    scope: session.scope,
+    iv: encrypted.iv,
+    authTag: encrypted.authTag,
+    ciphertext: encrypted.ciphertext,
+  };
+  fs.writeFileSync(
+    getUserSessionFilePath(session.userId),
+    JSON.stringify(envelope, null, 2),
+    { encoding: 'utf8', mode: 0o600 }
+  );
 }
 
 export async function clearDriveSessionForUser(
   userId: string,
   supabaseJwt?: string
 ): Promise<void> {
-  if (supabaseJwt) {
-    const sb = createSupabaseUserClient(supabaseJwt);
-    if (sb) {
-      try {
-        await sb.from('user_gdrive_connections').delete().eq('user_id', userId);
-      } catch {
-        // ignore
-      }
-    }
+  const sb = (supabaseJwt ? createSupabaseUserClient(supabaseJwt) : null) || createSupabaseAdminClient();
+  if (sb) {
+    await sb.from('user_gdrive_connections').delete().eq('user_id', userId);
   }
   try {
     const file = getUserSessionFilePath(userId);
@@ -444,7 +565,13 @@ export function readDriveSession(): StoredGoogleDriveSession | null {
 
 export async function exchangeCodeForTokens(
   code: string,
-  options?: { userId?: string; codeVerifier?: string; supabaseJwt?: string; requestOrigin?: string }
+  options?: {
+    userId?: string;
+    codeVerifier?: string;
+    supabaseJwt?: string;
+    requestOrigin?: string;
+    redirectUri?: string;
+  }
 ): Promise<StoredGoogleDriveSession> {
   const cfg = getGoogleOAuthConfig(options?.requestOrigin);
   if (!cfg.configured) {
@@ -458,7 +585,7 @@ export async function exchangeCodeForTokens(
     code,
     client_id: process.env.GOOGLE_CLIENT_ID!.trim(),
     client_secret: process.env.GOOGLE_CLIENT_SECRET!.trim(),
-    redirect_uri: cfg.redirectUri,
+    redirect_uri: options?.redirectUri || cfg.redirectUri,
     grant_type: 'authorization_code',
   });
   if (options?.codeVerifier) {

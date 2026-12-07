@@ -52,6 +52,19 @@ export function createSupabaseUserClient(userJwt: string): SupabaseClient | null
   });
 }
 
+/**
+ * Server-only Supabase admin client using SUPABASE_SERVICE_ROLE_KEY.
+ * Never call or import this in browser/client code.
+ */
+export function createSupabaseAdminClient(): SupabaseClient | null {
+  const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!url || !serviceKey) return null;
+  return createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
 function extractBearerToken(request: NextRequest): string | null {
   const authHeader = request.headers.get('authorization') || request.headers.get('Authorization');
   if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {

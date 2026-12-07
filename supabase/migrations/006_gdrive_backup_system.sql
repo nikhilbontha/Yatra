@@ -2,6 +2,26 @@
 -- Per-user OAuth connections (encrypted tokens), idempotent folder mappings,
 -- backup job/file records, and user backup preferences.
 
+CREATE TABLE IF NOT EXISTS public.gdrive_oauth_states (
+  state TEXT PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  encrypted_code_verifier TEXT NOT NULL,
+  verifier_iv TEXT NOT NULL,
+  verifier_auth_tag TEXT NOT NULL,
+  platform TEXT NOT NULL DEFAULT 'web' CHECK (platform IN ('web', 'android')),
+  redirect_uri TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_gdrive_oauth_states_expires
+  ON public.gdrive_oauth_states (expires_at);
+
+ALTER TABLE public.gdrive_oauth_states ENABLE ROW LEVEL SECURITY;
+-- Intentionally zero anon/authenticated policies on gdrive_oauth_states:
+-- only server-side routes using SUPABASE_SERVICE_ROLE_KEY may create or consume OAuth states.
+
 CREATE TABLE IF NOT EXISTS public.user_gdrive_connections (
   user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   google_email TEXT NOT NULL,
@@ -13,8 +33,14 @@ CREATE TABLE IF NOT EXISTS public.user_gdrive_connections (
   scope TEXT NOT NULL,
   connected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_sync_at TIMESTAMPTZ,
+  backup_status TEXT NOT NULL DEFAULT 'idle',
+  last_error TEXT,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.user_gdrive_connections
+  ADD COLUMN IF NOT EXISTS backup_status TEXT NOT NULL DEFAULT 'idle',
+  ADD COLUMN IF NOT EXISTS last_error TEXT;
 
 ALTER TABLE public.user_gdrive_connections ENABLE ROW LEVEL SECURITY;
 

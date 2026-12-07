@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   buildGoogleOAuthUrl,
-  encryptServerTokens,
   generateOAuthState,
   generatePkcePair,
   getGoogleOAuthConfig,
-  sealOAuthTxState,
+  storeOAuthStateTransaction,
 } from '@/lib/gdrive-server';
-import { gdriveOptionsResponse, resolveAuthenticatedRequestUser, resolveRequestPublicOrigin } from '@/lib/server-auth';
+import {
+  gdriveOptionsResponse,
+  resolveAuthenticatedRequestUser,
+  resolveRequestPublicOrigin,
+} from '@/lib/server-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,38 +47,39 @@ export async function GET(request: NextRequest) {
   const platform: 'web' | 'android' =
     request.nextUrl.searchParams.get('platform') === 'android' ? 'android' : 'web';
   const switchAccount = request.nextUrl.searchParams.get('switch') === '1';
-  const stateNonce = generateOAuthState();
+  const state = generateOAuthState(); // Short, opaque 48-char random hex
   const { codeVerifier, codeChallenge } = generatePkcePair();
 
-  const txPayload = {
-    state: stateNonce,
-    userId: auth.userId,
-    codeVerifier,
-    platform,
-    supabaseJwt: auth.accessToken || undefined,
-    exp: Date.now() + 10 * 60 * 1000,
-  };
+  try {
+    await storeOAuthStateTransaction({
+      state,
+      userId: auth.userId,
+      codeVerifier,
+      platform,
+      redirectUri: cfg.redirectUri,
+    });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'OAuth transaction persistence failed';
+    return NextResponse.json(
+      { error: message, configured: false },
+      { status: 503 }
+    );
+  }
 
-  // For Android system-browser handoff, seal the authenticated tx inside `state` so Chrome does not depend on WebView cookies.
-  const oauthState = platform === 'android' ? sealOAuthTxState(txPayload) : stateNonce;
-  const authUrl = buildGoogleOAuthUrl(oauthState, codeChallenge, switchAccount, publicOrigin);
-
-  const sealedCookie = encryptServerTokens({
-    accessToken: JSON.stringify(txPayload),
-    refreshToken: stateNonce,
-  });
+  const authUrl = buildGoogleOAuthUrl(state, codeChallenge, switchAccount, publicOrigin);
 
   const response = NextResponse.json({
     authUrl,
     configured: true,
   });
 
-  response.cookies.set('nikdhara_gdrive_oauth_tx', JSON.stringify(sealedCookie), {
+  response.cookies.set('nikdhara_gdrive_oauth_state', state, {
     httpOnly: true,
     sameSite: 'lax',
     path: '/',
     maxAge: 600,
-    secure: request.nextUrl.protocol === 'https:',
+    secure: publicOrigin.startsWith('https://'),
   });
 
   return response;
