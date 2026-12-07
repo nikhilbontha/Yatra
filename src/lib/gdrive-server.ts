@@ -79,17 +79,29 @@ const MEDIA_VAULT_DIR = path.join(process.cwd(), '.yatra-media-vault');
 const DRIVE_FOLDER_CACHE = new Map<string, string>();
 const DRIVE_FOLDER_INFLIGHT = new Map<string, Promise<string>>();
 
-export function getGoogleOAuthConfig(): GoogleOAuthConfigStatus {
+export function getGoogleOAuthConfig(requestOrigin?: string): GoogleOAuthConfigStatus {
   const enabled = process.env.GOOGLE_DRIVE_BACKUP_ENABLED !== 'false';
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim() || '';
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() || '';
   const encKey = process.env.GOOGLE_OAUTH_ENCRYPTION_KEY?.trim() || '';
   const vercelProdHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || process.env.VERCEL_URL?.trim() || '';
-  const inferredRedirectUri = vercelProdHost
-    ? `https://${vercelProdHost.replace(/^https?:\/\//, '')}/api/gdrive/callback`
-    : 'http://localhost:3000/api/gdrive/callback';
+  const envRedirect = process.env.GOOGLE_REDIRECT_URI?.trim() || '';
+  const cleanOrigin =
+    requestOrigin && !requestOrigin.includes('localhost') && !requestOrigin.includes('127.0.0.1')
+      ? requestOrigin.replace(/\/+$/, '')
+      : '';
+  const isProdRuntime = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
+  const inferredRedirectUri = cleanOrigin
+    ? `${cleanOrigin}/api/gdrive/callback`
+    : vercelProdHost
+      ? `https://${vercelProdHost.replace(/^https?:\/\//, '')}/api/gdrive/callback`
+      : isProdRuntime
+        ? 'https://nikdhara.vercel.app/api/gdrive/callback'
+        : 'http://localhost:3000/api/gdrive/callback';
   const redirectUri =
-    process.env.GOOGLE_REDIRECT_URI?.trim() || inferredRedirectUri;
+    envRedirect && !(isProdRuntime && envRedirect.includes('localhost'))
+      ? envRedirect
+      : inferredRedirectUri;
 
   const missingKeys: string[] = [];
   if (!clientId) missingKeys.push('GOOGLE_CLIENT_ID');
@@ -183,8 +195,16 @@ export interface OAuthTxPayload {
 }
 
 export function sealOAuthTxState(tx: OAuthTxPayload): string {
+  // Strip large JWT before sealing into OAuth `state` query param so Google never rejects URL length with 400.
+  const compact = {
+    s: tx.state,
+    u: tx.userId,
+    v: tx.codeVerifier,
+    p: tx.platform === 'android' ? 'a' : 'w',
+    e: tx.exp,
+  };
   const packed = encryptServerTokens({
-    accessToken: JSON.stringify(tx),
+    accessToken: JSON.stringify(compact),
     refreshToken: tx.state,
   });
   const combined = Buffer.from(JSON.stringify(packed), 'utf8').toString('base64url');
@@ -197,9 +217,26 @@ export function unsealOAuthTxState(rawState: string | null | undefined): OAuthTx
     const jsonStr = Buffer.from(rawState.slice(3), 'base64url').toString('utf8');
     const envelope = JSON.parse(jsonStr) as { iv: string; authTag: string; ciphertext: string };
     const unsealed = decryptServerTokens(envelope);
-    const parsed = JSON.parse(unsealed.accessToken) as OAuthTxPayload;
-    if (!parsed?.userId || !parsed?.exp || Date.now() > parsed.exp) return null;
-    return parsed;
+    const raw = JSON.parse(unsealed.accessToken) as {
+      s?: string;
+      u?: string;
+      v?: string;
+      p?: string;
+      e?: number;
+      state?: string;
+      userId?: string;
+      codeVerifier?: string;
+      platform?: 'web' | 'android';
+      exp?: number;
+    };
+    const userId = raw.u || raw.userId;
+    const exp = raw.e || raw.exp || 0;
+    const state = raw.s || raw.state || '';
+    const codeVerifier = raw.v || raw.codeVerifier;
+    const platform: 'web' | 'android' =
+      raw.p === 'a' || raw.platform === 'android' ? 'android' : 'web';
+    if (!userId || !exp || Date.now() > exp) return null;
+    return { state, userId, codeVerifier, platform, exp };
   } catch {
     return null;
   }
@@ -219,9 +256,10 @@ export function verifyOAuthState(
 export function buildGoogleOAuthUrl(
   state: string,
   codeChallenge?: string,
-  switchAccount = false
+  switchAccount = false,
+  requestOrigin?: string
 ): string {
-  const cfg = getGoogleOAuthConfig();
+  const cfg = getGoogleOAuthConfig(requestOrigin);
   if (!cfg.configured) {
     throw new Error(
       `Missing Google OAuth credentials: ${cfg.missingKeys.join(', ')}`
@@ -406,9 +444,9 @@ export function readDriveSession(): StoredGoogleDriveSession | null {
 
 export async function exchangeCodeForTokens(
   code: string,
-  options?: { userId?: string; codeVerifier?: string; supabaseJwt?: string }
+  options?: { userId?: string; codeVerifier?: string; supabaseJwt?: string; requestOrigin?: string }
 ): Promise<StoredGoogleDriveSession> {
-  const cfg = getGoogleOAuthConfig();
+  const cfg = getGoogleOAuthConfig(options?.requestOrigin);
   if (!cfg.configured) {
     throw new Error(
       `Missing Google OAuth credentials: ${cfg.missingKeys.join(', ')}`

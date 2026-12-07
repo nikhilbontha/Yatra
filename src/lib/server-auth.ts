@@ -11,6 +11,16 @@ export function gdriveOptionsResponse(): NextResponse {
   return new NextResponse(null, { status: 204, headers: GDRIVE_CORS_HEADERS });
 }
 
+export function resolveRequestPublicOrigin(request: NextRequest): string {
+  const fwdHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+  const host = fwdHost || request.headers.get('host')?.split(',')[0]?.trim();
+  const fwdProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || 'https';
+  if (host && !host.includes('localhost') && !host.includes('127.0.0.1')) {
+    return `${fwdProto}://${host}`;
+  }
+  return request.nextUrl.origin;
+}
+
 export interface AuthenticatedUserContext {
   userId: string;
   email?: string;

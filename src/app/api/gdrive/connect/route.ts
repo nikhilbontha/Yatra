@@ -7,7 +7,7 @@ import {
   getGoogleOAuthConfig,
   sealOAuthTxState,
 } from '@/lib/gdrive-server';
-import { gdriveOptionsResponse, resolveAuthenticatedRequestUser } from '@/lib/server-auth';
+import { gdriveOptionsResponse, resolveAuthenticatedRequestUser, resolveRequestPublicOrigin } from '@/lib/server-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +24,8 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const cfg = getGoogleOAuthConfig();
+  const publicOrigin = resolveRequestPublicOrigin(request);
+  const cfg = getGoogleOAuthConfig(publicOrigin);
   if (!cfg.configured) {
     return NextResponse.json(
       {
@@ -57,7 +58,7 @@ export async function GET(request: NextRequest) {
 
   // For Android system-browser handoff, seal the authenticated tx inside `state` so Chrome does not depend on WebView cookies.
   const oauthState = platform === 'android' ? sealOAuthTxState(txPayload) : stateNonce;
-  const authUrl = buildGoogleOAuthUrl(oauthState, codeChallenge, switchAccount);
+  const authUrl = buildGoogleOAuthUrl(oauthState, codeChallenge, switchAccount, publicOrigin);
 
   const sealedCookie = encryptServerTokens({
     accessToken: JSON.stringify(txPayload),
