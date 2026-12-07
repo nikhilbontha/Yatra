@@ -759,7 +759,7 @@ export function DriveStorageDashboard({ trip, notes }: DriveStorageDashboardProp
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 gap-2.5">
           <div className="p-3 rounded-2xl bg-[#FAF6ED] border border-[#E6D9C2]">
             <div className="text-[11px] font-bold text-[#0F5B44] flex items-center gap-1.5">
               {status?.connected ? (
