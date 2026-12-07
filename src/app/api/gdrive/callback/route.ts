@@ -6,6 +6,7 @@ import {
   unsealOAuthTxState,
   verifyOAuthState,
 } from '@/lib/gdrive-server';
+import { resolveRequestPublicOrigin } from '@/lib/server-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,8 @@ function buildReturnUrl(
 }
 
 export async function GET(request: NextRequest) {
-  const { searchParams, origin } = request.nextUrl;
+  const { searchParams } = request.nextUrl;
+  const origin = resolveRequestPublicOrigin(request);
   const code = searchParams.get('code');
   const state = searchParams.get('state');
   const oauthError = searchParams.get('error');
