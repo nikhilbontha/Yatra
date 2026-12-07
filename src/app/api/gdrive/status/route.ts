@@ -53,7 +53,12 @@ export async function GET(request: NextRequest) {
   try {
     const { accessToken, email, connectedAt, lastSyncAt } =
       await getValidDriveAccessTokenForUser(auth.userId, auth.accessToken);
-    const quota = await fetchServerDriveQuota(accessToken);
+    let quota = null;
+    try {
+      quota = await fetchServerDriveQuota(accessToken);
+    } catch {
+      quota = null;
+    }
     return NextResponse.json({
       configured: cfg.configured,
       enabled: cfg.enabled,
@@ -66,6 +71,22 @@ export async function GET(request: NextRequest) {
       quota,
     });
   } catch (err) {
+    // Only report disconnected if the session was actually cleared (e.g. 400/401 revocation);
+    // transient 5xx/network errors during token refresh must not drop a connected account.
+    const stillExists = await readDriveSessionForUser(auth.userId, auth.accessToken).catch(() => null);
+    if (stillExists) {
+      return NextResponse.json({
+        configured: cfg.configured,
+        enabled: cfg.enabled,
+        missingKeys: cfg.missingKeys,
+        redirectUri: cfg.redirectUri,
+        connected: true,
+        email: stillExists.email,
+        connectedAt: stillExists.connectedAt,
+        lastSyncAt: stillExists.lastSyncAt || null,
+        quota: null,
+      });
+    }
     return NextResponse.json({
       configured: cfg.configured,
       enabled: cfg.enabled,
