@@ -58,11 +58,21 @@ export async function GET(request: NextRequest) {
       platform,
       redirectUri: cfg.redirectUri,
     });
+    console.info('[gdrive/connect] transaction_created', {
+      platform,
+      stateLength: state.length,
+      redirectUri: cfg.redirectUri,
+      persisted: true,
+    });
   } catch (err) {
     const message =
       err instanceof Error ? err.message : 'OAuth transaction persistence failed';
+    console.warn('[gdrive/connect] state_insert_failed', {
+      platform,
+      code: 'OAUTH_STATE_STORAGE_FAILED',
+    });
     return NextResponse.json(
-      { error: message, configured: false },
+      { error: message, code: 'OAUTH_STATE_STORAGE_FAILED', configured: false },
       { status: 503 }
     );
   }
@@ -74,12 +84,19 @@ export async function GET(request: NextRequest) {
     configured: true,
   });
 
+  const secureCookie = publicOrigin.startsWith('https://');
   response.cookies.set('nikdhara_gdrive_oauth_state', state, {
     httpOnly: true,
     sameSite: 'lax',
     path: '/',
     maxAge: 600,
-    secure: publicOrigin.startsWith('https://'),
+    secure: secureCookie,
+  });
+  console.info('[gdrive/connect] state_cookie_issued', {
+    platform,
+    secure: secureCookie,
+    sameSite: 'lax',
+    path: '/',
   });
 
   return response;

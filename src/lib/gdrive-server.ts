@@ -278,12 +278,22 @@ export async function storeOAuthStateTransaction(params: {
   });
 }
 
-export async function consumeOAuthStateAtomically(
+export type OAuthConsumeFailureReason =
+  | 'OAUTH_STATE_MISSING'
+  | 'OAUTH_STATE_NOT_FOUND'
+  | 'OAUTH_STATE_EXPIRED'
+  | 'OAUTH_STATE_ALREADY_CONSUMED'
+  | 'OAUTH_STATE_USER_MISMATCH';
+
+export async function consumeOAuthStateAtomicallyWithDiagnostics(
   state: string | null | undefined,
   expectedUserId?: string
-): Promise<OAuthStateRecord | null> {
+): Promise<{
+  record: OAuthStateRecord | null;
+  reason: OAuthConsumeFailureReason | 'CONSUMED';
+}> {
   if (!state || !/^[a-f0-9]{32,64}$/.test(state)) {
-    return null;
+    return { record: null, reason: 'OAUTH_STATE_MISSING' };
   }
 
   const nowIso = new Date().toISOString();
@@ -299,8 +309,29 @@ export async function consumeOAuthStateAtomically(
       query = query.eq('user_id', expectedUserId);
     }
     const { data, error } = await query.select('*').maybeSingle();
-    if (error || !data) {
-      return null;
+    if (error) {
+      throw new Error(`Failed to consume OAuth state transaction: ${error.message}`);
+    }
+    if (!data) {
+      // Safe redacted diagnostic lookup (never selects verifier or logs state)
+      const { data: existing } = await admin
+        .from('gdrive_oauth_states')
+        .select('user_id, expires_at, consumed_at')
+        .eq('state', state)
+        .maybeSingle();
+      if (!existing) {
+        return { record: null, reason: 'OAUTH_STATE_NOT_FOUND' };
+      }
+      if (existing.consumed_at) {
+        return { record: null, reason: 'OAUTH_STATE_ALREADY_CONSUMED' };
+      }
+      if (new Date(existing.expires_at).getTime() <= Date.now()) {
+        return { record: null, reason: 'OAUTH_STATE_EXPIRED' };
+      }
+      if (expectedUserId && existing.user_id !== expectedUserId) {
+        return { record: null, reason: 'OAUTH_STATE_USER_MISMATCH' };
+      }
+      return { record: null, reason: 'OAUTH_STATE_NOT_FOUND' };
     }
     const decrypted = decryptServerTokens({
       iv: data.verifier_iv,
@@ -308,13 +339,16 @@ export async function consumeOAuthStateAtomically(
       ciphertext: data.encrypted_code_verifier,
     });
     return {
-      state: data.state,
-      userId: data.user_id,
-      codeVerifier: decrypted.accessToken,
-      platform: data.platform === 'android' ? 'android' : 'web',
-      redirectUri: data.redirect_uri,
-      expiresAt: data.expires_at,
-      consumedAt: data.consumed_at,
+      record: {
+        state: data.state,
+        userId: data.user_id,
+        codeVerifier: decrypted.accessToken,
+        platform: data.platform === 'android' ? 'android' : 'web',
+        redirectUri: data.redirect_uri,
+        expiresAt: data.expires_at,
+        consumedAt: data.consumed_at,
+      },
+      reason: 'CONSUMED',
     };
   }
 
@@ -325,7 +359,9 @@ export async function consumeOAuthStateAtomically(
   }
 
   try {
-    if (!fs.existsSync(DEV_OAUTH_STATES_FILE)) return null;
+    if (!fs.existsSync(DEV_OAUTH_STATES_FILE)) {
+      return { record: null, reason: 'OAUTH_STATE_NOT_FOUND' };
+    }
     const list = JSON.parse(fs.readFileSync(DEV_OAUTH_STATES_FILE, 'utf8')) as Array<{
       state: string;
       userId: string;
@@ -338,11 +374,15 @@ export async function consumeOAuthStateAtomically(
       consumedAt?: string;
     }>;
     const idx = list.findIndex((item) => item.state === state);
-    if (idx < 0) return null;
+    if (idx < 0) return { record: null, reason: 'OAUTH_STATE_NOT_FOUND' };
     const row = list[idx];
-    if (row.consumedAt) return null;
-    if (new Date(row.expiresAt).getTime() <= Date.now()) return null;
-    if (expectedUserId && row.userId !== expectedUserId) return null;
+    if (row.consumedAt) return { record: null, reason: 'OAUTH_STATE_ALREADY_CONSUMED' };
+    if (new Date(row.expiresAt).getTime() <= Date.now()) {
+      return { record: null, reason: 'OAUTH_STATE_EXPIRED' };
+    }
+    if (expectedUserId && row.userId !== expectedUserId) {
+      return { record: null, reason: 'OAUTH_STATE_USER_MISMATCH' };
+    }
 
     row.consumedAt = nowIso;
     fs.writeFileSync(DEV_OAUTH_STATES_FILE, JSON.stringify(list, null, 2), {
@@ -355,17 +395,28 @@ export async function consumeOAuthStateAtomically(
       ciphertext: row.ciphertext,
     });
     return {
-      state: row.state,
-      userId: row.userId,
-      codeVerifier: decrypted.accessToken,
-      platform: row.platform,
-      redirectUri: row.redirectUri,
-      expiresAt: row.expiresAt,
-      consumedAt: nowIso,
+      record: {
+        state: row.state,
+        userId: row.userId,
+        codeVerifier: decrypted.accessToken,
+        platform: row.platform,
+        redirectUri: row.redirectUri,
+        expiresAt: row.expiresAt,
+        consumedAt: row.consumedAt,
+      },
+      reason: 'CONSUMED',
     };
   } catch {
-    return null;
+    return { record: null, reason: 'OAUTH_STATE_NOT_FOUND' };
   }
+}
+
+export async function consumeOAuthStateAtomically(
+  state: string | null | undefined,
+  expectedUserId?: string
+): Promise<OAuthStateRecord | null> {
+  const { record } = await consumeOAuthStateAtomicallyWithDiagnostics(state, expectedUserId);
+  return record;
 }
 
 export function verifyOAuthState(
