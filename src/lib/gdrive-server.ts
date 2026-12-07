@@ -90,13 +90,16 @@ export function getGoogleOAuthConfig(requestOrigin?: string): GoogleOAuthConfigS
     requestOrigin && !requestOrigin.includes('localhost') && !requestOrigin.includes('127.0.0.1')
       ? requestOrigin.replace(/\/+$/, '')
       : '';
+  const isProdRuntime = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
   const inferredRedirectUri = cleanOrigin
     ? `${cleanOrigin}/api/gdrive/callback`
     : vercelProdHost
       ? `https://${vercelProdHost.replace(/^https?:\/\//, '')}/api/gdrive/callback`
-      : 'http://localhost:3000/api/gdrive/callback';
+      : isProdRuntime
+        ? 'https://nikdhara.vercel.app/api/gdrive/callback'
+        : 'http://localhost:3000/api/gdrive/callback';
   const redirectUri =
-    envRedirect && !(cleanOrigin && envRedirect.includes('localhost'))
+    envRedirect && !(isProdRuntime && envRedirect.includes('localhost'))
       ? envRedirect
       : inferredRedirectUri;
 
@@ -192,8 +195,16 @@ export interface OAuthTxPayload {
 }
 
 export function sealOAuthTxState(tx: OAuthTxPayload): string {
+  // Strip large JWT before sealing into OAuth `state` query param so Google never rejects URL length with 400.
+  const compact = {
+    s: tx.state,
+    u: tx.userId,
+    v: tx.codeVerifier,
+    p: tx.platform === 'android' ? 'a' : 'w',
+    e: tx.exp,
+  };
   const packed = encryptServerTokens({
-    accessToken: JSON.stringify(tx),
+    accessToken: JSON.stringify(compact),
     refreshToken: tx.state,
   });
   const combined = Buffer.from(JSON.stringify(packed), 'utf8').toString('base64url');
@@ -206,9 +217,26 @@ export function unsealOAuthTxState(rawState: string | null | undefined): OAuthTx
     const jsonStr = Buffer.from(rawState.slice(3), 'base64url').toString('utf8');
     const envelope = JSON.parse(jsonStr) as { iv: string; authTag: string; ciphertext: string };
     const unsealed = decryptServerTokens(envelope);
-    const parsed = JSON.parse(unsealed.accessToken) as OAuthTxPayload;
-    if (!parsed?.userId || !parsed?.exp || Date.now() > parsed.exp) return null;
-    return parsed;
+    const raw = JSON.parse(unsealed.accessToken) as {
+      s?: string;
+      u?: string;
+      v?: string;
+      p?: string;
+      e?: number;
+      state?: string;
+      userId?: string;
+      codeVerifier?: string;
+      platform?: 'web' | 'android';
+      exp?: number;
+    };
+    const userId = raw.u || raw.userId;
+    const exp = raw.e || raw.exp || 0;
+    const state = raw.s || raw.state || '';
+    const codeVerifier = raw.v || raw.codeVerifier;
+    const platform: 'web' | 'android' =
+      raw.p === 'a' || raw.platform === 'android' ? 'android' : 'web';
+    if (!userId || !exp || Date.now() > exp) return null;
+    return { state, userId, codeVerifier, platform, exp };
   } catch {
     return null;
   }
