@@ -43,6 +43,7 @@ import {
 import {
   CompressionQuality,
   compressMediaFile,
+  dataUrlToBlob,
   deleteOriginalMediaFromServer,
   formatBytes,
   isVideoFile,
@@ -57,6 +58,7 @@ import {
   MemoryMood,
   buildMemoryBookPdfBlob,
   encodeMemoryContent,
+  extractDriveFileId,
   generateSmartTravelStory,
   getMemoryThumbSrc,
   getMemoryViewerSrc,
@@ -68,7 +70,12 @@ import {
 } from '@/lib/memories-helpers';
 import { MemoriesScrapbookTab } from './MemoriesScrapbookTab';
 import { DriveStorageDashboard } from './DriveStorageDashboard';
-import { getDriveConnectionStatus, startDriveOAuthConnect } from '@/lib/gdrive-vault';
+import {
+  downloadDriveBackupFile,
+  getDriveConnectionStatus,
+  startDriveOAuthConnect,
+  uploadBlobToNikdharaDrive,
+} from '@/lib/gdrive-vault';
 import { CameraCaptureModal } from '@/components/modals/CameraCaptureModal';
 import { India3DMapView } from './India3DMapView';
 import { ExploreIndiaView } from './ExploreIndiaView';
@@ -210,6 +217,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   onSaveNote,
   onSaveNotesBatch,
   onDeleteNote,
+  onUpdateTripCover,
   onOpenTripSwitcher,
 }) => {
   const [activeTab, setActiveTab] = useState<MemorySectionTab>('overview');
@@ -243,6 +251,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
 
   // Viewer / Slideshow
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [viewerDriveSrc, setViewerDriveSrc] = useState<string | null>(null);
   const [isSlideshow, setIsSlideshow] = useState(false);
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -382,6 +391,10 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
       previewSrc: string;
       thumbSrc: string;
       name: string;
+      originalBytes?: number;
+      optimizedBytes?: number;
+      savingsPercent?: number;
+      file?: File;
     }>
   >([]);
   const [isSavingSingle, setIsSavingSingle] = useState(false);
@@ -487,18 +500,26 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
         previewSrc: string;
         thumbSrc: string;
         name: string;
+        originalBytes?: number;
+        optimizedBytes?: number;
+        savingsPercent?: number;
+        file?: File;
       }> = [];
       for (const file of files) {
         const compressed = await compressMediaFile(file, 'balanced');
         const previewSrc = compressed.optimizedDataUrl || compressed.thumbnailUrl;
         const thumbSrc = compressed.thumbnailUrl || compressed.optimizedDataUrl;
-        if (previewSrc) {
+        if (previewSrc || thumbSrc) {
           processed.push({
             id: generateUUID(),
             mediaType: compressed.mediaType,
-            previewSrc,
-            thumbSrc,
+            previewSrc: previewSrc || thumbSrc,
+            thumbSrc: thumbSrc || previewSrc,
             name: file.name.replace(/\.[^.]+$/, ''),
+            originalBytes: compressed.originalBytes,
+            optimizedBytes: compressed.optimizedBytes,
+            savingsPercent: compressed.savingsPercent,
+            file,
           });
         }
       }
@@ -555,32 +576,75 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
         .map((t) => t.trim())
         .filter(Boolean);
 
+      const uploadItemToDriveIfConnected = async (item: {
+        mediaType: 'photo' | 'video';
+        previewSrc: string;
+        name: string;
+        file?: File;
+      }): Promise<string | undefined> => {
+        if (!driveConn.connected) return undefined;
+        try {
+          const dayNum = Number(formDayNumber) || 1;
+          const dayLabel = `Day_${String(dayNum).padStart(2, '0')}`;
+          const blob =
+            item.mediaType === 'video' && item.file
+              ? item.file
+              : item.previewSrc.startsWith('data:')
+                ? dataUrlToBlob(item.previewSrc)
+                : item.file || null;
+          if (!blob) return undefined;
+          const ext = item.mediaType === 'video' ? 'mp4' : 'jpg';
+          const safeName = `${(item.name || formTitle.trim() || 'memory').replace(/[^a-zA-Z0-9_-]+/g, '_')}.${ext}`;
+          const res = await uploadBlobToNikdharaDrive({
+            blob,
+            fileName: safeName,
+            tripName: trip.title || 'NIKDHARA_Trip',
+            dayLabel,
+            variant: item.mediaType === 'video' ? 'Videos' : 'Images',
+          });
+          return res?.id ? `gdrive:${res.id}` : undefined;
+        } catch {
+          return undefined;
+        }
+      };
+
       if (!editingMemory && formMediaItems.length > 1) {
         const nowIso = new Date().toISOString();
-        const batchNotes: Partial<TripNote>[] = formMediaItems.map((item, idx) => ({
-          id: generateUUID(),
-          tripId: trip.id,
-          title: `${formTitle.trim()} (${idx + 1}/${formMediaItems.length})`,
-          content: finalContent,
-          category: 'Reflection',
-          noteType: formPersonalOnly ? 'Experience' : 'Daily',
-          date: formDate,
-          time: formTime,
-          location: formLocation.trim() || undefined,
-          dayId: formPersonalOnly ? undefined : matchedDay?.id,
-          dayNumber: formPersonalOnly ? undefined : Number(formDayNumber) || undefined,
-          tags: Array.from(new Set([...parsedTags, item.mediaType])),
-          memoryAlbum: formAlbum,
-          mediaType: item.mediaType,
-          mediaDataUrl: item.previewSrc,
-          thumbnailUrl: item.thumbSrc || item.previewSrc,
-          photos: item.mediaType === 'photo' ? [item.previewSrc] : undefined,
-          isFavorite: formFavorite,
-          isPinned: formHighlight,
-          isBookmark: formHighlight,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        }));
+        let driveBackedCount = 0;
+        const batchNotes: Partial<TripNote>[] = [];
+        for (let idx = 0; idx < formMediaItems.length; idx++) {
+          const item = formMediaItems[idx];
+          const driveRef = await uploadItemToDriveIfConnected(item);
+          if (driveRef) driveBackedCount++;
+          batchNotes.push({
+            id: generateUUID(),
+            tripId: trip.id,
+            title: `${formTitle.trim()} (${idx + 1}/${formMediaItems.length})`,
+            content: finalContent,
+            category: 'Reflection',
+            noteType: formPersonalOnly ? 'Experience' : 'Daily',
+            date: formDate,
+            time: formTime,
+            location: formLocation.trim() || undefined,
+            dayId: formPersonalOnly ? undefined : matchedDay?.id,
+            dayNumber: formPersonalOnly ? undefined : Number(formDayNumber) || undefined,
+            tags: Array.from(new Set([...parsedTags, item.mediaType])),
+            memoryAlbum: formAlbum,
+            mediaType: item.mediaType,
+            mediaDataUrl: item.previewSrc,
+            thumbnailUrl: item.thumbSrc || item.previewSrc,
+            photos: item.mediaType === 'photo' ? [item.previewSrc] : undefined,
+            originalMediaUrl: driveRef,
+            originalSizeBytes: item.originalBytes,
+            optimizedSizeBytes: item.optimizedBytes,
+            compressionQuality: 'balanced',
+            isFavorite: formFavorite,
+            isPinned: formHighlight,
+            isBookmark: formHighlight,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+        }
         if (onSaveNotesBatch) {
           await onSaveNotesBatch(batchNotes);
         } else {
@@ -589,11 +653,19 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
           }
         }
         setIsComposerOpen(false);
-        showToast(`Saved ${formMediaItems.length} memories to your book`);
+        showToast(
+          driveBackedCount > 0
+            ? `Saved ${formMediaItems.length} memories & backed up ${driveBackedCount} to Google Drive`
+            : `Saved ${formMediaItems.length} memories to your book`
+        );
         return;
       }
 
       const firstMedia = formMediaItems[0];
+      const driveRef =
+        !editingMemory?.originalMediaUrl && firstMedia
+          ? await uploadItemToDriveIfConnected(firstMedia)
+          : undefined;
       await onSaveNote({
         id: editingMemory?.id,
         title: formTitle.trim(),
@@ -616,14 +688,22 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
           (firstMedia?.mediaType || formMediaType) === 'photo'
             ? [firstMedia?.previewSrc || formPreviewSrc]
             : editingMemory?.photos,
-        originalMediaUrl: editingMemory?.originalMediaUrl,
+        originalMediaUrl: driveRef || editingMemory?.originalMediaUrl,
+        originalSizeBytes: firstMedia?.originalBytes ?? editingMemory?.originalSizeBytes,
+        optimizedSizeBytes: firstMedia?.optimizedBytes ?? editingMemory?.optimizedSizeBytes,
         isFavorite: formFavorite,
         isPinned: formHighlight,
         isBookmark: formHighlight,
       });
 
       setIsComposerOpen(false);
-      showToast(editingMemory ? 'Memory updated' : 'Memory saved to your book');
+      showToast(
+        driveRef
+          ? 'Memory saved & backed up to Google Drive'
+          : editingMemory
+            ? 'Memory updated'
+            : 'Memory saved to your book'
+      );
     } catch {
       showToast('Failed to save memory');
     } finally {
@@ -698,6 +778,32 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             if (serverReachable) {
               const up = await uploadOriginalMediaToServer(id, file);
               if (up?.url) originalMediaUrl = up.url;
+            }
+            if (driveConn.connected) {
+              try {
+                const dayNum = targetDayNum ?? matchedDay?.dayNumber ?? 1;
+                const dayLabel = `Day_${String(dayNum).padStart(2, '0')}`;
+                const uploadBlob =
+                  compressed.mediaType === 'video'
+                    ? file
+                    : compressed.optimizedDataUrl?.startsWith('data:')
+                      ? dataUrlToBlob(compressed.optimizedDataUrl)
+                      : file;
+                const ext = compressed.mediaType === 'video' ? 'mp4' : 'jpg';
+                const safeName = `${(file.name.replace(/\.[^.]+$/, '') || 'memory').replace(/[^a-zA-Z0-9_-]+/g, '_')}.${ext}`;
+                const driveRes = await uploadBlobToNikdharaDrive({
+                  blob: uploadBlob,
+                  fileName: safeName,
+                  tripName: trip.title || 'NIKDHARA_Trip',
+                  dayLabel,
+                  variant: compressed.mediaType === 'video' ? 'Videos' : 'Images',
+                });
+                if (driveRes?.id) {
+                  originalMediaUrl = `gdrive:${driveRes.id}`;
+                }
+              } catch {
+                // Keep local compressed copy even if Drive upload transiently fails
+              }
             }
             const cleanTitle = file.name.replace(/\.[^.]+$/, '') || 'Travel Memory';
             const nowIso = new Date().toISOString();
@@ -820,6 +926,21 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   };
 
   const handleDownloadMemory = async (note: TripNote) => {
+    const driveId = extractDriveFileId(note);
+    if (driveId && isOnline) {
+      try {
+        const downloaded = await downloadDriveBackupFile(driveId);
+        const mode = await downloadOrShareFile(
+          downloaded.blob,
+          downloaded.filename || `${(note.title || 'Memory').replace(/\s+/g, '_')}.jpg`,
+          downloaded.blob.type || 'image/jpeg'
+        );
+        showToast(mode === 'downloaded' ? 'Restored from Google Drive' : `Saved to ${mode}`);
+        return;
+      } catch {
+        // Fallback to local compressed copy below
+      }
+    }
     const { src } = getMemoryViewerSrc(note, isOnline);
     if (!src) {
       showToast('No downloadable media attached');
@@ -1079,6 +1200,28 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   // Main Render
   // =========================================================================
   const activeViewerNote = viewerIndex !== null ? filteredMemories[viewerIndex] : null;
+  const activeViewerDriveId = activeViewerNote ? extractDriveFileId(activeViewerNote) : null;
+
+  useEffect(() => {
+    let active = true;
+    let createdObjectUrl: string | null = null;
+    setViewerDriveSrc(null);
+    if (activeViewerDriveId && isOnline) {
+      downloadDriveBackupFile(activeViewerDriveId)
+        .then(({ blob }) => {
+          if (!active) return;
+          createdObjectUrl = URL.createObjectURL(blob);
+          setViewerDriveSrc(createdObjectUrl);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+      if (createdObjectUrl) {
+        URL.revokeObjectURL(createdObjectUrl);
+      }
+    };
+  }, [activeViewerDriveId, activeViewerNote?.id, isOnline]);
 
   return (
     <div className="space-y-4 pb-10">
@@ -2810,42 +2953,87 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
               </div>
 
               {formMediaItems.length > 0 && (
-                <div className="grid grid-cols-4 gap-2 pt-1">
-                  {formMediaItems.map((item) => (
-                    <div
-                      key={item.id}
-                      className="relative aspect-square rounded-xl overflow-hidden border border-[#E6D9C2] bg-gray-100"
-                    >
-                      {item.mediaType === 'video' ? (
-                        <div className="w-full h-full bg-[#0B3528] text-white flex flex-col items-center justify-center p-1 text-center">
-                          <Play className="w-4 h-4 fill-white mb-0.5" />
-                          <span className="text-[9px] truncate w-full">{item.name}</span>
+                <div className="space-y-2.5 pt-1">
+                  {/* Cover / Hero Preview of Primary Media + Auto-Compression Info */}
+                  {(() => {
+                    const coverItem = formMediaItems[0];
+                    return (
+                      <div className="relative rounded-2xl overflow-hidden border border-[#E6D9C2] bg-[#062E22]">
+                        <div className="aspect-[16/9] max-h-44 w-full overflow-hidden flex items-center justify-center bg-black/20">
+                          {coverItem.mediaType === 'video' ? (
+                            <img
+                              src={coverItem.thumbSrc || coverItem.previewSrc}
+                              alt={coverItem.name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <img
+                              src={coverItem.previewSrc || coverItem.thumbSrc}
+                              alt={coverItem.name}
+                              className="w-full h-full object-cover"
+                            />
+                          )}
                         </div>
-                      ) : (
-                        <img
-                          src={item.thumbSrc || item.previewSrc}
-                          alt={item.name}
-                          className="w-full h-full object-cover"
-                        />
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFormMediaItems((prev) => {
-                            const next = prev.filter((x) => x.id !== item.id);
-                            setFormPreviewSrc(next[0]?.previewSrc || '');
-                            setFormThumbSrc(next[0]?.thumbSrc || '');
-                            setFormMediaType(next[0]?.mediaType || 'story');
-                            return next;
-                          });
-                        }}
-                        className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
-                        aria-label={`Remove ${item.name}`}
+                        <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#0B3528] text-white text-[10.5px] font-bold">
+                          <span>
+                            {coverItem.originalBytes && coverItem.optimizedBytes
+                              ? `Auto-Compressed: ${formatBytes(coverItem.originalBytes)} → ${formatBytes(coverItem.optimizedBytes)}${coverItem.savingsPercent ? ` (-${coverItem.savingsPercent}%)` : ''}`
+                              : 'Preview Ready'}
+                          </span>
+                          {onUpdateTripCover && coverItem.mediaType === 'photo' && coverItem.previewSrc && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await onUpdateTripCover(coverItem.previewSrc);
+                                showToast('Updated Trip Cover Image');
+                              }}
+                              className="px-2 py-0.5 rounded-full bg-[#FCD34D] text-[#0B3528] text-[10px] font-black cursor-pointer"
+                            >
+                              Use as Trip Cover
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="grid grid-cols-4 gap-2">
+                    {formMediaItems.map((item) => (
+                      <div
+                        key={item.id}
+                        className="relative aspect-square rounded-xl overflow-hidden border border-[#E6D9C2] bg-gray-100"
                       >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
+                        {item.mediaType === 'video' ? (
+                          <div className="w-full h-full bg-[#0B3528] text-white flex flex-col items-center justify-center p-1 text-center">
+                            <Play className="w-4 h-4 fill-white mb-0.5" />
+                            <span className="text-[9px] truncate w-full">{item.name}</span>
+                          </div>
+                        ) : (
+                          <img
+                            src={item.thumbSrc || item.previewSrc}
+                            alt={item.name}
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormMediaItems((prev) => {
+                              const next = prev.filter((x) => x.id !== item.id);
+                              setFormPreviewSrc(next[0]?.previewSrc || '');
+                              setFormThumbSrc(next[0]?.thumbSrc || '');
+                              setFormMediaType(next[0]?.mediaType || 'story');
+                              return next;
+                            });
+                          }}
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
+                          aria-label={`Remove ${item.name}`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -3045,7 +3233,8 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
 
           <div className="relative flex-1 flex items-center justify-center my-3 overflow-hidden">
             {(() => {
-              const { src } = getMemoryViewerSrc(activeViewerNote, isOnline);
+              const { src: localSrc } = getMemoryViewerSrc(activeViewerNote, isOnline);
+              const src = viewerDriveSrc || localSrc;
               const thumb = getMemoryThumbSrc(activeViewerNote);
               const isVid = inferMediaType(activeViewerNote) === 'video';
               if (isVid && src) {

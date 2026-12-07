@@ -90,6 +90,15 @@ function isUsableUrl(url?: string): boolean {
   return true;
 }
 
+export function extractDriveFileId(note: TripNote): string | null {
+  const raw = note.originalMediaUrl?.trim() || '';
+  if (raw.startsWith('gdrive:')) {
+    const id = raw.slice('gdrive:'.length).trim();
+    return id || null;
+  }
+  return null;
+}
+
 export function getMemoryThumbSrc(note: TripNote): string {
   const isVid = inferMediaType(note) === 'video';
   if (isUsableUrl(note.thumbnailUrl)) {
@@ -104,7 +113,11 @@ export function getMemoryThumbSrc(note: TripNote): string {
   if (note.photos && note.photos.length > 0 && isUsableUrl(note.photos[0])) {
     return note.photos[0];
   }
-  if (!isVid && isUsableUrl(note.originalMediaUrl)) {
+  if (
+    !isVid &&
+    isUsableUrl(note.originalMediaUrl) &&
+    !note.originalMediaUrl!.startsWith('gdrive:')
+  ) {
     return resolveLocalMediaUrl(note.originalMediaUrl!);
   }
   return '';
@@ -112,7 +125,11 @@ export function getMemoryThumbSrc(note: TripNote): string {
 
 export function getMemoryViewerSrc(note: TripNote, isOnline: boolean): { src: string; isOriginal: boolean } {
   const isVid = inferMediaType(note) === 'video';
-  if (isOnline && isUsableUrl(note.originalMediaUrl)) {
+  if (
+    isOnline &&
+    isUsableUrl(note.originalMediaUrl) &&
+    !note.originalMediaUrl!.startsWith('gdrive:')
+  ) {
     return { src: resolveLocalMediaUrl(note.originalMediaUrl!), isOriginal: true };
   }
   if (isUsableUrl(note.mediaDataUrl)) {
