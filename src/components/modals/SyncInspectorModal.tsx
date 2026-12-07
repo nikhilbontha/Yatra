@@ -51,7 +51,13 @@ interface SyncInspectorModalProps {
   pendingItems?: PendingQueueItemDetail[];
   cloudUser?: any;
   onSyncNow: () => Promise<void> | void;
-  onConnectCloud?: (email: string, password: string, mode: 'sign_in' | 'sign_up') => Promise<void>;
+  onConnectCloud?: (
+    url: string,
+    key: string,
+    email: string,
+    password: string,
+    mode: 'sign_in' | 'sign_up'
+  ) => Promise<void>;
   onSignOutCloud?: () => Promise<void>;
   onDeleteQueueItem?: (queueId: string) => Promise<void> | void;
   onClose: () => void;
@@ -89,6 +95,13 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
     checklistsNotes: 5,
   },
 }) => {
+  const [supabaseUrl, setSupabaseUrl] = useState(
+    () => process.env.NEXT_PUBLIC_SUPABASE_URL || ''
+  );
+  const [supabaseKey, setSupabaseKey] = useState(
+    () => process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
+  );
+  const [showAdvancedSupabase, setShowAdvancedSupabase] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authMode, setAuthMode] = useState<'sign_in' | 'sign_up'>('sign_in');
@@ -98,6 +111,19 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
 
   React.useEffect(() => {
     if (!isOpen) return;
+    if (typeof window !== 'undefined') {
+      const savedUrl = localStorage.getItem('yatra_supabase_url') || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+      const savedKey =
+        localStorage.getItem('yatra_supabase_key') ||
+        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+        '';
+      if (savedUrl) setSupabaseUrl(savedUrl);
+      if (savedKey) setSupabaseKey(savedKey);
+      if (!savedUrl || !savedKey) {
+        setShowAdvancedSupabase(true);
+      }
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -112,6 +138,24 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!onConnectCloud) return;
+    const effectiveUrl = (
+      supabaseUrl.trim() ||
+      (typeof window !== 'undefined' ? localStorage.getItem('yatra_supabase_url') : null) ||
+      process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      ''
+    ).trim();
+    const effectiveKey = (
+      supabaseKey.trim() ||
+      (typeof window !== 'undefined' ? localStorage.getItem('yatra_supabase_key') : null) ||
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      ''
+    ).trim();
+    if (!effectiveUrl || !effectiveKey) {
+      setShowAdvancedSupabase(true);
+      setAuthError('Supabase Project URL and Anon Public Key are required');
+      return;
+    }
     if (!email.trim() || !password.trim()) {
       setAuthError('Email and password are required');
       return;
@@ -119,7 +163,7 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
     setAuthError(null);
     setIsAuthSubmitting(true);
     try {
-      await onConnectCloud(email.trim(), password.trim(), authMode);
+      await onConnectCloud(effectiveUrl, effectiveKey, email.trim(), password.trim(), authMode);
       setShowAuthForm(false);
       setEmail('');
       setPassword('');
@@ -275,15 +319,14 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
           <div className="glass-card card-3d card-depth-3d p-4 rounded-2xl sm:rounded-3xl border border-white/90 bg-gradient-to-tr from-white via-emerald-50/40 to-teal-50/20 shadow-sm relative overflow-hidden">
             <div className="flex items-center gap-3.5">
               <div
-                className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-md ${
-                  isSyncing
+                className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-md ${isSyncing
                     ? 'bg-gradient-to-tr from-[#0F5B44] to-teal-500 text-white animate-spin'
                     : pendingCount === 0 && cloudUser
-                    ? 'bg-gradient-to-tr from-emerald-500 to-teal-600 text-white'
-                    : pendingCount > 0
-                    ? 'bg-gradient-to-tr from-amber-500 to-orange-500 text-white'
-                    : 'bg-gradient-to-tr from-[#0F5B44] to-teal-600 text-white'
-                }`}
+                      ? 'bg-gradient-to-tr from-emerald-500 to-teal-600 text-white'
+                      : pendingCount > 0
+                        ? 'bg-gradient-to-tr from-amber-500 to-orange-500 text-white'
+                        : 'bg-gradient-to-tr from-[#0F5B44] to-teal-600 text-white'
+                  }`}
               >
                 {isSyncing ? (
                   <RefreshCw className="w-6 h-6" />
@@ -302,17 +345,16 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                     {isSyncing
                       ? 'Synchronizing Now...'
                       : pendingCount > 0
-                      ? `${pendingCount} Pending Operation${pendingCount === 1 ? '' : 's'}`
-                      : cloudUser
-                      ? 'Local & Cloud Up To Date'
-                      : 'Saved Securely on Device'}
+                        ? `${pendingCount} Pending Operation${pendingCount === 1 ? '' : 's'}`
+                        : cloudUser
+                          ? 'Local & Cloud Up To Date'
+                          : 'Saved Securely on Device'}
                   </span>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                      pendingCount === 0
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${pendingCount === 0
                         ? 'bg-emerald-100 text-[#0F5B44] border border-emerald-200'
                         : 'bg-amber-100 text-amber-800 border border-amber-200'
-                    }`}
+                      }`}
                   >
                     {pendingCount === 0 ? 'All Synced' : `${pendingCount} Queued`}
                   </span>
@@ -414,11 +456,10 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div
-                      className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
-                        detail.pending > 0
+                      className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${detail.pending > 0
                           ? 'bg-amber-50 text-amber-700 border border-amber-200'
                           : 'bg-emerald-50 text-[#0F5B44] border border-emerald-200'
-                      }`}
+                        }`}
                     >
                       {detail.pending > 0 ? (
                         <Clock className="w-3.5 h-3.5" />
@@ -512,22 +553,78 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setAuthMode('sign_in')}
-                        className={`flex-1 py-1 text-xs font-bold rounded-lg transition-all ${
-                          authMode === 'sign_in' ? 'bg-[#0F5B44] text-white shadow-2xs' : 'text-gray-600'
-                        }`}
+                        className={`flex-1 py-1 text-xs font-bold rounded-lg transition-all ${authMode === 'sign_in' ? 'bg-[#0F5B44] text-white shadow-2xs' : 'text-gray-600'
+                          }`}
                       >
                         Sign In
                       </button>
                       <button
                         type="button"
                         onClick={() => setAuthMode('sign_up')}
-                        className={`flex-1 py-1 text-xs font-bold rounded-lg transition-all ${
-                          authMode === 'sign_up' ? 'bg-[#0F5B44] text-white shadow-2xs' : 'text-gray-600'
-                        }`}
+                        className={`flex-1 py-1 text-xs font-bold rounded-lg transition-all ${authMode === 'sign_up' ? 'bg-[#0F5B44] text-white shadow-2xs' : 'text-gray-600'
+                          }`}
                       >
                         Create Free Account
                       </button>
                     </div>
+
+                    {showAdvancedSupabase ? (
+                      <div className="space-y-2 p-2.5 rounded-xl bg-emerald-50/40 border border-emerald-200/70">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-black text-emerald-900 uppercase tracking-wider">
+                            Supabase Project Settings
+                          </span>
+                          {supabaseUrl && supabaseKey && (
+                            <button
+                              type="button"
+                              onClick={() => setShowAdvancedSupabase(false)}
+                              className="text-[10px] font-bold text-[#0F5B44] hover:underline"
+                            >
+                              Hide
+                            </button>
+                          )}
+                        </div>
+                        <div className="space-y-1">
+                          <label className="block text-[10px] font-bold text-gray-600 uppercase tracking-wider px-1">
+                            Supabase Project URL
+                          </label>
+                          <input
+                            type="url"
+                            placeholder="https://your-project.supabase.co"
+                            value={supabaseUrl}
+                            onChange={e => setSupabaseUrl(e.target.value)}
+                            className="w-full px-3 py-2 bg-white rounded-xl border border-gray-200 text-xs text-gray-900 outline-none focus:border-[#0F5B44]"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="block text-[10px] font-bold text-gray-600 uppercase tracking-wider px-1">
+                            Supabase Anon Public Key
+                          </label>
+                          <input
+                            type="password"
+                            placeholder="eyJhbGciOi... or sb_publishable_..."
+                            value={supabaseKey}
+                            onChange={e => setSupabaseKey(e.target.value)}
+                            className="w-full px-3 py-2 bg-white rounded-xl border border-gray-200 text-xs text-gray-900 outline-none focus:border-[#0F5B44]"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between px-1">
+                        <span className="text-[10px] font-semibold text-emerald-700 flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" />
+                          NIKDHARA Cloud Server configured
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowAdvancedSupabase(true)}
+                          className="text-[10px] font-bold text-gray-500 hover:text-[#0F5B44] underline"
+                        >
+                          Custom Server
+                        </button>
+                      </div>
+                    )}
 
                     <div className="space-y-1">
                       <input

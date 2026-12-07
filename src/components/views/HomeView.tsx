@@ -37,6 +37,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { CloudRowCounts } from '@/lib/sync';
+import { getActiveQuestionnaireSync } from '@/lib/auth';
+import { getPersonalizedTheme } from '@/lib/india-themes';
 
 interface HomeViewProps {
   trip: Trip;
@@ -64,6 +66,7 @@ interface HomeViewProps {
   onAddChecklist: () => void;
   onEditTripSettings: () => void;
   onToggleTask: (dayIndex: number, taskId: string, isDone: boolean) => void;
+  onOpenTripSwitcher?: () => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -92,6 +95,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onAddChecklist,
   onEditTripSettings,
   onToggleTask,
+  onOpenTripSwitcher,
 }) => {
   // Derived counts strictly from database records (Zero invention)
   const totalDaysCount = days.length;
@@ -254,35 +258,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const todayPlan = activePlan;
   const todayPlanIndex = days.findIndex(d => d.date === todayDateStr);
 
-  // Preview days for upcoming itinerary: next three relevant itinerary days from actual trip data
+  // Preview days for upcoming itinerary: initial 3 days from actual trip data
   const previewDays = useMemo(() => {
     if (!days || days.length === 0) return [];
-
-    // If trip is currently active and today matches an itinerary day
-    if (todayPlanIndex >= 0) {
-      return days.slice(todayPlanIndex, todayPlanIndex + 3);
-    }
-
-    // If current date falls within trip window but doesn't exactly match day start
-    if (now >= start && now <= end) {
-      const nextDayIdx = days.findIndex(d => new Date(d.date + 'T23:59:59') >= now);
-      if (nextDayIdx >= 0) {
-        return days.slice(nextDayIdx, nextDayIdx + 3);
-      }
-    }
-
-    // If trip has completed (now > end), show final 3 days
-    if (now > end) {
-      return days.slice(Math.max(0, days.length - 3));
-    }
-
-    // Default (before trip starts): show first 3 upcoming days
     return days.slice(0, 3);
-  }, [days, todayPlanIndex, now, start, end]);
+  }, [days]);
+
+  const userQuestionnaire = getActiveQuestionnaireSync();
+  const personalizedTheme = userQuestionnaire ? getPersonalizedTheme(userQuestionnaire) : null;
 
   return (
     <div className="space-y-4 sm:space-y-6 pb-6">
-      {/* 1. HERO TEMPLE BANNER (3D Tactile Sacred Showcase with Ambient Glow & Animated Glass Accents) */}
+      {/* 1. HERO BANNER (Adapts dynamically to user's selected India region or defaults to v1.0 Sacred Temple) */}
       <div
         onClick={() => {
           onNavigateToTab('itinerary');
@@ -294,8 +281,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       >
         {/* Background Image with Smooth 3D Ken Burns Zoom */}
         <img
-          src="/images/temple-hero.jpg"
-          alt="Pilgrimage Temple at Golden Hour"
+          src={personalizedTheme ? personalizedTheme.heroCover : '/images/temple-hero.jpg'}
+          alt={personalizedTheme ? personalizedTheme.label : 'Pilgrimage Temple at Golden Hour'}
           className="w-full h-full object-cover transform scale-100 group-hover:scale-108 transition-transform duration-1000 ease-out filter brightness-[1.02]"
         />
 
@@ -311,7 +298,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
             </span>
             <span className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-amber-200">
-              Sacred Jyotirlinga Circuit
+              {personalizedTheme ? personalizedTheme.label : 'Sacred Jyotirlinga Circuit'}
             </span>
             <span className="text-[10px] sm:text-xs font-bold text-gray-200 hidden sm:inline">
               · 19 Days
@@ -347,6 +334,31 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Active Trip Quick Selector Bar */}
+      {onOpenTripSwitcher && (
+        <div className="flex items-center justify-between gap-3 px-3.5 sm:px-4 py-2.5 rounded-2xl bg-gradient-to-r from-amber-50/90 via-emerald-50/70 to-teal-50/80 border border-[#d4a359]/60 shadow-2xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-base shrink-0">🛕</span>
+            <div className="min-w-0">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#b47b18] block leading-none">
+                Active Pilgrimage
+              </span>
+              <p className="text-xs sm:text-sm font-black text-[#0c4030] truncate mt-0.5">
+                {trip.title}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenTripSwitcher}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#d4a359] text-[#b47b18] hover:text-[#0c4030] hover:bg-amber-50/80 text-xs font-bold transition-all card-press-3d shrink-0 cursor-pointer shadow-2xs touch-manipulation"
+          >
+            <span>Switch Trip</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* 2. METRICS STRIP (4 3D Glass Stat Tiles) */}
       <div className="grid grid-cols-4 gap-2 sm:gap-3">
@@ -1109,11 +1121,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               {previewDays.map((day, idx) => {
                 const isFirst = idx === 0;
                 const dateObj = new Date(day.date + 'T12:00:00');
-                const formattedDate = dateObj.toLocaleDateString('en-IN', {
-                  day: 'numeric',
-                  month: 'short',
-                  year: 'numeric',
-                });
+                const monthShortNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                const formattedDate = !isNaN(dateObj.getTime())
+                  ? `${dateObj.getDate()} ${monthShortNames[dateObj.getMonth()]} ${dateObj.getFullYear()}`
+                  : day.date;
                 const weekday = dateObj.toLocaleDateString('en-IN', { weekday: 'short' });
                 const originalDayIndex = days.findIndex(d => d.id === day.id);
                 const targetDayIndex = originalDayIndex >= 0 ? originalDayIndex : (day.dayNumber ? day.dayNumber - 1 : idx);
@@ -1144,7 +1155,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className={`text-[10px] font-bold ${isFirst ? 'text-emerald-900' : 'text-gray-500'}`}>
-                            Day {day.dayNumber || idx + 1} · {formattedDate}
+                            {`Day ${day.dayNumber || idx + 1} · ${formattedDate}`}
                           </span>
                           {isFirst && (
                             <span className="px-1.5 py-0.2 rounded-md bg-emerald-600 text-white text-[9px] font-black uppercase tracking-wider">

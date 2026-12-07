@@ -3,13 +3,13 @@ import Script from 'next/script';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Yatra — My Pilgrimage Planner',
-  description: 'Production-ready personal pilgrimage travel manager for solo Jyotirlinga pilgrimage from Hyderabad to Khammam (17 Nov – 5 Dec 2026).',
+  title: 'NIKDHARA — The Journey Through Every Landscape of Bharat',
+  description: 'NIKDHARA — The Journey Through Every Landscape of Bharat. Personal travel, pilgrimage, itinerary, budget, tickets, and memory manager.',
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'Yatra',
+    title: 'NIKDHARA',
   },
   icons: {
     icon: '/icons/icon-192.svg',
@@ -42,20 +42,32 @@ export default function RootLayout({
           strategy="afterInteractive"
           dangerouslySetInnerHTML={{
             __html: `
-              if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
-                function registerSW() {
-                  navigator.serviceWorker.register('/sw.js').then(function(reg) {
-                    reg.update();
-                  }).catch(function(err) {
-                    console.log('SW registration note:', err.message);
-                  });
+              (function() {
+                var isCapacitorNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+                if (isCapacitorNative) {
+                  // Never run SW cache inside Capacitor APK so APK updates always load fresh bundled code
+                  if ('serviceWorker' in navigator) {
+                    navigator.serviceWorker.getRegistrations().then(function(regs) {
+                      regs.forEach(function(reg) { reg.unregister(); });
+                    }).catch(function() {});
+                  }
+                  return;
                 }
-                if (document.readyState === 'complete') {
-                  registerSW();
-                } else {
-                  window.addEventListener('load', registerSW);
+                if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+                  function registerSW() {
+                    navigator.serviceWorker.register('/sw.js').then(function(reg) {
+                      reg.update();
+                    }).catch(function(err) {
+                      console.log('SW registration note:', err.message);
+                    });
+                  }
+                  if (document.readyState === 'complete') {
+                    registerSW();
+                  } else {
+                    window.addEventListener('load', registerSW);
+                  }
                 }
-              }
+              })();
             `,
           }}
         />

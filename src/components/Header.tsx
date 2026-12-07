@@ -6,6 +6,8 @@ import {
   Calendar,
   RefreshCw,
   WifiOff,
+  ChevronDown,
+  Compass,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -20,6 +22,7 @@ interface HeaderProps {
   onOpenSettings: () => void;
   onSearchClick?: () => void;
   onBack?: () => void;
+  onOpenTripSwitcher?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -34,6 +37,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenSettings,
   onSearchClick,
   onBack,
+  onOpenTripSwitcher,
 }) => {
   return (
     <header className="sticky top-0 z-30 px-2 sm:px-4 py-2 sm:py-3 transition-all">
@@ -97,7 +101,7 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <img
                 src="/images/sacred-temple-emblem.jpg"
-                alt="Yatra Sacred Temple Emblem - Click to go back"
+                alt="NIKDHARA Sacred Temple Emblem - Click to go back"
                 className="w-full h-full object-cover group-hover:brightness-105 transition-all"
               />
             </button>
@@ -107,7 +111,7 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="flex items-center gap-1 sm:gap-2 flex-wrap">
                 {/* Brand Name */}
                 <h1 className="text-lg sm:text-2xl font-black text-[#0c4030] tracking-tight leading-none font-serif">
-                  Yatra
+                  NIKDHARA
                 </h1>
 
                 {/* Sacred Saffron Tilak Mark */}
@@ -130,7 +134,7 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="flex items-center gap-1 mt-0.5 sm:mt-1 whitespace-nowrap">
                 <span className="text-[#cba052] text-[8px] sm:text-[10px] leading-none shrink-0 select-none">✦</span>
                 <p className="text-[10px] xs:text-[11.5px] sm:text-[13px] font-bold text-[#b47b18] tracking-tight leading-none font-serif select-none whitespace-nowrap drop-shadow-[0_1px_1px_rgba(255,255,255,0.7)]">
-                  A Divine Journey Across India
+                  The Journey Through Every Landscape of Bharat
                 </p>
                 <span className="text-[#cba052] text-[8px] sm:text-[10px] leading-none shrink-0 select-none">✦</span>
                 {/* Accessible fallback for screen readers and search */}
@@ -146,8 +150,22 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
-          {/* RIGHT: Royal Emerald Gold-Rimmed Sync Button */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {/* RIGHT: Trip Switcher & Royal Emerald Gold-Rimmed Sync Button */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            {onOpenTripSwitcher && (
+              <button
+                type="button"
+                onClick={onOpenTripSwitcher}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs font-bold bg-white/95 border border-[#d4a359]/80 text-[#0c4030] shadow-2xs hover:bg-[#FFFDF9] hover:border-[#d4a359] hover:shadow-xs transition-all card-press-3d max-w-[120px] xs:max-w-[150px] sm:max-w-[210px] cursor-pointer touch-manipulation"
+                title={`Active: ${trip.title} (Click to switch or create trip)`}
+                aria-label={`Switch active trip: currently ${trip.title}`}
+              >
+                <span className="text-[#b47b18] text-xs shrink-0">🛕</span>
+                <span className="truncate text-[11px] sm:text-xs">{trip.title}</span>
+                <ChevronDown className="w-3.5 h-3.5 text-[#b47b18] shrink-0" />
+              </button>
+            )}
+
             {/* Vertical Divider Line */}
             <div className="hidden sm:block w-[1.5px] h-6 sm:h-7 bg-[#cba052]/50 shrink-0 mx-0.5" aria-hidden="true" />
 

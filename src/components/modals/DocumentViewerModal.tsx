@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { downloadBlobCrossPlatform } from '@/lib/budget-export';
 import {
   X,
   Download,
@@ -135,17 +136,28 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
     setRotation(0);
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (!activeSource) return;
-    const link = window.document.createElement('a');
-    link.href = activeSource;
     const defaultName = activeMode === 'image'
       ? (availability.imageInfo?.fileName || `${doc.title || doc.name || 'pass'}_photo.jpg`)
       : (availability.pdfInfo?.fileName || `${doc.title || doc.name || 'pass'}.pdf`);
-    link.download = defaultName;
-    window.document.body.appendChild(link);
-    link.click();
-    window.document.body.removeChild(link);
+    try {
+      const res = await fetch(activeSource);
+      const blob = await res.blob();
+      await downloadBlobCrossPlatform(
+        blob,
+        defaultName,
+        activeMode === 'image' ? 'image/jpeg' : 'application/pdf'
+      );
+      return;
+    } catch {
+      const link = window.document.createElement('a');
+      link.href = activeSource;
+      link.download = defaultName;
+      window.document.body.appendChild(link);
+      link.click();
+      window.document.body.removeChild(link);
+    }
   };
 
   const triggerUpload = (type: 'image' | 'pdf') => {
@@ -288,9 +300,9 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
               </button>
             </div>
 
-            {/* Zoom / Rotate Controls (active in both image & PDF mode) */}
+            {/* Zoom / Rotate Controls (active in both image & PDF mode on all viewports) */}
             {hasActiveContent && (
-              <div className="hidden sm:flex items-center gap-1 bg-white/10 rounded-2xl p-1 border border-white/10">
+              <div className="flex items-center gap-1 bg-white/10 rounded-2xl p-1 border border-white/10">
                 <button
                   type="button"
                   onClick={handleZoomOut}

@@ -193,8 +193,8 @@ describe('Redesigned Modules: Places, Checklists, Notes, Cloud & Settings', () =
         onSubTabChange: () => {},
       })
     );
-    expect(notesHtml).toContain('Notes &amp; Journal');
-    expect(notesHtml).toContain('Daily Notes');
+    expect(notesHtml).toContain('Trip Memories');
+    expect(notesHtml).toContain('All Memories');
 
     // 4. Settings subtab
     const settingsHtml = renderToStaticMarkup(

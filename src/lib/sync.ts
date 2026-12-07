@@ -1,6 +1,6 @@
 import { db, queueOfflineChange, getFullTripData, getUserDeletedStayIds, getUserDeletedTransportIds, CONFIRMED_TRIP_ID } from './db';
 import { getSupabaseClient } from './supabase';
-import { ConflictItem, SyncQueueItem, Expense, BookingDocument, AccommodationStay, TransportLeg } from '@/types/trip';
+import { ConflictItem, SyncQueueItem, Expense, BookingDocument, AccommodationStay, TransportLeg, ItineraryDay, ItineraryItem, Place, ChecklistItem, TripNote } from '@/types/trip';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { toDeterministicUUID } from './seed-data';
 
@@ -99,6 +99,39 @@ function sanitizeVal(val: any): any {
   return val;
 }
 
+/**
+ * Ensure a required PostgreSQL DATE column receives a valid YYYY-MM-DD string
+ * (never an empty string "", which triggers PostgreSQL 22007).
+ */
+export function sanitizeRequiredDate(val: any, fallback: string): string {
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+      return trimmed.slice(0, 10);
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Ensure a nullable PostgreSQL DATE column receives either YYYY-MM-DD or null.
+ */
+export function sanitizeNullableDate(val: any): string | null {
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+      return trimmed.slice(0, 10);
+    }
+  }
+  return null;
+}
+
+function addDaysToIsoDate(baseIso: string, daysOffset: number): string {
+  const [y, m, d] = baseIso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + daysOffset));
+  return dt.toISOString().slice(0, 10);
+}
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -132,15 +165,21 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
   const now = new Date().toISOString();
 
   switch (tableName) {
-    case 'trips':
+    case 'trips': {
+      const fallbackStart = sanitizeRequiredDate(record.createdAt, now.slice(0, 10));
+      const safeStartDate = sanitizeRequiredDate(record.startDate, fallbackStart);
+      let safeEndDate = sanitizeRequiredDate(record.endDate, safeStartDate);
+      if (safeEndDate < safeStartDate) {
+        safeEndDate = safeStartDate;
+      }
       return {
         id: record.id,
         user_id: userId,
         title: record.title,
         origin: record.origin,
         destination: record.destination,
-        start_date: record.startDate,
-        end_date: record.endDate,
+        start_date: safeStartDate,
+        end_date: safeEndDate,
         total_budget: Number(record.totalBudget || 0),
         emergency_reserve: Number(record.emergencyReserve || 0),
         opening_cash: Number(record.openingCash || 0),
@@ -149,6 +188,7 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         created_at: record.createdAt || now,
         updated_at: record.updatedAt || now,
       };
+    }
 
     case 'budget_categories':
       return {
@@ -160,12 +200,14 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         created_at: record.createdAt || now,
       };
 
-    case 'itinerary_days':
+    case 'itinerary_days': {
+      const dayNum = Math.max(1, Number(record.dayNumber || 1));
+      const fallbackDayDate = addDaysToIsoDate('2026-06-01', dayNum - 1);
       return {
-        id: record.id,
-        trip_id: record.tripId,
-        day_number: Number(record.dayNumber),
-        date: record.date,
+        id: toDeterministicUUID(record.id),
+        trip_id: toDeterministicUUID(record.tripId || CONFIRMED_TRIP_ID),
+        day_number: dayNum,
+        date: sanitizeRequiredDate(record.date, fallbackDayDate),
         title: record.title,
         subtitle: sanitizeVal(record.subtitle),
         theme_type: record.themeType || 'Temple',
@@ -175,12 +217,13 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         created_at: record.createdAt || now,
         updated_at: record.updatedAt || now,
       };
+    }
 
     case 'itinerary_items':
       return {
-        id: canonicalizeTaskUuid(record.id),
-        trip_id: record.tripId,
-        day_id: record.dayId,
+        id: toDeterministicUUID(canonicalizeTaskUuid(record.id)),
+        trip_id: toDeterministicUUID(record.tripId || CONFIRMED_TRIP_ID),
+        day_id: record.dayId ? toDeterministicUUID(record.dayId) : null,
         title: record.title,
         item_type: record.itemType || 'Task',
         time_estimate: sanitizeVal(record.timeEstimate),
@@ -207,7 +250,7 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         id: record.id,
         trip_id: record.tripId,
         day_id: sanitizeUuid(record.dayId),
-        date: record.date,
+        date: sanitizeRequiredDate(record.date, now.slice(0, 10)),
         title: record.title,
         amount: Number(record.amount || 0),
         category: safeCategory,
@@ -229,7 +272,7 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         booking_type: record.bookingType || 'Train',
         reference_pnr: sanitizeVal(record.referencePnr),
         provider: sanitizeVal(record.provider),
-        booking_date: sanitizeVal(record.bookingDate),
+        booking_date: sanitizeNullableDate(record.bookingDate),
         departure_time: sanitizeVal(record.departureTime),
         arrival_time: sanitizeVal(record.arrivalTime),
         seat_details: sanitizeVal(record.seatDetails),
@@ -239,43 +282,58 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         updated_at: record.updatedAt || now,
       };
 
-    case 'booking_documents':
+    case 'booking_documents': {
+      const validDocTypes = ['Train Ticket', 'Bus Ticket', 'Hotel Receipt', 'ID Proof', 'Temple Pass', 'Other'];
+      const safeDocType = validDocTypes.includes(record.docType) ? record.docType : 'Other';
+      const parsedSize = Number(record.fileSize);
       return {
-        id: record.id,
-        trip_id: record.tripId,
+        id: toDeterministicUUID(record.id),
+        trip_id: toDeterministicUUID(record.tripId || CONFIRMED_TRIP_ID),
         booking_id: sanitizeUuid(record.bookingId),
         title: record.title,
-        doc_type: record.docType || 'Train Ticket',
+        doc_type: safeDocType,
         file_name: record.fileName || 'ticket.pdf',
-        file_size: record.fileSize ? Number(record.fileSize) : null,
+        file_size: Number.isFinite(parsedSize) ? Math.round(parsedSize) : null,
         file_type: sanitizeVal(record.fileType),
-        storage_path: record.storagePath || `${userId}/${record.id}.bin`,
-        travel_date: sanitizeVal(record.travelDate),
+        storage_path: record.storagePath || `${userId}/${toDeterministicUUID(record.id)}.bin`,
+        travel_date: sanitizeNullableDate(record.travelDate),
         notes: sanitizeVal(record.notes),
         created_at: record.createdAt || now,
         updated_at: record.updatedAt || now,
       };
+    }
 
-    case 'transport_legs':
+    case 'transport_legs': {
+      const validModes = ['Train', 'State Bus', 'Local Bus', 'Shared Auto', 'Walking', 'Taxi', 'Other'];
+      const safeMode = validModes.includes(record.mode) ? record.mode : 'Other';
+      const validStatuses = ['Needs verification', 'Scheduled', 'Booked', 'Completed'];
+      let safeStatus = record.status || 'Needs verification';
+      if (safeStatus === 'Confirmed') safeStatus = 'Booked';
+      if (!validStatuses.includes(safeStatus)) safeStatus = 'Needs verification';
       return {
-        id: record.id,
-        trip_id: record.tripId,
-        day_id: sanitizeUuid(record.dayId),
+        id: toDeterministicUUID(record.id),
+        trip_id: toDeterministicUUID(record.tripId || CONFIRMED_TRIP_ID),
+        day_id: record.dayId ? toDeterministicUUID(record.dayId) : null,
         from_location: record.fromLocation,
         to_location: record.toLocation,
-        mode: record.mode || 'Train',
+        mode: safeMode,
         service_number: sanitizeVal(record.serviceNumber),
         departure_time: sanitizeVal(record.departureTime),
         arrival_time: sanitizeVal(record.arrivalTime),
-        status: record.status || 'Needs verification',
+        status: safeStatus,
         needs_verification: Boolean(record.needsVerification),
         booking_ref: sanitizeVal(record.bookingRef),
         notes: sanitizeVal(record.notes),
         created_at: record.createdAt || now,
         updated_at: record.updatedAt || now,
       };
+    }
 
     case 'accommodation_stays': {
+      const validStayTypes = ['Dharamshala', 'Budget Hotel', 'Ashram', 'Dormitory', 'Night Train', 'Other'];
+      let safeStayType = record.stayType || 'Dharamshala';
+      if (safeStayType === 'Hotel' || safeStayType === 'Guest House') safeStayType = 'Budget Hotel';
+      if (!validStayTypes.includes(safeStayType)) safeStayType = 'Other';
       let encodedNotes = record.notes || '';
       const stayStatus = record.bookingStatus || record.status;
       if (stayStatus && !encodedNotes.includes(`[status:${stayStatus}]`)) {
@@ -283,13 +341,13 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         encodedNotes = encodedNotes ? `${encodedNotes} [status:${stayStatus}]` : `[status:${stayStatus}]`;
       }
       return {
-        id: record.id,
-        trip_id: record.tripId,
+        id: toDeterministicUUID(record.id),
+        trip_id: toDeterministicUUID(record.tripId || CONFIRMED_TRIP_ID),
         name: record.name,
-        stay_type: record.stayType || 'Dharamshala',
+        stay_type: safeStayType,
         city: record.city,
-        checkin_date: sanitizeVal(record.checkinDate),
-        checkout_date: sanitizeVal(record.checkoutDate),
+        checkin_date: sanitizeNullableDate(record.checkinDate),
+        checkout_date: sanitizeNullableDate(record.checkoutDate),
         estimated_cost: Number(record.estimatedCost || 0),
         contact_phone: sanitizeVal(record.contactPhone),
         address: sanitizeVal(record.address),
@@ -300,13 +358,18 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
       };
     }
 
-    case 'places':
+    case 'places': {
+      const validPlaceTypes = ['Jyotirlinga', 'Temple', 'Cave', 'Ghat', 'Viewpoint', 'Heritage', 'Transit'];
+      let safePlaceType = record.placeType || 'Jyotirlinga';
+      if (safePlaceType === 'Sightseeing') safePlaceType = 'Viewpoint';
+      else if (safePlaceType === 'City') safePlaceType = 'Heritage';
+      else if (!validPlaceTypes.includes(safePlaceType)) safePlaceType = 'Temple';
       return {
         id: toDeterministicUUID(record.id),
         trip_id: toDeterministicUUID(record.tripId || CONFIRMED_TRIP_ID),
         name: record.name,
         city: record.city,
-        place_type: record.placeType || 'Jyotirlinga',
+        place_type: safePlaceType,
         significance: sanitizeVal(record.significance),
         opening_hours: sanitizeVal(record.openingHours),
         dress_code: sanitizeVal(record.dressCode),
@@ -317,6 +380,7 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         created_at: record.createdAt || now,
         updated_at: record.updatedAt || now,
       };
+    }
 
     case 'checklist_items': {
       const validCategories = ['Documents', 'Clothing', 'Medicines', 'Electronics', 'Toiletries', 'Gear', 'Pre-Trip Preparation'];
@@ -329,8 +393,8 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         else safeCategory = 'Documents';
       }
       return {
-        id: record.id,
-        trip_id: record.tripId,
+        id: toDeterministicUUID(record.id),
+        trip_id: toDeterministicUUID(record.tripId || CONFIRMED_TRIP_ID),
         category: safeCategory,
         title: record.title,
         is_completed: Boolean(record.isCompleted),
@@ -353,8 +417,8 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         id: record.id,
         trip_id: record.tripId,
         day_id: sanitizeUuid(record.dayId),
-        title: record.title,
-        content: record.content,
+        title: (record.title || '').trim() || 'Memory',
+        content: record.content ?? '',
         category: safeCategory,
         created_at: record.createdAt || now,
         updated_at: record.updatedAt || now,
@@ -538,7 +602,17 @@ export async function safeInitialCloudImport(
   userId: string,
   tripId: string
 ): Promise<{ importedCount: number; message: string }> {
+  if (!tripId) {
+    return { importedCount: 0, message: 'No trip selected for import' };
+  }
   const local = await getFullTripData(tripId);
+  if (!local.trip) {
+    return { importedCount: 0, message: 'Local trip not found' };
+  }
+  // Never import a trip belonging to another user or default-user seed into a new user's cloud account
+  if (local.trip.userId && local.trip.userId !== userId) {
+    return { importedCount: 0, message: 'Skipped import for non-owned local trip' };
+  }
   let importedCount = 0;
 
   // 1. Check if the parent trip row exists in Supabase
@@ -574,6 +648,10 @@ export async function safeInitialCloudImport(
 
   const { error: tripUpsertError } = await client.from('trips').upsert(tripPayload, { onConflict: 'id' });
   if (tripUpsertError) {
+    if (tripUpsertError.code === '42501') {
+      console.warn('Skipped cloud import for protected trip ID:', tripId, tripUpsertError.message);
+      return { importedCount: 0, message: 'Skipped cloud import for protected trip ID' };
+    }
     throw new Error(`Cloud sync error on 'trips': ${tripUpsertError.message} (Code: ${tripUpsertError.code})`);
   }
   importedCount++;
@@ -624,7 +702,7 @@ export async function safeInitialCloudImport(
   }
 
   const cloudDayIdSet = new Set((cloudDays || []).map(d => d.id));
-  const missingDays = local.days.filter(d => !cloudDayIdSet.has(d.id));
+  const missingDays = local.days.filter(d => !cloudDayIdSet.has(d.id) && !cloudDayIdSet.has(toDeterministicUUID(d.id)));
 
   // If any local days are missing from cloud, upsert only the missing days
   if (missingDays.length > 0) {
@@ -697,7 +775,7 @@ export async function safeInitialCloudImport(
     }
 
     const cloudLegIdSet = new Set((cloudLegs || []).map(l => l.id));
-    const missingLegs = local.transportLegs.filter(l => !cloudLegIdSet.has(l.id));
+    const missingLegs = local.transportLegs.filter(l => !cloudLegIdSet.has(l.id) && !cloudLegIdSet.has(toDeterministicUUID(l.id)));
 
     if (missingLegs.length > 0) {
       const legsPayload = missingLegs.map(l => formatRecordForPostgres('transport_legs', l, safeUserId));
@@ -721,7 +799,7 @@ export async function safeInitialCloudImport(
     }
 
     const cloudStayIdSet = new Set((cloudStays || []).map(s => s.id));
-    const missingStays = local.accommodations.filter(s => !cloudStayIdSet.has(s.id));
+    const missingStays = local.accommodations.filter(s => !cloudStayIdSet.has(s.id) && !cloudStayIdSet.has(toDeterministicUUID(s.id)));
 
     if (missingStays.length > 0) {
       const staysPayload = missingStays.map(s => formatRecordForPostgres('accommodation_stays', s, safeUserId));
@@ -745,7 +823,7 @@ export async function safeInitialCloudImport(
     }
 
     const cloudChkIdSet = new Set((cloudChks || []).map(c => c.id));
-    const missingChks = local.checklists.filter(c => !cloudChkIdSet.has(c.id));
+    const missingChks = local.checklists.filter(c => !cloudChkIdSet.has(c.id) && !cloudChkIdSet.has(toDeterministicUUID(c.id)));
 
     if (missingChks.length > 0) {
       const chkPayload = missingChks.map(c => formatRecordForPostgres('checklist_items', c, safeUserId));
@@ -769,15 +847,24 @@ export async function safeInitialCloudImport(
     }
 
     const cloudNoteIdSet = new Set((cloudNotes || []).map(n => n.id));
-    const missingNotes = local.notes.filter(n => !cloudNoteIdSet.has(n.id));
+    const missingNotes = local.notes.filter(n => !cloudNoteIdSet.has(n.id) && !cloudNoteIdSet.has(toDeterministicUUID(n.id)));
 
     if (missingNotes.length > 0) {
       const notesPayload = missingNotes.map(n => formatRecordForPostgres('trip_notes', n, safeUserId));
-      const { error: notesError } = await client.from('trip_notes').upsert(notesPayload, { onConflict: 'id' });
-      if (notesError) {
-        throw new Error(`Cloud sync error on 'trip_notes': ${notesError.message} (Code: ${notesError.code})`);
+      // Batch in chunks of 50 with 23503 day_id fallback so large galleries never fail payload limits or FK checks
+      for (let i = 0; i < notesPayload.length; i += 50) {
+        const chunk = notesPayload.slice(i, i + 50);
+        let { error: notesError } = await client.from('trip_notes').upsert(chunk, { onConflict: 'id' });
+        if (notesError && (notesError.code === '23503' || notesError.message?.includes('23503'))) {
+          const fallbackChunk = chunk.map(p => ({ ...p, day_id: null }));
+          const retryRes = await client.from('trip_notes').upsert(fallbackChunk, { onConflict: 'id' });
+          notesError = retryRes.error;
+        }
+        if (notesError) {
+          throw new Error(`Cloud sync error on 'trip_notes': ${notesError.message} (Code: ${notesError.code})`);
+        }
+        importedCount += chunk.length;
       }
-      importedCount += notesPayload.length;
     }
   }
 
@@ -846,7 +933,7 @@ export async function safeInitialCloudImport(
     }
 
     const cloudDocIdSet = new Set((cloudDocs || []).map(d => d.id));
-    const missingDocs = local.documents.filter(d => !cloudDocIdSet.has(d.id));
+    const missingDocs = local.documents.filter(d => !cloudDocIdSet.has(d.id) && !cloudDocIdSet.has(toDeterministicUUID(d.id)));
 
     if (missingDocs.length > 0) {
       const docPayload = missingDocs.map(d => formatRecordForPostgres('booking_documents', d, safeUserId));
@@ -893,6 +980,15 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
       .anyOf(['pending', 'failed'])
       .toArray();
 
+    // Strip any legacy bloated base64 media fields from queued note payloads to prevent OOM
+    for (const qItem of allPendingOrFailed) {
+      if ((qItem.entity === 'notes' || qItem.entity === 'trip_notes') && qItem.payload && (qItem.payload.mediaDataUrl || qItem.payload.thumbnailUrl || qItem.payload.photos)) {
+        const stripped = { ...qItem.payload, mediaDataUrl: undefined, thumbnailUrl: undefined, photos: undefined };
+        qItem.payload = stripped;
+        await db.syncQueue.update(qItem.id, { payload: stripped }).catch(() => { });
+      }
+    }
+
     const pendingCount = allPendingOrFailed.length;
 
     // 1. Check network connectivity
@@ -904,6 +1000,20 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
         conflicts: [],
         message: 'Offline mode: Changes queued locally on device',
       };
+    }
+
+    // 1b. Respect Wi-Fi only sync preference if enabled
+    if (typeof window !== 'undefined' && localStorage.getItem('yatra_wifi_only_sync') === 'true') {
+      const conn = (navigator as any).connection || (navigator as any).mozConnection || (navigator as any).webkitConnection;
+      if (conn && conn.type === 'cellular') {
+        return {
+          status: 'offline',
+          pendingCount,
+          syncedCount: 0,
+          conflicts: [],
+          message: 'Wi-Fi only sync is enabled (waiting for Wi-Fi connection)',
+        };
+      }
     }
 
     // 2. Check Supabase client initialization
@@ -931,8 +1041,8 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
       };
     }
 
-    const user = sessionData.session?.user;
-    if (!user) {
+    const sessionUser = sessionData.session?.user;
+    if (!sessionUser) {
       return {
         status: 'unauthenticated',
         pendingCount,
@@ -942,8 +1052,37 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
       };
     }
 
+    // Fetch fresh user_metadata from Supabase Auth server so cross-device updates
+    // (trip statuses, covers, profile, deleted-trip tombstones) are always seen immediately
+    let user = sessionUser;
+    try {
+      if (typeof client.auth?.getUser === 'function') {
+        const { data: freshData } = await client.auth.getUser();
+        if (freshData?.user) user = freshData.user;
+      }
+    } catch { }
+
+    // 3b. Multi-User Global Sync: sync profile, deleted-trip tombstones, and all user trips
+    try {
+      const globalCount = await syncUserMetadataAndAllTripsWithCloud(client, user, tripId);
+      syncedCount += globalCount;
+    } catch (globalErr: any) {
+      console.warn('Global multi-trip/profile sync warning:', globalErr?.message || globalErr);
+    }
+
     // 4. Initial Import check:
     // Check whether the trip or any child tables need initial cloud synchronization
+    if (!tripId) {
+      return {
+        status: 'synced',
+        pendingCount,
+        syncedCount,
+        conflicts: [],
+        lastSyncedAt: new Date().toISOString(),
+        message: 'Cloud account connected (no trips yet)',
+      };
+    }
+
     const local = await getFullTripData(tripId);
     let missingCheck: MissingCloudRecordsCheck;
     try {
@@ -1021,9 +1160,9 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
     const readyItems = forceImmediate
       ? allPendingOrFailed
       : allPendingOrFailed.filter(item => {
-          if (!item.nextRetry) return true;
-          return new Date(item.nextRetry) <= now;
-        });
+        if (!item.nextRetry) return true;
+        return new Date(item.nextRetry) <= now;
+      });
 
     let queueFailureError: string | null = null;
     const failedItemDetails: { entity: string; action: string; recordId?: string; title?: string; error?: string }[] = [];
@@ -1068,7 +1207,24 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
               throw new Error(`Delete on ${tableName} failed: ${delError.message} (Code: ${delError.code || 'unknown'})`);
             }
           } else {
-            const payload = formatRecordForPostgres(tableName, item.payload, user.id);
+            let effectiveRecord = { ...(item.payload || {}), id: item.payload?.id || item.recordId };
+            if (item.entity === 'trips' && !effectiveRecord.title) {
+              const fullTrip = await db.trips.get(item.recordId);
+              if (fullTrip) {
+                effectiveRecord = { ...fullTrip, ...effectiveRecord };
+              } else {
+                await db.syncQueue.update(item.id, { status: 'synced', error: undefined });
+                syncedCount++;
+                continue;
+              }
+            } else if (item.entity === 'itineraryDays' && !effectiveRecord.title) {
+              const fullDay = await db.itineraryDays.get(item.recordId);
+              if (fullDay) {
+                effectiveRecord = { ...fullDay, ...effectiveRecord };
+              }
+            }
+
+            const payload = formatRecordForPostgres(tableName, effectiveRecord, user.id);
             let { error: upsertError } = await client.from(tableName).upsert(payload, { onConflict: 'id' });
             if (upsertError && (upsertError.code === '23503' || upsertError.message?.includes('23503'))) {
               if (payload.day_id) {
@@ -1183,6 +1339,8 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
             const mergedCloudTrip = {
               ...localTrip,
               ...camelCloud,
+              status: camelCloud.status || localTrip.status || 'planning',
+              coverImage: camelCloud.coverImage || localTrip.coverImage,
               totalBudget,
               totalUpiAmount: (camelCloud.totalUpiAmount !== undefined && Number(camelCloud.totalUpiAmount) > 0)
                 ? camelCloud.totalUpiAmount
@@ -1194,7 +1352,7 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
             if (typeof window !== 'undefined') {
               try {
                 localStorage.setItem('yatra_persisted_trip', JSON.stringify(mergedCloudTrip));
-              } catch {}
+              } catch { }
             }
           }
         } else if (Number(localTrip.totalBudget || 0) > 0 && Number(camelCloud.totalBudget || 0) === 0) {
@@ -1210,12 +1368,7 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
       }
     }
 
-    // 6b. Clean obsolete test expenses from cloud once if requested for this trip
-    const cloudExpensesCleaned = await db.meta.get('user_expenses_cloud_cleaned_v3');
-    if (!cloudExpensesCleaned?.value && user) {
-      await client.from('expenses').delete().eq('trip_id', tripId);
-      await db.meta.put({ key: 'user_expenses_cloud_cleaned_v3', value: true, updatedAt: new Date().toISOString() });
-    }
+    // 6b. (Removed destructive per-device cloud expense wipe so multi-device sync never deletes another device's expenses)
 
     // 6c. Pull remote expenses from Supabase for active trip (Bidirectional Sync)
     const { data: cloudExpenses, error: expPullErr } = await client
@@ -1452,6 +1605,195 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
       }
     }
 
+    // 6g. Pull remote itinerary days for active trip
+    const { data: cloudDays, error: daysPullErr } = await client
+      .from('itinerary_days')
+      .select('*')
+      .eq('trip_id', tripId);
+
+    if (!daysPullErr && cloudDays && cloudDays.length > 0) {
+      for (const rawDay of cloudDays) {
+        const localDay = await db.itineraryDays.get(rawDay.id);
+        const camelDay: ItineraryDay = {
+          id: rawDay.id,
+          tripId: rawDay.trip_id,
+          dayNumber: Number(rawDay.day_number || 1),
+          date: rawDay.date || localDay?.date || '',
+          title: rawDay.title || localDay?.title || `Day ${rawDay.day_number || 1}`,
+          location: rawDay.location || localDay?.location || '',
+          originCity: localDay?.originCity,
+          destinationCity: localDay?.destinationCity,
+          themeType: (localDay?.themeType || 'Core Jyotirlinga') as any,
+          tasks: localDay?.tasks || [],
+          status: rawDay.status || localDay?.status || 'planned',
+          details: rawDay.notes || localDay?.details || undefined,
+          imageUrl: rawDay.image_url || localDay?.imageUrl || undefined,
+          createdAt: rawDay.created_at || new Date().toISOString(),
+          updatedAt: rawDay.updated_at || new Date().toISOString(),
+        };
+        if (!localDay) {
+          await db.itineraryDays.put(camelDay);
+          syncedCount++;
+        } else {
+          const remoteUpdated = new Date(rawDay.updated_at || rawDay.created_at).getTime();
+          const localUpdated = new Date(localDay.updatedAt || localDay.createdAt).getTime();
+          if (remoteUpdated > localUpdated) {
+            await db.itineraryDays.put(camelDay);
+            syncedCount++;
+          }
+        }
+      }
+    }
+
+    // 6h. Pull remote itinerary items for active trip
+    const { data: cloudItems, error: itemsPullErr } = await client
+      .from('itinerary_items')
+      .select('*')
+      .eq('trip_id', tripId);
+
+    if (!itemsPullErr && cloudItems && cloudItems.length > 0) {
+      for (const rawItem of cloudItems) {
+        const localItem = await db.itineraryItems.get(rawItem.id);
+        const camelItem: ItineraryItem = {
+          id: rawItem.id,
+          tripId: rawItem.trip_id,
+          dayId: rawItem.day_id,
+          title: rawItem.title,
+          itemType: (rawItem.category || rawItem.item_type || localItem?.itemType || 'Sightseeing') as any,
+          startTime: rawItem.start_time || undefined,
+          endTime: rawItem.end_time || undefined,
+          location: rawItem.location || undefined,
+          notes: rawItem.notes || undefined,
+          isCompleted: Boolean(rawItem.is_completed ?? localItem?.isCompleted),
+          needsVerification: Boolean(rawItem.needs_verification ?? localItem?.needsVerification),
+          sortOrder: Number(rawItem.sort_order || 0),
+          createdAt: rawItem.created_at || new Date().toISOString(),
+          updatedAt: rawItem.updated_at || new Date().toISOString(),
+        };
+        if (!localItem) {
+          await db.itineraryItems.put(camelItem);
+          syncedCount++;
+        } else {
+          const remoteUpdated = new Date(rawItem.updated_at || rawItem.created_at).getTime();
+          const localUpdated = new Date(localItem.updatedAt || localItem.createdAt).getTime();
+          if (remoteUpdated > localUpdated) {
+            await db.itineraryItems.put(camelItem);
+            syncedCount++;
+          }
+        }
+      }
+    }
+
+    // 6i. Pull remote places for active trip
+    const { data: cloudPlaces, error: placesPullErr } = await client
+      .from('places')
+      .select('*')
+      .eq('trip_id', tripId);
+
+    if (!placesPullErr && cloudPlaces && cloudPlaces.length > 0) {
+      for (const rawPlace of cloudPlaces) {
+        const localPlace = await db.places.get(rawPlace.id);
+        const camelPlace: Place = {
+          id: rawPlace.id,
+          tripId: rawPlace.trip_id,
+          name: rawPlace.name,
+          city: rawPlace.city,
+          placeType: rawPlace.place_type || 'Temple',
+          significance: rawPlace.significance || undefined,
+          openingHours: rawPlace.opening_hours || undefined,
+          dressCode: rawPlace.dress_code || undefined,
+          darshanType: rawPlace.darshan_type || undefined,
+          needsVerification: Boolean(rawPlace.needs_verification),
+          mapUrl: rawPlace.map_url || undefined,
+          notes: rawPlace.notes || undefined,
+          imageUrl: localPlace?.imageUrl,
+          createdAt: rawPlace.created_at || new Date().toISOString(),
+          updatedAt: rawPlace.updated_at || new Date().toISOString(),
+        };
+        if (!localPlace) {
+          await db.places.put(camelPlace);
+          syncedCount++;
+        } else {
+          const remoteUpdated = new Date(rawPlace.updated_at || rawPlace.created_at).getTime();
+          const localUpdated = new Date(localPlace.updatedAt || localPlace.createdAt).getTime();
+          if (remoteUpdated > localUpdated) {
+            await db.places.put(camelPlace);
+            syncedCount++;
+          }
+        }
+      }
+    }
+
+    // 6j. Pull remote checklist items for active trip
+    const { data: cloudChecklists, error: chkPullErr } = await client
+      .from('checklist_items')
+      .select('*')
+      .eq('trip_id', tripId);
+
+    if (!chkPullErr && cloudChecklists && cloudChecklists.length > 0) {
+      for (const rawChk of cloudChecklists) {
+        const localChk = await db.checklists.get(rawChk.id);
+        const camelChk: ChecklistItem = {
+          id: rawChk.id,
+          tripId: rawChk.trip_id,
+          category: rawChk.category || 'Documents',
+          title: rawChk.title,
+          isCompleted: Boolean(rawChk.is_completed),
+          sortOrder: Number(rawChk.sort_order || 0),
+          checklistGroup: localChk?.checklistGroup,
+          subcategory: localChk?.subcategory,
+          priority: localChk?.priority,
+          createdAt: rawChk.created_at || new Date().toISOString(),
+          updatedAt: rawChk.updated_at || new Date().toISOString(),
+        };
+        if (!localChk) {
+          await db.checklists.put(camelChk);
+          syncedCount++;
+        } else {
+          const remoteUpdated = new Date(rawChk.updated_at || rawChk.created_at).getTime();
+          const localUpdated = new Date(localChk.updatedAt || localChk.createdAt).getTime();
+          if (remoteUpdated > localUpdated) {
+            await db.checklists.put(camelChk);
+            syncedCount++;
+          }
+        }
+      }
+    }
+
+    // 6k. Pull remote trip notes for active trip (preserving local media attachments)
+    const { data: cloudNotes, error: notesPullErr } = await client
+      .from('trip_notes')
+      .select('*')
+      .eq('trip_id', tripId);
+
+    if (!notesPullErr && cloudNotes && cloudNotes.length > 0) {
+      for (const rawNote of cloudNotes) {
+        const localNote = await db.notes.get(rawNote.id);
+        const camelNote: TripNote = {
+          ...(localNote || {}),
+          id: rawNote.id,
+          tripId: rawNote.trip_id,
+          dayId: rawNote.day_id || localNote?.dayId || undefined,
+          title: rawNote.title || 'Memory',
+          content: rawNote.content || '',
+          category: rawNote.category || 'General',
+          createdAt: rawNote.created_at || new Date().toISOString(),
+          updatedAt: rawNote.updated_at || new Date().toISOString(),
+        };
+        if (!localNote) {
+          await db.notes.put(camelNote);
+          syncedCount++;
+        } else {
+          const remoteUpdated = new Date(rawNote.updated_at || rawNote.created_at).getTime();
+          const localUpdated = new Date(localNote.updatedAt || localNote.createdAt).getTime();
+          if (remoteUpdated > localUpdated) {
+            await db.notes.put(camelNote);
+            syncedCount++;
+          }
+        }
+      }
+    }
+
     // 7. Verify actual Supabase database row counts
     const rowCounts = await fetchCloudRowCounts(client, tripId);
 
@@ -1551,7 +1893,15 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
       message: conflicts.length > 0 ? 'Sync completed with conflict alerts requiring review' : summaryText,
     };
   } catch (err: any) {
-    const errorMsg = err.message || 'Unknown network error';
+    const rawMsg = err?.message || 'Unknown network error';
+    const isNetworkFetchFailure =
+      rawMsg.includes('Failed to fetch') ||
+      rawMsg.includes('NetworkError') ||
+      rawMsg.includes('Load failed') ||
+      err?.name === 'TypeError';
+    const errorMsg = isNetworkFetchFailure
+      ? `${rawMsg} — Unable to reach Supabase cloud server. Check your internet connection, VPN/firewall, or Supabase project URL.`
+      : rawMsg;
     console.error('Cloud synchronization error:', err);
     const remainingPending = await db.syncQueue.where('status').anyOf(['pending', 'failed']).count();
 
@@ -1569,6 +1919,292 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
 }
 
 /**
+ * Multi-User Global Sync:
+ * Synchronizes user profile (name/bio/avatar), deleted-trip tombstones, and ALL trips
+ * belonging to the signed-in Supabase user across Phone 1, Phone 2, Laptop, and PC.
+ */
+async function syncUserMetadataAndAllTripsWithCloud(
+  client: SupabaseClient,
+  user: { id: string; user_metadata?: Record<string, any> },
+  activeTripId: string
+): Promise<number> {
+  let count = 0;
+  const meta = user.user_metadata || {};
+
+  // 1. Merge deleted-trip tombstones between localStorage and Supabase user_metadata
+  const localDeleted = new Set<string>();
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem('yatra_deleted_trip_ids');
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) arr.forEach((id) => typeof id === 'string' && localDeleted.add(id));
+      }
+    } catch { }
+  }
+  const cloudDeleted: string[] = Array.isArray(meta.yatra_deleted_trips) ? meta.yatra_deleted_trips : [];
+  const mergedDeleted = new Set<string>([...localDeleted, ...cloudDeleted]);
+
+  for (const delId of mergedDeleted) {
+    await db.trips.delete(delId).catch(() => { });
+  }
+  if (typeof window !== 'undefined' && mergedDeleted.size > 0) {
+    try {
+      localStorage.setItem('yatra_deleted_trip_ids', JSON.stringify(Array.from(mergedDeleted)));
+    } catch { }
+  }
+
+  // 1b. Merge per-trip lifecycle statuses (planning/preparing/active/completed) via user_metadata
+  const cloudStatuses: Record<string, { status: string; updatedAt: string }> =
+    meta.yatra_trip_statuses && typeof meta.yatra_trip_statuses === 'object' ? { ...meta.yatra_trip_statuses } : {};
+  let localStatusMap: Record<string, { status: string; updatedAt: string }> = {};
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem('yatra_trip_statuses');
+      if (raw) localStatusMap = JSON.parse(raw);
+    } catch { }
+  }
+  let statusesChangedForCloud = false;
+  let localStatusMapDirty = false;
+  const allTripsForStatus = await db.trips.toArray();
+  for (const t of allTripsForStatus) {
+    if (!t?.id || mergedDeleted.has(t.id)) continue;
+    const localMetaEntry = localStatusMap[t.id];
+    const localStatus = localMetaEntry?.status || t.status;
+    const localStatusMs = new Date(localMetaEntry?.updatedAt || t.updatedAt || t.createdAt || 0).getTime();
+    const cloudEntry = cloudStatuses[t.id];
+    const cloudUpdatedMs = cloudEntry?.updatedAt ? new Date(cloudEntry.updatedAt).getTime() : 0;
+
+    if (cloudEntry?.status && cloudUpdatedMs > localStatusMs) {
+      if (cloudEntry.status !== t.status) {
+        await db.trips.update(t.id, { status: cloudEntry.status as any, updatedAt: cloudEntry.updatedAt });
+        count++;
+      }
+      localStatusMap[t.id] = { status: cloudEntry.status, updatedAt: cloudEntry.updatedAt };
+      localStatusMapDirty = true;
+      if (typeof window !== 'undefined') {
+        try {
+          if (localStorage.getItem('yatra_active_trip_id') === t.id) {
+            const updatedActive = await db.trips.get(t.id);
+            if (updatedActive) localStorage.setItem('yatra_persisted_trip', JSON.stringify(updatedActive));
+          }
+        } catch { }
+      }
+    } else if (localStatus && (localStatusMs > cloudUpdatedMs || !cloudEntry?.status)) {
+      if (cloudEntry?.status !== localStatus) {
+        cloudStatuses[t.id] = {
+          status: localStatus,
+          updatedAt: localMetaEntry?.updatedAt || t.updatedAt || new Date().toISOString(),
+        };
+        statusesChangedForCloud = true;
+      }
+    }
+  }
+  if (localStatusMapDirty && typeof window !== 'undefined') {
+    try {
+      localStorage.setItem('yatra_trip_statuses', JSON.stringify(localStatusMap));
+    } catch { }
+  }
+
+  // 1c. Merge per-trip cover images (URL/preset covers <= 4KB) via user_metadata
+  const cloudCovers: Record<string, { coverImage: string; updatedAt: string }> =
+    meta.yatra_trip_covers && typeof meta.yatra_trip_covers === 'object' ? { ...meta.yatra_trip_covers } : {};
+  let localCoverMap: Record<string, { coverImage: string; updatedAt: string }> = {};
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem('yatra_trip_covers');
+      if (raw) localCoverMap = JSON.parse(raw);
+    } catch { }
+  }
+  let coversChangedForCloud = false;
+  let localCoverMapDirty = false;
+  for (const t of allTripsForStatus) {
+    if (!t?.id || mergedDeleted.has(t.id)) continue;
+    const localEntry = localCoverMap[t.id];
+    const localCover = localEntry?.coverImage || t.coverImage;
+    const localCoverMs = new Date(localEntry?.updatedAt || t.updatedAt || t.createdAt || 0).getTime();
+    const cloudEntry = cloudCovers[t.id];
+    const cloudCoverMs = cloudEntry?.updatedAt ? new Date(cloudEntry.updatedAt).getTime() : 0;
+
+    if (cloudEntry?.coverImage && cloudCoverMs > localCoverMs) {
+      if (cloudEntry.coverImage !== t.coverImage) {
+        await db.trips.update(t.id, { coverImage: cloudEntry.coverImage, updatedAt: cloudEntry.updatedAt });
+        count++;
+      }
+      localCoverMap[t.id] = { coverImage: cloudEntry.coverImage, updatedAt: cloudEntry.updatedAt };
+      localCoverMapDirty = true;
+    } else if (
+      localCover &&
+      localCover.length <= 4096 &&
+      (localCoverMs > cloudCoverMs || !cloudEntry?.coverImage) &&
+      cloudEntry?.coverImage !== localCover
+    ) {
+      cloudCovers[t.id] = {
+        coverImage: localCover,
+        updatedAt: localEntry?.updatedAt || t.updatedAt || new Date().toISOString(),
+      };
+      coversChangedForCloud = true;
+    }
+  }
+  if (localCoverMapDirty && typeof window !== 'undefined') {
+    try {
+      localStorage.setItem('yatra_trip_covers', JSON.stringify(localCoverMap));
+    } catch { }
+  }
+
+  // 2. Sync user profile (last-write-wins via updatedAt)
+  let nextMetaProfile = meta.yatra_profile || null;
+  let shouldUpdateUserMeta = mergedDeleted.size > cloudDeleted.length || statusesChangedForCloud || coversChangedForCloud;
+
+  if (typeof window !== 'undefined') {
+    try {
+      const localProfile = {
+        userName: localStorage.getItem('yatra_user_name') || '',
+        userBio: localStorage.getItem('yatra_user_bio') || '',
+        userEmail: localStorage.getItem('yatra_user_email') || '',
+        userAvatar: localStorage.getItem('yatra_user_avatar') || '',
+        updatedAt: localStorage.getItem('yatra_profile_updated_at') || '',
+      };
+      const cloudProfile = meta.yatra_profile;
+      const localTs = localProfile.updatedAt ? new Date(localProfile.updatedAt).getTime() : 0;
+      const cloudTs = cloudProfile?.updatedAt ? new Date(cloudProfile.updatedAt).getTime() : 0;
+
+      if (cloudProfile && cloudTs > localTs) {
+        if (cloudProfile.userName) localStorage.setItem('yatra_user_name', cloudProfile.userName);
+        if (cloudProfile.userBio) localStorage.setItem('yatra_user_bio', cloudProfile.userBio);
+        if (cloudProfile.userEmail) localStorage.setItem('yatra_user_email', cloudProfile.userEmail);
+        if (cloudProfile.userAvatar) localStorage.setItem('yatra_user_avatar', cloudProfile.userAvatar);
+        if (cloudProfile.updatedAt) localStorage.setItem('yatra_profile_updated_at', cloudProfile.updatedAt);
+        window.dispatchEvent(new CustomEvent('yatra-profile-updated', { detail: cloudProfile }));
+        window.dispatchEvent(new CustomEvent('yatra_profile_updated', { detail: cloudProfile }));
+        window.dispatchEvent(new Event('yatra_avatar_updated'));
+      } else if (
+        (localProfile.userName || localProfile.userBio || localProfile.userAvatar) &&
+        localTs >= cloudTs
+      ) {
+        const safeAvatar =
+          localProfile.userAvatar && localProfile.userAvatar.length <= 32768
+            ? localProfile.userAvatar
+            : cloudProfile?.userAvatar || '';
+        nextMetaProfile = {
+          userName: localProfile.userName,
+          userBio: localProfile.userBio,
+          userEmail: localProfile.userEmail,
+          userAvatar: safeAvatar,
+          updatedAt: localProfile.updatedAt || new Date().toISOString(),
+        };
+        shouldUpdateUserMeta = true;
+      }
+    } catch { }
+  }
+
+  if (shouldUpdateUserMeta && typeof client.auth?.updateUser === 'function') {
+    await client.auth
+      .updateUser({
+        data: {
+          yatra_deleted_trips: Array.from(mergedDeleted),
+          yatra_trip_statuses: cloudStatuses,
+          yatra_trip_covers: cloudCovers,
+          ...(nextMetaProfile ? { yatra_profile: nextMetaProfile } : {}),
+        },
+      })
+      .catch(() => { });
+  }
+
+  // 3. Pull ALL trips belonging to user.id from Supabase
+  const tripsQuery = client.from('trips').select('*');
+  if (typeof tripsQuery?.eq !== 'function') return count;
+  const { data: cloudTrips, error: tripsErr } = await tripsQuery.eq('user_id', user.id);
+  if (tripsErr || !Array.isArray(cloudTrips)) return count;
+
+  const cloudTripIds = new Set<string>();
+  for (const ct of cloudTrips) {
+    if (!ct?.id || mergedDeleted.has(ct.id)) continue;
+    cloudTripIds.add(ct.id);
+    const localTrip = await db.trips.get(ct.id);
+    const mapped: any = {
+      id: ct.id,
+      userId: ct.user_id || user.id,
+      title: ct.title,
+      origin: ct.origin || '',
+      destination: ct.destination || '',
+      startDate: ct.start_date || '',
+      endDate: ct.end_date || '',
+      totalBudget: Number(ct.total_budget || 0),
+      emergencyReserve: Number(ct.emergency_reserve || 0),
+      openingCash: Number(ct.opening_cash || 0),
+      totalUpiAmount: ct.total_upi_amount != null ? Number(ct.total_upi_amount) : undefined,
+      isActive: Boolean(ct.is_active),
+      status: ct.status || cloudStatuses[ct.id]?.status || localTrip?.status || 'planning',
+      tripType: ct.trip_type || localTrip?.tripType || undefined,
+      coverImage: ct.cover_image || localTrip?.coverImage || undefined,
+      notes: ct.notes || localTrip?.notes || undefined,
+      placesCount: ct.places_count != null ? Number(ct.places_count) : localTrip?.placesCount,
+      createdAt: ct.created_at || new Date().toISOString(),
+      updatedAt: ct.updated_at || new Date().toISOString(),
+    };
+    if (!localTrip) {
+      await db.trips.put(mapped);
+      count++;
+    } else {
+      const rTs = new Date(mapped.updatedAt).getTime();
+      const lTs = new Date(localTrip.updatedAt || localTrip.createdAt).getTime();
+      if (rTs > lTs) {
+        await db.trips.put({ ...localTrip, ...mapped });
+        count++;
+      }
+    }
+  }
+
+  // 4. Push any local non-deleted trips that are missing in Supabase
+  const allLocalTrips = await db.trips.toArray();
+  const missingInCloud = allLocalTrips.filter((t) => !mergedDeleted.has(t.id) && !cloudTripIds.has(t.id));
+  if (missingInCloud.length > 0) {
+    const payloads = missingInCloud.map((t) => formatRecordForPostgres('trips', t, user.id));
+    const { error: upErr } = await client.from('trips').upsert(payloads, { onConflict: 'id' });
+    if (!upErr) count += payloads.length;
+  }
+
+  // 5. Pull missing child records for other trips (activeTripId is synced by syncWithCloud)
+  const childTables: Array<{ pg: string; dexie: any }> = [
+    { pg: 'itinerary_days', dexie: db.itineraryDays },
+    { pg: 'itinerary_items', dexie: db.itineraryItems },
+    { pg: 'expenses', dexie: db.expenses },
+    { pg: 'booking_documents', dexie: db.documents },
+    { pg: 'transport_legs', dexie: db.transportLegs },
+    { pg: 'accommodation_stays', dexie: db.accommodations },
+    { pg: 'places', dexie: db.places },
+    { pg: 'checklist_items', dexie: db.checklists },
+    { pg: 'trip_notes', dexie: db.notes },
+  ];
+
+  for (const cid of cloudTripIds) {
+    if (cid === activeTripId) continue;
+    for (const tbl of childTables) {
+      const localCount = await tbl.dexie.where('tripId').equals(cid).count().catch(() => 0);
+      if (localCount > 0) continue;
+      const q = client.from(tbl.pg).select('*');
+      if (typeof q?.eq !== 'function') continue;
+      const { data: rows } = await q.eq('trip_id', cid);
+      if (Array.isArray(rows) && rows.length > 0) {
+        for (const row of rows) {
+          await tbl.dexie.put({
+            ...row,
+            tripId: row.trip_id || cid,
+            dayId: row.day_id || undefined,
+            createdAt: row.created_at || new Date().toISOString(),
+            updatedAt: row.updated_at || new Date().toISOString(),
+          }).catch(() => { });
+        }
+        count += rows.length;
+      }
+    }
+  }
+
+  return count;
+}
+
+/**
  * Compare local and cloud trip fields to determine if a real data divergence exists
  */
 export function hasMeaningfulTripDifference(local: any, cloud: any): boolean {
@@ -1583,6 +2219,7 @@ export function hasMeaningfulTripDifference(local: any, cloud: any): boolean {
     Number(local.emergencyReserve || 0) !== Number(cloud.emergencyReserve || 0) ||
     Number(local.openingCash || 0) !== Number(cloud.openingCash || 0) ||
     (local.notes || '') !== (cloud.notes || '') ||
+    (local.status || 'planning') !== (cloud.status || 'planning') ||
     Boolean(local.isActive) !== Boolean(cloud.isActive)
   );
 }

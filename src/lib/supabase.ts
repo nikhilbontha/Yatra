@@ -78,12 +78,46 @@ export function getSupabaseClient(customUrl?: string, customKey?: string): Supab
   }
 
   try {
+    const authStorage =
+      typeof window !== 'undefined'
+        ? {
+            getItem: (storageKey: string) => {
+              try {
+                return window.localStorage.getItem(storageKey) ?? window.sessionStorage?.getItem(storageKey) ?? null;
+              } catch {
+                return null;
+              }
+            },
+            setItem: (storageKey: string, value: string) => {
+              try {
+                const remember = window.localStorage.getItem('nikdhara_remember_me') !== 'false';
+                if (remember) {
+                  window.localStorage.setItem(storageKey, value);
+                  window.sessionStorage?.removeItem(storageKey);
+                } else if (window.sessionStorage) {
+                  window.sessionStorage.setItem(storageKey, value);
+                  window.localStorage.removeItem(storageKey);
+                } else {
+                  window.localStorage.setItem(storageKey, value);
+                }
+              } catch {}
+            },
+            removeItem: (storageKey: string) => {
+              try {
+                window.localStorage.removeItem(storageKey);
+                window.sessionStorage?.removeItem(storageKey);
+              } catch {}
+            },
+          }
+        : undefined;
+
     const client = createClient(url, key, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
-        storage: typeof window !== 'undefined' ? window.localStorage : undefined,
+        flowType: 'pkce',
+        storage: authStorage,
       },
     });
 

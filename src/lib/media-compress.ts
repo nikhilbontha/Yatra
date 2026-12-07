@@ -1,0 +1,335 @@
+import { safeParseJson } from './safe-json';
+
+export type CompressionQuality = 'saver' | 'balanced' | 'high';
+
+export interface CompressedMediaResult {
+  mediaType: 'photo' | 'video';
+  originalBytes: number;
+  optimizedBytes: number;
+  savingsPercent: number;
+  thumbnailUrl: string;
+  optimizedDataUrl: string;
+  videoDuration?: string;
+}
+
+const QUALITY_MAP: Record<CompressionQuality, { maxDim: number; jpegQuality: number }> = {
+  saver: { maxDim: 960, jpegQuality: 0.6 },
+  balanced: { maxDim: 1280, jpegQuality: 0.74 },
+  high: { maxDim: 1600, jpegQuality: 0.84 },
+};
+
+export function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 KB';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function estimateDataUrlBytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx < 0) return dataUrl.length;
+  const base64 = dataUrl.slice(commaIdx + 1);
+  return Math.round((base64.length * 3) / 4);
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+function renderScaledCanvas(
+  source: HTMLImageElement | HTMLVideoElement,
+  srcWidth: number,
+  srcHeight: number,
+  maxDim: number,
+  jpegQuality: number
+): string {
+  const scale = Math.min(1, maxDim / Math.max(1, srcWidth, srcHeight));
+  const w = Math.max(1, Math.round(srcWidth * scale));
+  const h = Math.max(1, Math.round(srcHeight * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, w, h);
+  return canvas.toDataURL('image/jpeg', jpegQuality);
+}
+
+export function isVideoFile(file: File): boolean {
+  if (file.type && file.type.startsWith('video/')) return true;
+  return /\.(mp4|mov|m4v|webm|mkv|avi|3gp)$/i.test(file.name || '');
+}
+
+export async function compressMediaFile(
+  file: File,
+  quality: CompressionQuality = 'balanced'
+): Promise<CompressedMediaResult> {
+  const originalBytes = file.size;
+  const preset = QUALITY_MAP[quality];
+  const isVid = isVideoFile(file);
+
+  // 200 MB limit guard
+  if (originalBytes > 200 * 1024 * 1024) {
+    return {
+      mediaType: isVid ? 'video' : 'photo',
+      originalBytes,
+      optimizedBytes: 24000,
+      savingsPercent: 99,
+      thumbnailUrl: '',
+      optimizedDataUrl: '',
+      videoDuration: isVid ? 'Video' : undefined,
+    };
+  }
+
+  if (isVid) {
+    // Extract lightweight 480px poster thumbnail + duration cleanly (guard >50 MB files against OOM)
+    if (originalBytes > 50 * 1024 * 1024) {
+      const thumbBytes = 24000;
+      const savingsPercent =
+        originalBytes > 0
+          ? Math.max(0, Math.min(99, Math.round(((originalBytes - thumbBytes) / originalBytes) * 100)))
+          : 0;
+      return {
+        mediaType: 'video',
+        originalBytes,
+        optimizedBytes: thumbBytes,
+        savingsPercent,
+        thumbnailUrl: '',
+        optimizedDataUrl: '',
+        videoDuration: 'Video',
+      };
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    try {
+      const meta = await new Promise<{ thumb: string; duration: string }>((resolve) => {
+        let settled = false;
+        const finish = (thumb: string, duration: string) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          video.onloadedmetadata = null;
+          video.onloadeddata = null;
+          video.onseeked = null;
+          video.onerror = null;
+          resolve({ thumb, duration });
+        };
+
+        const timer = setTimeout(() => finish('', 'Video'), 5000);
+        video.preload = 'metadata';
+        video.muted = true;
+        video.playsInline = true;
+        video.src = objectUrl;
+
+        const captureFrame = (durationStr: string) => {
+          try {
+            const thumb = renderScaledCanvas(
+              video,
+              video.videoWidth || 640,
+              video.videoHeight || 360,
+              480,
+              0.72
+            );
+            finish(thumb, durationStr);
+          } catch {
+            finish('', durationStr);
+          }
+        };
+
+        video.onloadedmetadata = () => {
+          const secs = Math.max(0, Math.round(video.duration || 0));
+          const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+          const ss = String(secs % 60).padStart(2, '0');
+          const durationStr = secs > 0 ? `${mm}:${ss}` : 'Video';
+          const seekTarget = secs > 1 ? Math.min(1, video.duration * 0.1) : 0;
+          if (seekTarget > 0) {
+            video.currentTime = seekTarget;
+            video.onseeked = () => captureFrame(durationStr);
+          } else {
+            video.onloadeddata = () => captureFrame(durationStr);
+          }
+        };
+
+        video.onerror = () => finish('', 'Video');
+      });
+
+      const thumbBytes = meta.thumb ? estimateDataUrlBytes(meta.thumb) : 32000;
+      const savingsPercent =
+        originalBytes > 0
+          ? Math.max(0, Math.min(99, Math.round(((originalBytes - thumbBytes) / originalBytes) * 100)))
+          : 0;
+
+      // For smaller videos (<= 8 MB), also keep playable data URL if local server is offline
+      let playableDataUrl = meta.thumb || '';
+      if (originalBytes <= 8 * 1024 * 1024 && typeof FileReader !== 'undefined') {
+        try {
+          playableDataUrl = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : meta.thumb || '');
+            reader.onerror = () => resolve(meta.thumb || '');
+            reader.readAsDataURL(file);
+          });
+        } catch {}
+      }
+
+      return {
+        mediaType: 'video',
+        originalBytes,
+        optimizedBytes: thumbBytes,
+        savingsPercent,
+        thumbnailUrl: meta.thumb || '',
+        optimizedDataUrl: playableDataUrl,
+        videoDuration: meta.duration,
+      };
+    } finally {
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  // Photo compression using ObjectURL (avoids duplicating huge raw file in base64 heap)
+  const photoObjectUrl = URL.createObjectURL(file);
+  try {
+    const img = await loadImage(photoObjectUrl);
+    const w = img.naturalWidth || img.width || 1200;
+    const h = img.naturalHeight || img.height || 900;
+
+    const optimizedDataUrl = renderScaledCanvas(img, w, h, preset.maxDim, preset.jpegQuality);
+    // Keep thumbnail lightweight (<100KB) so it is never stripped during cross-device sync
+    const thumbnailUrl = renderScaledCanvas(img, w, h, 360, 0.65) || optimizedDataUrl;
+
+    const optimizedBytes = estimateDataUrlBytes(optimizedDataUrl);
+    const savingsPercent =
+      originalBytes > 0
+        ? Math.max(0, Math.min(98, Math.round(((originalBytes - optimizedBytes) / originalBytes) * 100)))
+        : 0;
+
+    return {
+      mediaType: 'photo',
+      originalBytes,
+      optimizedBytes,
+      savingsPercent,
+      thumbnailUrl,
+      optimizedDataUrl,
+    };
+  } finally {
+    URL.revokeObjectURL(photoObjectUrl);
+  }
+}
+
+import { isCapacitorNative } from './capacitor-native';
+import { getLocalSyncBaseUrl } from './local-sync';
+
+export async function probeMediaServerReachable(): Promise<boolean> {
+  const baseUrl = getLocalSyncBaseUrl();
+  if (isCapacitorNative() && !baseUrl) return false;
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 1500) : null;
+    try {
+      const res = await fetch(`${baseUrl}/api/media`, {
+        method: 'OPTIONS',
+        signal: controller?.signal,
+      });
+      return res.ok || res.status === 204;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  } catch {
+    return false;
+  }
+}
+
+export async function uploadOriginalMediaToServer(
+  memoryId: string,
+  file: File
+): Promise<{ url: string; sizeBytes: number } | null> {
+  const baseUrl = getLocalSyncBaseUrl();
+  // On Capacitor APK without a reachable PC sync server, fall back to IndexedDB cleanly
+  if (isCapacitorNative() && !baseUrl) return null;
+  try {
+    const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB chunks keep browser & server RAM flat even on 500MB+ videos
+    if (file.size > CHUNK_SIZE) {
+      const extMatch = /\.[^.]+$/.exec(file.name || '');
+      const ext = extMatch ? extMatch[0].toLowerCase() : file.type.startsWith('video/') ? '.mp4' : '.jpg';
+      const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+      let finalResult: { url: string; sizeBytes: number } | null = null;
+
+      for (let i = 0; i < totalChunks; i++) {
+        const start = i * CHUNK_SIZE;
+        const end = Math.min(file.size, start + CHUNK_SIZE);
+        const slice = file.slice(start, end);
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        // Fail fast on chunk 0 if the local PC server is unreachable (e.g. away from home Wi-Fi)
+        const timeoutMs = i === 0 ? 3500 : 15000;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+        let res: Response;
+        try {
+          res = await fetch(
+            `${baseUrl}/api/media?id=${encodeURIComponent(memoryId)}&chunk=${i}&totalChunks=${totalChunks}&ext=${encodeURIComponent(ext)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/octet-stream' },
+              body: slice,
+              signal: controller?.signal,
+            }
+          );
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+        if (!res.ok) return null;
+        const json = await safeParseJson<any>(res);
+        if (json?.url) {
+          finalResult = { url: json.url, sizeBytes: json.sizeBytes || file.size };
+        }
+        // Yield briefly so Chrome GC can reclaim the 2 MB slice before the next chunk
+        if (i % 4 === 3) {
+          await new Promise((r) => setTimeout(r, 15));
+        }
+      }
+      return finalResult;
+    }
+
+    const formData = new FormData();
+    formData.append('id', memoryId);
+    formData.append('file', file);
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
+    let res: Response;
+    try {
+      res = await fetch(`${baseUrl}/api/media`, {
+        method: 'POST',
+        body: formData,
+        signal: controller?.signal,
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (!res.ok) return null;
+    const json = await safeParseJson<any>(res);
+    if (json?.url) {
+      return { url: json.url, sizeBytes: json.sizeBytes || file.size };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteOriginalMediaFromServer(memoryId: string): Promise<void> {
+  try {
+    const baseUrl = getLocalSyncBaseUrl();
+    if (isCapacitorNative() && !baseUrl) return;
+    await fetch(`${baseUrl}/api/media?id=${encodeURIComponent(memoryId)}`, { method: 'DELETE' });
+  } catch {}
+}

@@ -12,6 +12,15 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated Capacitor Android assets & build outputs:
+    "android/app/src/main/assets/**",
+    "android/app/build/**",
+    "android/.gradle/**",
+    "coverage/**",
+    "playwright-report/**",
+    "test-results/**",
+    "public/maplibre-gl-worker.mjs",
+    "public/sw.js",
   ]),
 ]);
 

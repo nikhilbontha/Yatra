@@ -52,34 +52,25 @@
   }
 }
 
-/* 3D Card Depth & Glass Utilities */
+/* 3D Card Depth & Glass Utilities (zero-jump: shadow-only transitions so clicks never miss) */
 .card-3d {
-  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.28s ease;
-  transform-style: preserve-3d;
-  will-change: transform, box-shadow;
+  transition: box-shadow 0.2s ease;
 }
 
 .card-3d:hover {
-  transform: translateY(-4px) scale(1.008);
   box-shadow: 0 20px 35px -10px rgba(15, 91, 68, 0.12), 0 8px 16px -6px rgba(0, 0, 0, 0.04);
 }
 
-.card-3d:active {
-  transform: translateY(0px) scale(0.99);
-}
-
 .card-press-3d {
-  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
-  will-change: transform, box-shadow;
+  transition: box-shadow 0.18s ease, opacity 0.15s ease;
 }
 
 .card-press-3d:hover {
-  transform: translateY(-3px) scale(1.02);
   box-shadow: 0 12px 24px -6px rgba(15, 91, 68, 0.14), 0 4px 10px -2px rgba(0, 0, 0, 0.04);
 }
 
 .card-press-3d:active {
-  transform: translateY(1px) scale(0.96);
+  opacity: 0.92;
 }
 
 .glass-card {
@@ -116,12 +107,71 @@
   animation: pulseGlow 2.5s ease-in-out infinite;
 }
 
+@keyframes splashRise {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes orbitSlow {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.04);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes tilt3dStage {
+  0%, 100% {
+    transform: perspective(1100px) rotateY(-3deg) rotateX(2deg) translateY(0px);
+  }
+  50% {
+    transform: perspective(1100px) rotateY(3deg) rotateX(-1.5deg) translateY(-7px);
+  }
+}
+
+.animate-splash-rise {
+  animation: splashRise 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-orbit-slow {
+  animation: orbitSlow 28s linear infinite;
+}
+
+.animate-tilt-3d {
+  animation: tilt3dStage 6s ease-in-out infinite;
+  transform-style: preserve-3d;
+}
+
 .perspective-1000 {
   perspective: 1000px;
 }
 
 .preserve-3d {
   transform-style: preserve-3d;
+}
+
+/* Smooth 60fps performance on mobile / Android WebView: disable infinite 3D/orbit animations on touch devices */
+@media (hover: none) and (pointer: coarse) {
+  .animate-float-3d,
+  .animate-orbit-slow,
+  .animate-tilt-3d {
+    animation: none !important;
+  }
+  .glass-card,
+  .glass-dock {
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
 }
 
 .card-depth-3d {

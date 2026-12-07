@@ -1,0 +1,412 @@
+import { ItineraryDay, Place, Trip, TripNote } from '@/types/trip';
+import { resolveLocalMediaUrl } from './local-sync';
+import { buildBudgetPdfBlob } from './budget-export';
+
+export type MemoryMood = 'Happy' | 'Peaceful' | 'Emotional' | 'Spiritual' | 'Adventurous';
+
+export interface DailyTimelineEntry {
+  id: string;
+  time: string;
+  title: string;
+  note?: string;
+}
+
+export interface RichMemoryMeta {
+  mood?: MemoryMood;
+  people?: string;
+  foodNotes?: string;
+  darshanNotes?: string;
+  travelDetails?: string;
+  isHighlight?: boolean;
+  isPersonalOnly?: boolean;
+  collectionIds?: string[];
+  deletedAt?: string;
+  timelineEvents?: DailyTimelineEntry[];
+}
+
+const META_MARKER = '\n<!--NIKDHARA_META:';
+
+export function parseMemoryMeta(note: TripNote): { cleanContent: string; meta: RichMemoryMeta } {
+  const raw = note.content || '';
+  const idx = raw.indexOf(META_MARKER);
+  if (idx < 0) {
+    return {
+      cleanContent: raw,
+      meta: {
+        isHighlight: Boolean(note.isPinned || note.isBookmark),
+        deletedAt: note.localDeleted ? note.updatedAt : undefined,
+      },
+    };
+  }
+  const cleanContent = raw.slice(0, idx);
+  const endIdx = raw.indexOf('-->', idx);
+  const jsonStr =
+    endIdx > idx
+      ? raw.slice(idx + META_MARKER.length, endIdx)
+      : raw.slice(idx + META_MARKER.length);
+  try {
+    const parsed = JSON.parse(jsonStr) as RichMemoryMeta;
+    return { cleanContent, meta: parsed || {} };
+  } catch {
+    return { cleanContent, meta: {} };
+  }
+}
+
+export function encodeMemoryContent(cleanContent: string, meta: RichMemoryMeta): string {
+  const hasAny =
+    meta.mood ||
+    meta.people ||
+    meta.foodNotes ||
+    meta.darshanNotes ||
+    meta.travelDetails ||
+    meta.isHighlight ||
+    meta.isPersonalOnly ||
+    (meta.collectionIds && meta.collectionIds.length > 0) ||
+    meta.deletedAt ||
+    (meta.timelineEvents && meta.timelineEvents.length > 0);
+  if (!hasAny) return cleanContent.trim();
+  return `${cleanContent.trim()}${META_MARKER}${JSON.stringify(meta)}-->`;
+}
+
+export function inferMediaType(note: TripNote): 'photo' | 'video' | 'story' {
+  if (note.mediaType) return note.mediaType;
+  if (
+    note.mediaDataUrl?.startsWith('data:video/') ||
+    note.videoDuration ||
+    note.tags?.includes('video')
+  ) {
+    return 'video';
+  }
+  if ((note.photos && note.photos.length > 0) || note.mediaDataUrl || note.thumbnailUrl) {
+    return 'photo';
+  }
+  return 'story';
+}
+
+function isUsableUrl(url?: string): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('blob:')) return false;
+  return true;
+}
+
+export function getMemoryThumbSrc(note: TripNote): string {
+  const isVid = inferMediaType(note) === 'video';
+  if (isUsableUrl(note.thumbnailUrl)) {
+    return note.thumbnailUrl!;
+  }
+  if (
+    isUsableUrl(note.mediaDataUrl) &&
+    !note.mediaDataUrl!.startsWith('data:video/')
+  ) {
+    return note.mediaDataUrl!;
+  }
+  if (note.photos && note.photos.length > 0 && isUsableUrl(note.photos[0])) {
+    return note.photos[0];
+  }
+  if (!isVid && isUsableUrl(note.originalMediaUrl)) {
+    return resolveLocalMediaUrl(note.originalMediaUrl!);
+  }
+  return '';
+}
+
+export function getMemoryViewerSrc(note: TripNote, isOnline: boolean): { src: string; isOriginal: boolean } {
+  const isVid = inferMediaType(note) === 'video';
+  if (isOnline && isUsableUrl(note.originalMediaUrl)) {
+    return { src: resolveLocalMediaUrl(note.originalMediaUrl!), isOriginal: true };
+  }
+  if (isUsableUrl(note.mediaDataUrl)) {
+    if (!isVid || note.mediaDataUrl!.startsWith('data:video/')) {
+      return { src: note.mediaDataUrl!, isOriginal: false };
+    }
+  }
+  if (note.photos && note.photos.length > 0 && isUsableUrl(note.photos[0])) {
+    return { src: note.photos[0], isOriginal: false };
+  }
+  if (isUsableUrl(note.thumbnailUrl)) {
+    return { src: note.thumbnailUrl!, isOriginal: false };
+  }
+  return { src: '', isOriginal: false };
+}
+
+export interface DayMemorySummary {
+  day: ItineraryDay;
+  memories: TripNote[];
+  photosCount: number;
+  videosCount: number;
+  storiesCount: number;
+  coverSrc: string;
+  hasMemories: boolean;
+}
+
+export function groupMemoriesByDay(notes: TripNote[], days: ItineraryDay[]): DayMemorySummary[] {
+  const activeNotes = notes.filter((n) => !n.localDeleted && !parseMemoryMeta(n).meta.deletedAt);
+  return [...days]
+    .sort((a, b) => a.dayNumber - b.dayNumber)
+    .map((day) => {
+      const dayMems = activeNotes.filter(
+        (n) =>
+          n.dayId === day.id ||
+          n.dayNumber === day.dayNumber ||
+          (day.date && n.date === day.date)
+      );
+      const photosCount = dayMems.filter((n) => inferMediaType(n) === 'photo').length;
+      const videosCount = dayMems.filter((n) => inferMediaType(n) === 'video').length;
+      const storiesCount = dayMems.filter((n) => inferMediaType(n) === 'story').length;
+      let coverSrc = '';
+      for (const m of dayMems) {
+        const s = getMemoryThumbSrc(m);
+        if (s) {
+          coverSrc = s;
+          break;
+        }
+      }
+      if (!coverSrc && day.imageUrl && !day.imageUrl.startsWith('blob:')) {
+        coverSrc = day.imageUrl;
+      }
+      return {
+        day,
+        memories: dayMems,
+        photosCount,
+        videosCount,
+        storiesCount,
+        coverSrc,
+        hasMemories: dayMems.length > 0,
+      };
+    });
+}
+
+export interface TimePeriodGroup {
+  label: string;
+  items: TripNote[];
+}
+
+export function groupMemoriesByTimePeriod(notes: TripNote[]): TimePeriodGroup[] {
+  const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
+  const yesterday = new Date(now.getTime() - 86400000).toISOString().slice(0, 10);
+  const weekAgo = now.getTime() - 7 * 86400000;
+  const monthAgo = now.getTime() - 30 * 86400000;
+
+  const buckets: Record<string, TripNote[]> = {
+    Today: [],
+    Yesterday: [],
+    'This Week': [],
+    'This Month': [],
+    'Travel Archive': [],
+  };
+
+  const sorted = [...notes].sort((a, b) => {
+    const da = a.date || a.createdAt || '';
+    const db = b.date || b.createdAt || '';
+    return db.localeCompare(da);
+  });
+
+  for (const n of sorted) {
+    const dStr = (n.date || n.createdAt || '').slice(0, 10);
+    const ts = new Date(dStr || n.createdAt).getTime();
+    if (dStr === todayStr) buckets.Today.push(n);
+    else if (dStr === yesterday) buckets.Yesterday.push(n);
+    else if (!isNaN(ts) && ts >= weekAgo) buckets['This Week'].push(n);
+    else if (!isNaN(ts) && ts >= monthAgo) buckets['This Month'].push(n);
+    else buckets['Travel Archive'].push(n);
+  }
+
+  return Object.entries(buckets)
+    .filter(([, items]) => items.length > 0)
+    .map(([label, items]) => ({ label, items }));
+}
+
+export function generateSmartTravelStory(
+  trip: Trip,
+  days: ItineraryDay[],
+  notes: TripNote[]
+): { title: string; story: string; missingDays: ItineraryDay[] } {
+  const activeNotes = notes.filter((n) => !n.localDeleted && !parseMemoryMeta(n).meta.deletedAt);
+  const summaries = groupMemoriesByDay(activeNotes, days);
+  const missingDays = summaries.filter((s) => !s.hasMemories).map((s) => s.day);
+  const documentedDays = summaries.filter((s) => s.hasMemories);
+
+  const places = Array.from(
+    new Set(
+      activeNotes
+        .map((n) => n.location?.trim())
+        .filter((x): x is string => Boolean(x))
+    )
+  );
+  const photosTotal = activeNotes.filter((n) => inferMediaType(n) === 'photo').length;
+  const videosTotal = activeNotes.filter((n) => inferMediaType(n) === 'video').length;
+
+  const lines: string[] = [
+    `${trip.title} — Travel Memory Book`,
+    `Captured ${activeNotes.length} memories (${photosTotal} photos, ${videosTotal} videos) across ${documentedDays.length} documented day(s)${places.length ? ` including ${places.slice(0, 5).join(', ')}` : ''}.`,
+    '',
+  ];
+
+  for (const d of documentedDays) {
+    const highlights = d.memories.slice(0, 3).map((m) => m.title).join(' • ');
+    lines.push(`Day ${String(d.day.dayNumber).padStart(2, '0')} (${d.day.title}): ${highlights}`);
+  }
+
+  if (activeNotes.length === 0) {
+    lines.push('Start adding photos, videos, or daily journal reflections to build your travel story.');
+  }
+
+  return {
+    title: `${trip.title} — Travel Story`,
+    story: lines.join('\n'),
+    missingDays,
+  };
+}
+
+export function buildMemoryBookPdfBlob(trip: Trip, notes: TripNote[]): Blob {
+  // Reuse clean PDF generator infrastructure with memory entries formatted cleanly
+  const activeNotes = notes.filter((n) => !n.localDeleted && !parseMemoryMeta(n).meta.deletedAt);
+  const pseudoExpenses = activeNotes.map((n, idx) => ({
+    id: n.id,
+    tripId: n.tripId,
+    date: n.date || n.createdAt.slice(0, 10),
+    title: `${n.title}${n.location ? ` (${n.location})` : ''}`,
+    amount: idx + 1,
+    category: 'Other' as const,
+    paymentMethod: 'Cash' as const,
+    isCashInflow: false,
+    notes: parseMemoryMeta(n).cleanContent.slice(0, 60),
+    createdAt: n.createdAt,
+    updatedAt: n.updatedAt,
+  }));
+  return buildBudgetPdfBlob(trip, pseudoExpenses, {
+    totalBudget: activeNotes.length,
+    totalSpent: activeNotes.filter((n) => inferMediaType(n) === 'photo').length,
+    remainingBalance: activeNotes.filter((n) => inferMediaType(n) === 'video').length,
+  });
+}
+
+export async function renderScrapbookPngBlob(options: {
+  title: string;
+  subtitle: string;
+  template: string;
+  bgHex: string;
+  stamp: string;
+  items: { src: string; caption: string; date?: string; location?: string }[];
+}): Promise<Blob> {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1200;
+  canvas.height = 1600;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas unavailable');
+
+  ctx.fillStyle = options.bgHex || '#FAF6ED';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Border frame
+  ctx.strokeStyle = '#0B3528';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(32, 32, canvas.width - 64, canvas.height - 64);
+
+  // Header
+  ctx.fillStyle = '#0B3528';
+  ctx.font = 'bold 44px Georgia, serif';
+  ctx.fillText(options.title.slice(0, 42), 72, 115);
+
+  ctx.fillStyle = '#5c4d3c';
+  ctx.font = '24px sans-serif';
+  ctx.fillText(`${options.template} • ${options.subtitle}`.slice(0, 68), 72, 158);
+
+  if (options.stamp) {
+    ctx.fillStyle = '#0F5B44';
+    ctx.fillRect(940, 74, 190, 54);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText(options.stamp.slice(0, 14), 962, 109);
+  }
+
+  const slots = options.items.slice(0, 4);
+  const coords = [
+    { x: 72, y: 210, w: 500, h: 580 },
+    { x: 628, y: 210, w: 500, h: 580 },
+    { x: 72, y: 850, w: 500, h: 580 },
+    { x: 628, y: 850, w: 500, h: 580 },
+  ];
+
+  for (let i = 0; i < slots.length; i++) {
+    const slot = slots[i];
+    const box = coords[i];
+    // Polaroid card
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.strokeStyle = '#E6D9C2';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+
+    if (slot.src) {
+      try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const im = new Image();
+          im.crossOrigin = 'anonymous';
+          im.onload = () => resolve(im);
+          im.onerror = reject;
+          im.src = slot.src;
+        });
+        ctx.drawImage(img, box.x + 20, box.y + 20, box.w - 40, box.h - 120);
+      } catch {
+        ctx.fillStyle = '#E8F5EF';
+        ctx.fillRect(box.x + 20, box.y + 20, box.w - 40, box.h - 120);
+      }
+    }
+
+    ctx.fillStyle = '#1f2937';
+    ctx.font = 'italic 22px Georgia, serif';
+    ctx.fillText((slot.caption || 'Travel Memory').slice(0, 34), box.x + 24, box.y + box.h - 56);
+    ctx.fillStyle = '#6b7280';
+    ctx.font = '16px sans-serif';
+    ctx.fillText(
+      [slot.date, slot.location].filter(Boolean).join(' • ').slice(0, 42),
+      box.x + 24,
+      box.y + box.h - 24
+    );
+  }
+
+  ctx.fillStyle = '#0B3528';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText('NIKDHARA — Digital Travel Memory Book', 72, 1520);
+
+  return await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Failed to render scrapbook PNG'));
+    }, 'image/png');
+  });
+}
+
+export function groupMemoriesByPlace(
+  notes: TripNote[],
+  places: Place[]
+): { location: string; state?: string; items: TripNote[]; visited: boolean }[] {
+  const activeNotes = notes.filter((n) => !n.localDeleted && !parseMemoryMeta(n).meta.deletedAt);
+  const map = new Map<string, { state?: string; items: TripNote[]; visited: boolean }>();
+
+  for (const n of activeNotes) {
+    const loc = (n.location || 'General Journey').trim();
+    const entry = map.get(loc) || { items: [], visited: true };
+    entry.items.push(n);
+    map.set(loc, entry);
+  }
+
+  for (const p of places) {
+    const key = (p.city || p.name || '').trim();
+    if (!key) continue;
+    const placeState = (p as { state?: string; region?: string }).state || (p as { region?: string }).region;
+    if (!map.has(key)) {
+      map.set(key, { state: placeState, items: [], visited: Boolean(p.isVisited) });
+    } else {
+      const existing = map.get(key)!;
+      if (!existing.state && placeState) existing.state = placeState;
+    }
+  }
+
+  return Array.from(map.entries()).map(([location, info]) => ({
+    location,
+    ...info,
+  }));
+}

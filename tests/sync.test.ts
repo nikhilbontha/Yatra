@@ -209,4 +209,34 @@ describe('Offline Synchronization & Data Mapping', () => {
 
     expect(hasMeaningfulTripDifference(local, cloud)).toBe(true);
   });
+
+  it('normalizes legacy non-UUID day IDs like tn-day-1 to deterministic UUIDs for Postgres', () => {
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const dayPayload = formatRecordForPostgres(
+      'itinerary_days',
+      {
+        id: 'tn-day-1',
+        tripId: '00000000-0000-4000-8000-000000000002',
+        dayNumber: 1,
+        date: '2026-12-10',
+        title: 'Madurai Darshan',
+      },
+      'user-123'
+    );
+    expect(dayPayload.id).toMatch(uuidRegex);
+    expect(dayPayload.trip_id).toMatch(uuidRegex);
+
+    const itemPayload = formatRecordForPostgres(
+      'itinerary_items',
+      {
+        id: 'tn-task-1',
+        tripId: '00000000-0000-4000-8000-000000000002',
+        dayId: 'tn-day-1',
+        title: 'Meenakshi Darshan',
+      },
+      'user-123'
+    );
+    expect(itemPayload.id).toMatch(uuidRegex);
+    expect(itemPayload.day_id).toBe(dayPayload.id);
+  });
 });

@@ -1,0 +1,173 @@
+{
+  "format": "bharatone-yatra-v1",
+  "exportId": "7e2b10a9-8c54-4f12-a63e-908d132b45e7",
+  "exportedAt": "2026-11-01T10:05:00.000Z",
+  "source": "BharatOne Travel Platform",
+  "generator": "ai-grounded-engine",
+  "trip": {
+    "title": "Varanasi Sacred Pilgrimage & Ganga Aarti",
+    "origin": "Hyderabad",
+    "destination": "Varanasi",
+    "durationDays": 3,
+    "startDate": "2026-11-17",
+    "endDate": "2026-11-19",
+    "estimatedBudgetINR": 3900,
+    "travelStyle": "Pilgrim",
+    "notes": "Dharamshala tariffs based on verified non-AC double rooms.. Local e-rickshaws estimated at standard fixed rates."
+  },
+  "days": [
+    {
+      "dayNumber": 1,
+      "date": "2026-11-17",
+      "title": "Arrival in Varanasi & Evening Aarti",
+      "themeType": "Temple",
+      "location": "Varanasi, Uttar Pradesh",
+      "details": "Morning: Arrive at Varanasi Junction and transfer to dharamshala. | Evening: Attend Dashashwamedh Ghat Ganga Aarti.",
+      "tasks": [
+        {
+          "title": "Check-in at Dharamshala",
+          "itemType": "Darshan",
+          "timeSlot": "Afternoon",
+          "timeEstimate": "02:00 PM",
+          "location": "Godowlia Chowk",
+          "notes": "Rest and freshen up before darshan.",
+          "estimatedCost": 0,
+          "isMandatoryDarshan": false,
+          "sortOrder": 1
+        },
+        {
+          "title": "Ganga Aarti Darshan",
+          "itemType": "Darshan",
+          "timeSlot": "Evening",
+          "timeEstimate": "06:30 PM",
+          "location": "Dashashwamedh Ghat",
+          "notes": "Witness evening Maha Aarti from riverbank.",
+          "estimatedCost": 150,
+          "isMandatoryDarshan": true,
+          "attractionId": "65b8c9d01e2f3a4b5c6d7e8f",
+          "sortOrder": 2
+        }
+      ],
+      "stayRecommendation": {
+        "name": "Sri Kashi Vishwanath Dharamshala",
+        "category": "Dharamshala",
+        "estimatedTariffINR": 800,
+        "bookingGuidance": "Walk-in registration available near Godowlia."
+      }
+    },
+    {
+      "dayNumber": 2,
+      "date": "2026-11-18",
+      "title": "Kashi Vishwanath Temple Darshan & Sarnath Excursion",
+      "themeType": "Temple",
+      "location": "Varanasi, Uttar Pradesh",
+      "details": "Morning: Early morning Mangala Aarti / Sparsh Darshan. | Afternoon: Visit Sarnath Buddhist heritage complex.",
+      "tasks": [
+        {
+          "title": "Kashi Vishwanath Temple Darshan",
+          "itemType": "Darshan",
+          "timeSlot": "Morning",
+          "timeEstimate": "05:30 AM",
+          "location": "Vishwanath Gali",
+          "notes": "Darshan at the sacred Jyotirlinga sanctum. | Traditional Indian attire mandatory for sanctum entry.",
+          "estimatedCost": 500,
+          "isMandatoryDarshan": true,
+          "sortOrder": 1
+        },
+        {
+          "title": "Satvik Lunch & Sarnath Excursion",
+          "itemType": "Meal",
+          "timeSlot": "Afternoon",
+          "timeEstimate": "01:00 PM",
+          "location": "Sarnath",
+          "notes": "Visit Dhamek Stupa and museum.",
+          "estimatedCost": 300,
+          "isMandatoryDarshan": false,
+          "sortOrder": 2
+        },
+        {
+          "title": "Assi Ghat Subah-e-Banaras Cultural Exploration",
+          "itemType": "Darshan",
+          "timeSlot": "Evening",
+          "timeEstimate": "06:00 PM",
+          "location": "Assi Ghat",
+          "notes": "Peaceful evening walk and classical bhajan.",
+          "estimatedCost": 50,
+          "isMandatoryDarshan": false,
+          "sortOrder": 3
+        }
+      ],
+      "stayRecommendation": {
+        "name": "Sri Kashi Vishwanath Dharamshala",
+        "category": "Dharamshala",
+        "estimatedTariffINR": 800
+      }
+    },
+    {
+      "dayNumber": 3,
+      "date": "2026-11-19",
+      "title": "Kal Bhairav Darshan & Return Journey",
+      "themeType": "Temple",
+      "location": "Varanasi, Uttar Pradesh",
+      "details": "Morning: Visit the Kotwal of Varanasi (Kal Bhairav) and local spice market. | Afternoon: Check out and board departure train.",
+      "tasks": [
+        {
+          "title": "Kal Bhairav Temple Darshan",
+          "itemType": "Darshan",
+          "timeSlot": "Morning",
+          "timeEstimate": "08:00 AM",
+          "location": "Visheshwarganj",
+          "notes": "Traditional protection darshan.",
+          "estimatedCost": 100,
+          "isMandatoryDarshan": true,
+          "sortOrder": 1
+        },
+        {
+          "title": "Varanasi Junction Departure",
+          "itemType": "Travel",
+          "timeSlot": "Afternoon",
+          "timeEstimate": "02:00 PM",
+          "location": "Varanasi Cantt Railway Station",
+          "notes": "Board return train to Hyderabad.",
+          "estimatedCost": 1200,
+          "isMandatoryDarshan": false,
+          "sortOrder": 2
+        }
+      ]
+    }
+  ],
+  "budget": {
+    "totalEstimatedCostINR": 3900,
+    "budgetCeilingINR": 15000,
+    "isWithinBudget": true,
+    "categories": [
+      {
+        "category": "Accommodation",
+        "amountINR": 1600,
+        "percentage": 41
+      },
+      {
+        "category": "Transportation",
+        "amountINR": 1200,
+        "percentage": 31
+      },
+      {
+        "category": "Pooja & Darshan",
+        "amountINR": 750,
+        "percentage": 19
+      },
+      {
+        "category": "Food & Meals",
+        "amountINR": 350,
+        "percentage": 9
+      }
+    ]
+  },
+  "grounding": {
+    "isGrounded": true,
+    "destinationVerified": true,
+    "groundedAttractionsCount": 5,
+    "groundedHotelsCount": 2,
+    "disclaimer": "All tariffs, transit schedules, and temple timings are ground estimates compiled by BharatOne AI for planning purposes."
+  }
+}

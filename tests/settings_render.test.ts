@@ -147,7 +147,7 @@ describe('SettingsCloudView Static Markup Rendering', () => {
     );
 
     expect(html).toContain('Restore Data');
-    expect(html).toContain('Select Yatra Backup JSON');
+    expect(html).toContain('Select NIKDHARA Backup JSON');
     expect(html).toContain('Choose File');
   });
 

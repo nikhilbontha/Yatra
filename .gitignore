@@ -25,6 +25,11 @@
 
 # misc
 .local-sync/
+.yatra-gdrive-session.json
+.yatra-gdrive-sessions/
+.yatra-media-vault/
+logs/
+*.backup_v2_pre_migration
 .DS_Store
 *.pem
 __pycache__/

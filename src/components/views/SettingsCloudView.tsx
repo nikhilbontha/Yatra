@@ -3,6 +3,11 @@
 import React, { useState, useEffect } from 'react';
 import { Trip } from '@/types/trip';
 import { CloudRowCounts } from '@/lib/sync';
+import { AuthView } from './AuthView';
+import { TravelQuestionnaireView } from './TravelQuestionnaireView';
+import { getCurrentSessionUser, signOutUser, StoredAuthAccount } from '@/lib/auth';
+import { LANGUAGE_OPTIONS, SupportedLanguage, getSavedLanguage, setSavedLanguage } from '@/lib/i18n';
+import { AdminPortalView } from './V2EcosystemViews';
 import {
   Cloud,
   CloudOff,
@@ -41,6 +46,7 @@ import {
   MoreVertical,
   LogOut,
   Radio,
+  Sparkles,
 } from 'lucide-react';
 import { ConfirmModal } from '@/components/modals/ConfirmModal';
 
@@ -75,6 +81,7 @@ export interface SettingsCloudViewProps {
   onSync: () => void;
   onExportBackup?: () => void;
   onRestoreBackup?: (file: File) => void;
+  onImportBharatOne?: (file: File) => void;
   onSaveCloudSettings?: (
     url: string,
     key: string,
@@ -102,6 +109,7 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
   onSync,
   onExportBackup,
   onRestoreBackup,
+  onImportBharatOne,
   onSaveCloudSettings,
   onCloudSignOut,
   onResetData,
@@ -110,6 +118,7 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
   const [currentScreen, setCurrentScreen] = useState<SettingsCloudScreen>(initialScreen);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
+  const [onboardingAccount, setOnboardingAccount] = useState<StoredAuthAccount | null>(null);
 
   // Sync Settings toggles with persistent localStorage
   const [autoSync, setAutoSync] = useState(() => {
@@ -189,6 +198,10 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
   const [appLock, setAppLock] = useState(true);
   const [requireAuth, setRequireAuth] = useState(true);
   const [useBiometrics, setUseBiometrics] = useState(true);
+  const [showV2AuthModal, setShowV2AuthModal] = useState(false);
+  const [v2SessionUser, setV2SessionUser] = useState(() => getCurrentSessionUser());
+  const [appLanguage, setAppLanguage] = useState<SupportedLanguage>(() => getSavedLanguage());
+  const [showAdminPortal, setShowAdminPortal] = useState(false);
 
   // Supabase credentials form state
   const [supabaseUrl, setSupabaseUrl] = useState(() => {
@@ -382,6 +395,118 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
         </div>
       )}
 
+      {/* NIKDHARA 2.0 Encrypted Account & 15 GB Vault Bar */}
+      <div className="bg-gradient-to-r from-[#0B3528] to-[#146B51] text-white rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+        <div className="flex items-center gap-2.5">
+          <ShieldCheck className="w-5 h-5 text-amber-300 shrink-0" />
+          <div>
+            <p className="text-xs font-black">
+              {v2SessionUser
+                ? `Signed in: ${v2SessionUser.name} (${v2SessionUser.email})`
+                : 'NIKDHARA 2.0 • Personal v1.0 Mode'}
+            </p>
+            <p className="text-[10px] text-emerald-100">
+              End-to-end AES-256-GCM encryption &amp; isolated multi-user accounts
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            aria-label="App Language"
+            value={appLanguage}
+            onChange={(e) => {
+              const next = e.target.value as SupportedLanguage;
+              setAppLanguage(next);
+              setSavedLanguage(next);
+              showToast(`Language switched to ${LANGUAGE_OPTIONS.find((l) => l.code === next)?.nativeName || next}`);
+            }}
+            className="px-2.5 py-1.5 rounded-xl bg-white/15 text-white text-xs font-bold border border-white/20"
+          >
+            {LANGUAGE_OPTIONS.map((l) => (
+              <option key={l.code} value={l.code} className="text-gray-900">
+                {l.nativeName} ({l.englishName})
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setShowAdminPortal((p) => !p)}
+            className="px-2.5 py-1.5 rounded-xl bg-white/15 text-white text-xs font-bold"
+          >
+            Admin
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowV2AuthModal(true)}
+            className="px-3 py-1.5 rounded-xl bg-[#FAF6ED] text-[#0B3528] text-xs font-black"
+          >
+            {v2SessionUser ? 'Switch Account' : 'Sign Up / Sign In'}
+          </button>
+          {v2SessionUser && (
+            <button
+              type="button"
+              onClick={() => {
+                signOutUser();
+                setV2SessionUser(null);
+                window.location.reload();
+              }}
+              className="px-3 py-1.5 rounded-xl bg-white/15 text-white text-xs font-bold"
+            >
+              Sign Out
+            </button>
+          )}
+        </div>
+      </div>
+
+      {showV2AuthModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 overflow-y-auto">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowV2AuthModal(false)}
+              className="fixed top-4 right-4 z-50 px-3 py-1.5 rounded-full bg-white text-[#0B3528] text-xs font-black shadow-md"
+            >
+              Close
+            </button>
+            {onboardingAccount ? (
+              <TravelQuestionnaireView
+                userId={onboardingAccount.userId}
+                userName={onboardingAccount.name}
+                onComplete={() => {
+                  setOnboardingAccount(null);
+                  setShowV2AuthModal(false);
+                  window.location.reload();
+                }}
+                onSkip={() => {
+                  setOnboardingAccount(null);
+                  setShowV2AuthModal(false);
+                  window.location.reload();
+                }}
+              />
+            ) : (
+              <AuthView
+                onAuthenticated={(acc, isNewAccount) => {
+                  setV2SessionUser(acc ? { userId: acc.userId, name: acc.name, email: acc.email } : null);
+                  if (isNewAccount && acc) {
+                    setOnboardingAccount(acc);
+                    return;
+                  }
+                  setShowV2AuthModal(false);
+                  window.location.reload();
+                }}
+                onContinuePersonalV1={() => {
+                  setV2SessionUser(null);
+                  setShowV2AuthModal(false);
+                  window.location.reload();
+                }}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {showAdminPortal && <AdminPortalView />}
+
       {/* 12-Screen Switcher Header Bar - 3D Tactile Strip */}
       <div className="glass-card card-3d card-depth-3d rounded-2xl p-1.5 sm:p-2 border border-white/90 shadow-[0_8px_20px_-4px_rgba(15,91,68,0.08)] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
         {screensList.map(s => {
@@ -532,7 +657,7 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
                 </div>
               </div>
               <div
-                onClick={() => showToast('Yatra Pilgrimage Planner v2.4.0 (Production)')}
+                onClick={() => showToast('NIKDHARA Travel Planner v2.4.0 (Production)')}
                 className="cursor-pointer p-3.5 rounded-2xl border border-gray-100 hover:bg-gray-50 flex items-center gap-3 transition-colors"
               >
                 <div className="w-9 h-9 rounded-xl bg-gray-50 text-gray-600 flex items-center justify-center shrink-0">
@@ -1067,7 +1192,7 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
               <Upload className="w-6 h-6 text-[#0F5B44]" />
             </div>
             <div>
-              <h4 className="text-xs font-black text-gray-900">Select Yatra Backup JSON</h4>
+              <h4 className="text-xs font-black text-gray-900">Select NIKDHARA Backup JSON</h4>
               <p className="text-[10px] text-gray-500 font-medium mt-0.5">Upload a previously exported .json file</p>
             </div>
             <label className="inline-block px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0F5B44] via-[#146b51] to-teal-700 text-white text-xs font-black cursor-pointer hover:shadow-lg transition-all card-press-3d shadow-md shadow-emerald-950/20">
@@ -1433,6 +1558,47 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
           {/* Import Data */}
           <div className="space-y-2 pt-2 border-t border-gray-100">
             <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider">Import Data</h3>
+
+            {/* Import from BharatOne */}
+            <div className="p-3 rounded-2xl border border-amber-200 bg-amber-50/40 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4 text-amber-600" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <h4 className="text-xs font-bold text-gray-900">Import from BharatOne</h4>
+                    <span className="text-[9px] px-1.5 py-0.5 rounded font-semibold bg-emerald-100 text-emerald-800">
+                      AI Plan
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-gray-600">
+                    Preview &amp; import itinerary safely into your private vault
+                  </p>
+                </div>
+              </div>
+              <label className="px-3 py-1.5 rounded-xl bg-[#0F5B44] hover:bg-[#16654f] text-white text-xs font-bold cursor-pointer transition-colors shadow-xs">
+                <span>Select Plan</span>
+                <input
+                  type="file"
+                  accept=".json"
+                  className="hidden"
+                  onChange={e => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      if (onImportBharatOne) {
+                        onImportBharatOne(file);
+                      } else if (onRestoreBackup) {
+                        onRestoreBackup(file);
+                      }
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+
+            {/* Restore Full Backup */}
             <div className="p-3 rounded-2xl border border-gray-100 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <Upload className="w-5 h-5 text-teal-600" />
@@ -1450,6 +1616,7 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
                   onChange={e => {
                     const file = e.target.files?.[0];
                     if (file && onRestoreBackup) onRestoreBackup(file);
+                    e.target.value = '';
                   }}
                 />
               </label>
