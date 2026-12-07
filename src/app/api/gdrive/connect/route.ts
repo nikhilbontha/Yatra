@@ -5,10 +5,15 @@ import {
   generateOAuthState,
   generatePkcePair,
   getGoogleOAuthConfig,
+  sealOAuthTxState,
 } from '@/lib/gdrive-server';
-import { resolveAuthenticatedRequestUser } from '@/lib/server-auth';
+import { gdriveOptionsResponse, resolveAuthenticatedRequestUser } from '@/lib/server-auth';
 
 export const dynamic = 'force-dynamic';
+
+export async function OPTIONS() {
+  return gdriveOptionsResponse();
+}
 
 export async function GET(request: NextRequest) {
   const auth = await resolveAuthenticatedRequestUser(request);
@@ -35,23 +40,28 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const platform =
+  const platform: 'web' | 'android' =
     request.nextUrl.searchParams.get('platform') === 'android' ? 'android' : 'web';
   const switchAccount = request.nextUrl.searchParams.get('switch') === '1';
-  const state = generateOAuthState();
+  const stateNonce = generateOAuthState();
   const { codeVerifier, codeChallenge } = generatePkcePair();
-  const authUrl = buildGoogleOAuthUrl(state, codeChallenge, switchAccount);
 
-  const txPayload = JSON.stringify({
-    state,
+  const txPayload = {
+    state: stateNonce,
     userId: auth.userId,
     codeVerifier,
     platform,
     supabaseJwt: auth.accessToken || undefined,
-  });
-  const sealedTx = encryptServerTokens({
-    accessToken: txPayload,
-    refreshToken: state,
+    exp: Date.now() + 10 * 60 * 1000,
+  };
+
+  // For Android system-browser handoff, seal the authenticated tx inside `state` so Chrome does not depend on WebView cookies.
+  const oauthState = platform === 'android' ? sealOAuthTxState(txPayload) : stateNonce;
+  const authUrl = buildGoogleOAuthUrl(oauthState, codeChallenge, switchAccount);
+
+  const sealedCookie = encryptServerTokens({
+    accessToken: JSON.stringify(txPayload),
+    refreshToken: stateNonce,
   });
 
   const response = NextResponse.json({
@@ -59,7 +69,7 @@ export async function GET(request: NextRequest) {
     configured: true,
   });
 
-  response.cookies.set('nikdhara_gdrive_oauth_tx', JSON.stringify(sealedTx), {
+  response.cookies.set('nikdhara_gdrive_oauth_tx', JSON.stringify(sealedCookie), {
     httpOnly: true,
     sameSite: 'lax',
     path: '/',

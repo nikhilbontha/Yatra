@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useMemo, useRef } from 'react';
+import { registerDeviceHeartbeat } from '@/lib/device-sessions';
 import {
   DEFAULT_USER_ID,
   getActiveUserId,
@@ -644,6 +645,13 @@ export default function YatraApp() {
   isSyncingRef.current = isSyncing;
   isOnlineRef.current = isOnline;
   activeTripIdRef.current = trip?.id || CONFIRMED_TRIP_ID;
+
+  useEffect(() => {
+    const uid = cloudUser?.id || getActiveUserId();
+    if (uid && isOnline) {
+      registerDeviceHeartbeat(uid).catch(() => {});
+    }
+  }, [cloudUser?.id, isOnline]);
 
   const cloudSyncDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const triggerImmediateCloudSync = () => {

@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revokeAndDisconnectDriveForUser } from '@/lib/gdrive-server';
-import { resolveAuthenticatedRequestUser } from '@/lib/server-auth';
+import { gdriveOptionsResponse, resolveAuthenticatedRequestUser } from '@/lib/server-auth';
 
 export const dynamic = 'force-dynamic';
+
+export async function OPTIONS() {
+  return gdriveOptionsResponse();
+}
 
 export async function POST(request: NextRequest) {
   const auth = await resolveAuthenticatedRequestUser(request);

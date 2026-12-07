@@ -10,7 +10,23 @@ const nextConfig: NextConfig = {
         images: { unoptimized: true },
         typescript: { ignoreBuildErrors: true },
       }
-    : {}),
+    : {
+        async headers() {
+          return [
+            {
+              source: '/api/:path*',
+              headers: [
+                { key: 'Access-Control-Allow-Origin', value: '*' },
+                { key: 'Access-Control-Allow-Methods', value: 'GET, POST, PATCH, DELETE, OPTIONS' },
+                {
+                  key: 'Access-Control-Allow-Headers',
+                  value: 'Content-Type, Authorization, X-Nikdhara-Local-User',
+                },
+              ],
+            },
+          ];
+        },
+      }),
   devIndicators: false,
   allowedDevOrigins: [
     "10.162.38.167",

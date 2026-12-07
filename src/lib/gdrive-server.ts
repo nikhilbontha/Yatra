@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import { createSupabaseUserClient } from './server-auth';
@@ -70,7 +71,10 @@ export const DRIVE_SCOPES = [
   'https://www.googleapis.com/auth/userinfo.email',
 ];
 
-const SESSIONS_DIR = path.join(process.cwd(), '.yatra-gdrive-sessions');
+const SESSIONS_DIR =
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+    ? path.join(os.tmpdir(), 'yatra-gdrive-sessions')
+    : path.join(process.cwd(), '.yatra-gdrive-sessions');
 const MEDIA_VAULT_DIR = path.join(process.cwd(), '.yatra-media-vault');
 const DRIVE_FOLDER_CACHE = new Map<string, string>();
 const DRIVE_FOLDER_INFLIGHT = new Map<string, Promise<string>>();
@@ -80,24 +84,21 @@ export function getGoogleOAuthConfig(): GoogleOAuthConfigStatus {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim() || '';
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() || '';
   const encKey = process.env.GOOGLE_OAUTH_ENCRYPTION_KEY?.trim() || '';
+  const vercelProdHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || process.env.VERCEL_URL?.trim() || '';
+  const inferredRedirectUri = vercelProdHost
+    ? `https://${vercelProdHost.replace(/^https?:\/\//, '')}/api/gdrive/callback`
+    : 'http://localhost:3000/api/gdrive/callback';
   const redirectUri =
-    process.env.GOOGLE_REDIRECT_URI?.trim() ||
-    'http://localhost:3000/api/gdrive/callback';
+    process.env.GOOGLE_REDIRECT_URI?.trim() || inferredRedirectUri;
 
   const missingKeys: string[] = [];
   if (!clientId) missingKeys.push('GOOGLE_CLIENT_ID');
   if (!clientSecret) missingKeys.push('GOOGLE_CLIENT_SECRET');
-  if (!process.env.GOOGLE_REDIRECT_URI?.trim() && process.env.NODE_ENV === 'production') {
-    missingKeys.push('GOOGLE_REDIRECT_URI');
-  }
-  if (!encKey && process.env.NODE_ENV === 'production') {
-    missingKeys.push('GOOGLE_OAUTH_ENCRYPTION_KEY');
-  }
 
   return {
     configured: enabled && missingKeys.length === 0,
     enabled,
-    encryptionConfigured: Boolean(encKey),
+    encryptionConfigured: Boolean(encKey || clientSecret),
     missingKeys,
     redirectUri,
   };
@@ -108,11 +109,17 @@ function getServerTokenAesKey(): Buffer {
   if (raw) {
     return crypto.createHash('sha256').update(raw, 'utf8').digest();
   }
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('GOOGLE_OAUTH_ENCRYPTION_KEY must be set in production.');
+  const secretSeed = process.env.GOOGLE_CLIENT_SECRET?.trim() || '';
+  if (secretSeed) {
+    return crypto
+      .createHash('sha256')
+      .update(`nikdhara-token-key:${secretSeed}`, 'utf8')
+      .digest();
   }
-  // Local dev ephemeral fallback derived from client secret + machine cwd
-  const devSeed = `${process.env.GOOGLE_CLIENT_SECRET || 'nikdhara-dev'}:${process.cwd()}`;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('GOOGLE_OAUTH_ENCRYPTION_KEY or GOOGLE_CLIENT_SECRET must be set in production.');
+  }
+  const devSeed = `nikdhara-dev:${process.cwd()}`;
   return crypto.createHash('sha256').update(devSeed, 'utf8').digest();
 }
 
@@ -164,6 +171,38 @@ export function generatePkcePair(): {
     .update(codeVerifier)
     .digest('base64url');
   return { codeVerifier, codeChallenge };
+}
+
+export interface OAuthTxPayload {
+  state: string;
+  userId: string;
+  codeVerifier?: string;
+  platform: 'web' | 'android';
+  supabaseJwt?: string;
+  exp: number;
+}
+
+export function sealOAuthTxState(tx: OAuthTxPayload): string {
+  const packed = encryptServerTokens({
+    accessToken: JSON.stringify(tx),
+    refreshToken: tx.state,
+  });
+  const combined = Buffer.from(JSON.stringify(packed), 'utf8').toString('base64url');
+  return `v2.${combined}`;
+}
+
+export function unsealOAuthTxState(rawState: string | null | undefined): OAuthTxPayload | null {
+  if (!rawState || !rawState.startsWith('v2.')) return null;
+  try {
+    const jsonStr = Buffer.from(rawState.slice(3), 'base64url').toString('utf8');
+    const envelope = JSON.parse(jsonStr) as { iv: string; authTag: string; ciphertext: string };
+    const unsealed = decryptServerTokens(envelope);
+    const parsed = JSON.parse(unsealed.accessToken) as OAuthTxPayload;
+    if (!parsed?.userId || !parsed?.exp || Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
 export function verifyOAuthState(
@@ -310,26 +349,30 @@ export async function writeDriveSessionForUser(
     }
   }
 
-  if (!fs.existsSync(SESSIONS_DIR)) {
-    fs.mkdirSync(SESSIONS_DIR, { recursive: true, mode: 0o700 });
+  try {
+    if (!fs.existsSync(SESSIONS_DIR)) {
+      fs.mkdirSync(SESSIONS_DIR, { recursive: true, mode: 0o700 });
+    }
+    const envelope: EncryptedSessionEnvelope = {
+      v: 2,
+      userId: session.userId,
+      email: session.email,
+      connectedAt: session.connectedAt,
+      lastSyncAt: session.lastSyncAt,
+      expiresAt: session.expiresAt,
+      scope: session.scope,
+      iv: encrypted.iv,
+      authTag: encrypted.authTag,
+      ciphertext: encrypted.ciphertext,
+    };
+    fs.writeFileSync(
+      getUserSessionFilePath(session.userId),
+      JSON.stringify(envelope, null, 2),
+      { encoding: 'utf8', mode: 0o600 }
+    );
+  } catch {
+    // Vercel serverless environments without writable fs rely on Supabase user_gdrive_connections
   }
-  const envelope: EncryptedSessionEnvelope = {
-    v: 2,
-    userId: session.userId,
-    email: session.email,
-    connectedAt: session.connectedAt,
-    lastSyncAt: session.lastSyncAt,
-    expiresAt: session.expiresAt,
-    scope: session.scope,
-    iv: encrypted.iv,
-    authTag: encrypted.authTag,
-    ciphertext: encrypted.ciphertext,
-  };
-  fs.writeFileSync(
-    getUserSessionFilePath(session.userId),
-    JSON.stringify(envelope, null, 2),
-    { encoding: 'utf8', mode: 0o600 }
-  );
 }
 
 export async function clearDriveSessionForUser(

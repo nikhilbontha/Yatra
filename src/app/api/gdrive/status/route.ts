@@ -5,9 +5,13 @@ import {
   getValidDriveAccessTokenForUser,
   readDriveSessionForUser,
 } from '@/lib/gdrive-server';
-import { resolveAuthenticatedRequestUser } from '@/lib/server-auth';
+import { gdriveOptionsResponse, resolveAuthenticatedRequestUser } from '@/lib/server-auth';
 
 export const dynamic = 'force-dynamic';
+
+export async function OPTIONS() {
+  return gdriveOptionsResponse();
+}
 
 export async function GET(request: NextRequest) {
   const cfg = getGoogleOAuthConfig();
