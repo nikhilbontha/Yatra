@@ -40,7 +40,15 @@ export async function buildDriveAuthHeaders(): Promise<Record<string, string>> {
     }
     const sb = getSupabaseClient();
     if (sb) {
-      const { data } = await sb.auth.getSession();
+      let { data } = await sb.auth.getSession();
+      const session = data?.session;
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (session && session.expires_at && session.expires_at <= nowSec + 60) {
+        const refreshed = await sb.auth.refreshSession().catch(() => null);
+        if (refreshed?.data?.session) {
+          data = refreshed.data;
+        }
+      }
       const token = data?.session?.access_token;
       if (token) {
         headers.Authorization = `Bearer ${token}`;
@@ -50,6 +58,63 @@ export async function buildDriveAuthHeaders(): Promise<Record<string, string>> {
     // Best-effort auth header lookup
   }
   return headers;
+}
+
+const DRIVE_STATUS_HINT_PREFIX = 'nikdhara_gdrive_status_hint_v1_';
+
+function getDriveHintStorageKey(): string | null {
+  if (typeof window === 'undefined') return null;
+  const uid = getActiveUserId();
+  if (!uid) return null;
+  return `${DRIVE_STATUS_HINT_PREFIX}${uid}`;
+}
+
+export function readCachedDriveStatusHint(): DriveConnectionStatus | null {
+  try {
+    const key = getDriveHintStorageKey();
+    if (!key) return null;
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DriveConnectionStatus;
+    if (!parsed || !parsed.connected || !parsed.email) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedDriveStatusHint(status: DriveConnectionStatus): void {
+  try {
+    const key = getDriveHintStorageKey();
+    if (!key) return;
+    if (!status.connected || !status.email) {
+      window.localStorage.removeItem(key);
+      return;
+    }
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({
+        configured: Boolean(status.configured),
+        connected: true,
+        missingKeys: status.missingKeys || [],
+        redirectUri: status.redirectUri || '',
+        email: status.email,
+        connectedAt: status.connectedAt || new Date().toISOString(),
+        quota: status.quota || null,
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function clearCachedDriveStatusHint(): void {
+  try {
+    const key = getDriveHintStorageKey();
+    if (key) window.localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
 }
 
 export const VAULT_QUOTA_BYTES = 15 * 1024 * 1024 * 1024; // 15 GB
@@ -311,22 +376,28 @@ export function buildCompressionReport(notes: TripNote[]): CompressionReportRow[
 }
 
 export async function getDriveConnectionStatus(): Promise<DriveConnectionStatus> {
-  const fallback: DriveConnectionStatus = {
-    configured: false,
-    connected: false,
-    missingKeys: [],
-    redirectUri: '',
-    email: null,
-    connectedAt: null,
-    quota: null,
-    offlineMode: true,
-  };
+  const cachedHint = readCachedDriveStatusHint();
+  const fallback: DriveConnectionStatus = cachedHint
+    ? { ...cachedHint, configured: true, offlineMode: true }
+    : {
+        configured: false,
+        connected: false,
+        missingKeys: [],
+        redirectUri: '',
+        email: null,
+        connectedAt: null,
+        quota: null,
+        offlineMode: true,
+      };
   const endpoint = resolveDriveApiUrl('/api/gdrive/status');
   if (!endpoint) {
     return fallback;
   }
   const authHeaders = await buildDriveAuthHeaders();
-  const tryFetchStatus = async (url: string, timeoutMs = 2500): Promise<DriveConnectionStatus | null> => {
+  const tryFetchStatus = async (
+    url: string,
+    timeoutMs = 10000
+  ): Promise<{ httpStatus: number; body: DriveConnectionStatus } | null> => {
     try {
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
@@ -338,7 +409,7 @@ export async function getDriveConnectionStatus(): Promise<DriveConnectionStatus>
         });
         const parsed = await safeParseJson<DriveConnectionStatus>(res);
         if (!parsed) return null;
-        return parsed;
+        return { httpStatus: res.status, body: parsed };
       } finally {
         if (timer) clearTimeout(timer);
       }
@@ -348,7 +419,32 @@ export async function getDriveConnectionStatus(): Promise<DriveConnectionStatus>
   };
 
   const primary = await tryFetchStatus(endpoint);
-  return primary || fallback;
+  if (!primary) {
+    return fallback;
+  }
+
+  // On 401 (e.g., Supabase session still restoring on cold start), do not erase cached connected hint
+  if (primary.httpStatus === 401) {
+    if (cachedHint) {
+      return {
+        ...primary.body,
+        connected: true,
+        email: cachedHint.email,
+        connectedAt: cachedHint.connectedAt,
+        quota: cachedHint.quota || null,
+      };
+    }
+    return primary.body;
+  }
+
+  if (primary.httpStatus >= 200 && primary.httpStatus < 300) {
+    if (primary.body.connected && primary.body.email) {
+      writeCachedDriveStatusHint(primary.body);
+    } else if (!primary.body.connected) {
+      clearCachedDriveStatusHint();
+    }
+  }
+  return primary.body;
 }
 
 export async function startDriveOAuthConnect(options?: {
@@ -400,6 +496,7 @@ export async function startDriveOAuthConnect(options?: {
 }
 
 export async function disconnectGoogleDrive(): Promise<void> {
+  clearCachedDriveStatusHint();
   const endpoint = resolveDriveApiUrl('/api/gdrive/disconnect');
   if (!endpoint) return;
   const headers = await buildDriveAuthHeaders();

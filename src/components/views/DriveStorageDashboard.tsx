@@ -40,7 +40,9 @@ import {
   TripVaultBundle,
   unpackVersionedEncryptedVault,
   uploadBlobToNikdharaDrive,
+  writeCachedDriveStatusHint,
 } from '@/lib/gdrive-vault';
+import { getSupabaseClient } from '@/lib/supabase';
 import { downloadOrShareFile } from '@/lib/budget-export';
 import { getActiveUserId } from '@/lib/user-isolation';
 import { safeParseJson } from '@/lib/safe-json';
@@ -275,13 +277,41 @@ export function DriveStorageDashboard({ trip, notes }: DriveStorageDashboardProp
       const sp = new URLSearchParams(window.location.search);
       if (sp.get('gdrive_connected') === '1') {
         const email = sp.get('gdrive_email');
+        if (email) {
+          writeCachedDriveStatusHint({
+            configured: true,
+            connected: true,
+            missingKeys: [],
+            redirectUri: '',
+            email,
+            connectedAt: new Date().toISOString(),
+            quota: null,
+          });
+        }
         setBackupMsg(email ? `Connected to Google Drive as ${email}` : 'Connected to Google Drive.');
       } else if (sp.get('gdrive_error')) {
         setActionErr(`Google Drive OAuth error: ${sp.get('gdrive_error')}`);
       }
     }
+    const sb = getSupabaseClient();
+    const authSub = sb?.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') {
+        refreshAll();
+      }
+    });
     const unreg = registerCapacitorDriveDeepLink((res) => {
       if (res.connected) {
+        if (res.email) {
+          writeCachedDriveStatusHint({
+            configured: true,
+            connected: true,
+            missingKeys: [],
+            redirectUri: '',
+            email: res.email,
+            connectedAt: new Date().toISOString(),
+            quota: null,
+          });
+        }
         setBackupMsg(res.email ? `Connected to Google Drive as ${res.email}` : 'Connected to Google Drive.');
         refreshAll();
       } else if (res.error) {
@@ -289,6 +319,7 @@ export function DriveStorageDashboard({ trip, notes }: DriveStorageDashboardProp
       }
     });
     return () => {
+      authSub?.data?.subscription?.unsubscribe();
       unreg();
     };
   }, [refreshAll]);

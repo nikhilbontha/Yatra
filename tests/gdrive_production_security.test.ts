@@ -786,4 +786,50 @@ describe('Phase A7: Hardened OAuth State, Persistence & Fail-Closed Production T
       await clearDriveSessionForUser(fullUserId);
     }
   });
+
+  it('keeps Drive connected on /api/gdrive/status when quota lookup or transient 503 token refresh fails', async () => {
+    const { NextRequest } = await import('next/server');
+    const statusRoute = await import('@/app/api/gdrive/status/route');
+    const prevId = process.env.GOOGLE_CLIENT_ID;
+    const prevSecret = process.env.GOOGLE_CLIENT_SECRET;
+    process.env.GOOGLE_CLIENT_ID = 'owner-server-client-id.apps.googleusercontent.com';
+    process.env.GOOGLE_CLIENT_SECRET = 'owner-server-secret';
+
+    const localProfile = `status_persist_${Date.now()}`;
+    const fullUserId = `local:${localProfile}`;
+
+    try {
+      // Case A: access token expired, Google token refresh transiently 503s -> session NOT cleared, remains connected
+      await writeDriveSessionForUser({
+        userId: fullUserId,
+        email: 'persistent@gmail.com',
+        accessToken: 'expired-access',
+        refreshToken: '1//persistent-refresh',
+        expiresAt: Date.now() - 60_000,
+        scope: 'drive.file',
+        connectedAt: new Date().toISOString(),
+      });
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => ({
+          ok: false,
+          status: 503,
+          text: async () => 'Service Unavailable',
+        })),
+      );
+
+      const req = new NextRequest('https://nikdhara.vercel.app/api/gdrive/status', {
+        headers: { 'x-nikdhara-local-user': localProfile },
+      });
+      const res = await statusRoute.GET(req);
+      const body = (await res.json()) as { connected: boolean; email: string | null };
+      expect(body.connected).toBe(true);
+      expect(body.email).toBe('persistent@gmail.com');
+    } finally {
+      process.env.GOOGLE_CLIENT_ID = prevId;
+      process.env.GOOGLE_CLIENT_SECRET = prevSecret;
+      await clearDriveSessionForUser(fullUserId);
+    }
+  });
 });
