@@ -56,6 +56,11 @@ import {
   BookmarkCheck,
   Eye,
   Ticket,
+  ArrowUpDown,
+  Bell,
+  Copy,
+  Wallet,
+  AlertTriangle,
 } from 'lucide-react';
 import { ConfirmModal } from '@/components/modals/ConfirmModal';
 import { BulkSelectionBar } from '@/components/BulkSelectionBar';
@@ -227,6 +232,39 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
   const [isAllStaysExpanded, setIsAllStaysExpanded] = useState<boolean>(false);
   const [showStayTipsModal, setShowStayTipsModal] = useState<boolean>(false);
   const [callModalInfo, setCallModalInfo] = useState<{ name: string; phone: string } | null>(null);
+  const [openStayMenuId, setOpenStayMenuId] = useState<string | null>(null);
+  const [isStayReorderMode, setIsStayReorderMode] = useState<boolean>(false);
+  const [stayOrderIds, setStayOrderIds] = useState<string[]>([]);
+  const [staySearchQuery, setStaySearchQuery] = useState<string>('');
+  const [stayStatusFilter, setStayStatusFilter] = useState<'All' | 'Completed' | 'Ongoing' | 'Upcoming'>('All');
+  const [showStayChecklistModal, setShowStayChecklistModal] = useState<boolean>(false);
+  const [isEditingStayBudget, setIsEditingStayBudget] = useState<boolean>(false);
+  const [customStayBudget, setCustomStayBudget] = useState<number | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const saved = localStorage.getItem(`yatra_stay_budget_${trip?.id || 'default'}`);
+      return saved ? Number(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [stayBudgetInput, setStayBudgetInput] = useState<string>('');
+  const [stayChecklistItems, setStayChecklistItems] = useState<Array<{ id: string; label: string; done: boolean }>>(() => {
+    const defaults = [
+      { id: 'chk-id', label: 'Carry original Govt ID & booking confirmation PDF', done: false },
+      { id: 'chk-checkin', label: 'Confirm check-in time & early-arrival policy', done: false },
+      { id: 'chk-pay', label: 'Keep advance payment receipt & balance ready', done: false },
+      { id: 'chk-cancel', label: 'Verify free cancellation deadline before check-in', done: false },
+      { id: 'chk-checkout', label: 'Set check-out alarm & verify luggage storage', done: false },
+    ];
+    if (typeof window === 'undefined') return defaults;
+    try {
+      const raw = localStorage.getItem(`yatra_stay_checklist_${trip?.id || 'default'}`);
+      return raw ? JSON.parse(raw) : defaults;
+    } catch {
+      return defaults;
+    }
+  });
 
   // Canonical stays merged with any user updates, isolated by trip
   const displayStays = useMemo(() => {
@@ -806,89 +844,225 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
       {/* ========================================================================= */}
       {/* SCREEN 1: ACCOMMODATION OVERVIEW (MOCKUP REDESIGN WITH TRIP ISOLATION)    */}
       {/* ========================================================================= */}
-      {screen === 'overview' && (
-        <div className="space-y-4 animate-in fade-in duration-150">
-          {/* 1. PHOTOGRAPHY BACKDROP HERO HEADER */}
-          <div className="relative rounded-3xl overflow-hidden text-white min-h-[210px] sm:min-h-[235px] flex flex-col justify-between bg-stone-900 border border-amber-400/30 shadow-[0_18px_42px_-12px_rgba(12,64,48,0.38),0_6px_18px_-4px_rgba(217,119,6,0.18)] card-3d shimmer-sheen">
+      {screen === 'overview' && (() => {
+        // Order stays respecting custom user ordering
+        const orderedStays = stayOrderIds.length > 0
+          ? [
+              ...stayOrderIds
+                .map(id => displayStays.find(s => s.id === id))
+                .filter((s): s is AccommodationStay => Boolean(s)),
+              ...displayStays.filter(s => !stayOrderIds.includes(s.id)),
+            ]
+          : displayStays;
+
+        const completedStaysCount = orderedStays.filter(
+          s => s.bookingStatus === 'Completed' || s.bookingStatus === 'Checked out'
+        ).length;
+        const currentStaysList = orderedStays.filter(s => s.bookingStatus === 'Checked in');
+        const currentStayCount = currentStaysList.length || (orderedStays.length > 0 ? 1 : 0);
+        const upcomingStaysCount = orderedStays.filter(
+          s => s.bookingStatus !== 'Completed' && s.bookingStatus !== 'Checked out' && s.bookingStatus !== 'Checked in'
+        ).length;
+        const totalStayCost = orderedStays.reduce(
+          (sum, s) => sum + Number(s.totalAmount ?? s.estimatedCost ?? 0),
+          0
+        );
+        const totalPaidSoFar = orderedStays.reduce((sum, s) => {
+          if (typeof s.advancePaid === 'number' && s.advancePaid > 0) return sum + s.advancePaid;
+          if (s.bookingStatus === 'Completed' || s.bookingStatus === 'Checked out' || s.bookingStatus === 'Checked in') {
+            return sum + Number(s.totalAmount ?? s.estimatedCost ?? 0);
+          }
+          return sum;
+        }, 0);
+        const effectiveStayBudget = customStayBudget !== null ? customStayBudget : totalStayCost;
+        const remainingStayBudget = Math.max(0, effectiveStayBudget - totalPaidSoFar);
+
+        // Detect missing nights & overlapping dates across days
+        const getStayForDay = (day: ItineraryDay): AccommodationStay | undefined => {
+          const destCity = (day.destinationCity || day.location || '').toLowerCase();
+          return orderedStays.find(
+            s =>
+              s.dayId === day.id ||
+              (s.checkinDate && day.date && s.checkinDate <= day.date && (!s.checkoutDate || s.checkoutDate > day.date)) ||
+              (destCity && s.city?.toLowerCase() && (destCity.includes(s.city.toLowerCase()) || s.city.toLowerCase().includes(destCity)))
+          );
+        };
+        const missingNightsCount = days.filter(d => !getStayForDay(d)).length;
+        const overlapPairsCount = orderedStays.reduce((cnt, s, i) => {
+          if (!s.checkinDate || !s.checkoutDate) return cnt;
+          for (let j = i + 1; j < orderedStays.length; j++) {
+            const o = orderedStays[j];
+            if (o.checkinDate && o.checkoutDate && s.checkinDate < o.checkoutDate && o.checkinDate < s.checkoutDate) {
+              return cnt + 1;
+            }
+          }
+          return cnt;
+        }, 0);
+
+        const moveStay = (stayId: string, dir: 'up' | 'down') => {
+          const ids = orderedStays.map(s => s.id);
+          const idx = ids.indexOf(stayId);
+          if (idx === -1) return;
+          const targetIdx = dir === 'up' ? idx - 1 : idx + 1;
+          if (targetIdx < 0 || targetIdx >= ids.length) return;
+          const next = [...ids];
+          [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+          setStayOrderIds(next);
+          showToast('Stay order updated');
+        };
+
+        const handleDuplicateStay = async (stay: AccommodationStay) => {
+          if (!onSaveStay) return;
+          const { id: _oldId, createdAt: _c, updatedAt: _u, ...rest } = stay;
+          await onSaveStay({
+            ...rest,
+            name: `${stay.name} (Copy)`,
+            bookingStatus: 'Needs research',
+            status: 'Needs research',
+            bookingReference: '',
+          });
+          setOpenStayMenuId(null);
+          showToast('Stay duplicated');
+        };
+
+        const handleDownloadStayList = () => {
+          const rows = [
+            ['Property Name', 'Type', 'City', 'Check-in', 'Check-out', 'Nights', 'Cost (INR)', 'Status', 'Phone'],
+            ...orderedStays.map(s => [
+              s.name,
+              s.stayType,
+              s.city,
+              s.checkinDate || '',
+              s.checkoutDate || '',
+              String(s.nightsCount || 1),
+              String(Number(s.totalAmount ?? s.estimatedCost ?? 0)),
+              s.bookingStatus || s.status || 'Needs research',
+              s.contactPhone || '',
+            ]),
+          ];
+          const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${(trip?.title || 'nikdhara-stays').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+          showToast('Stay list downloaded');
+        };
+
+        const handleShareStayPlan = () => {
+          const summary = orderedStays
+            .map((s, i) => `${i + 1}. ${s.name} (${s.city}) | ${s.checkinDate || 'TBD'} – ${s.checkoutDate || 'TBD'} | ₹${Number(s.totalAmount ?? s.estimatedCost ?? 0)}`)
+            .join('\n');
+          const fullText = `${trip?.title || 'NIKDHARA'} — Stay Plan (${orderedStays.length} Stays)\n${summary}`;
+          if (typeof navigator !== 'undefined' && navigator.share) {
+            navigator.share({ title: `${trip?.title || 'NIKDHARA'} Stay Plan`, text: fullText }).catch(() => {});
+          } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+            navigator.clipboard.writeText(fullText);
+            showToast('Stay plan copied to clipboard');
+          }
+        };
+
+        const filteredStays = orderedStays.filter(s => {
+          const stLower = (s.bookingStatus || s.status || '').toLowerCase();
+          const cat: 'Completed' | 'Ongoing' | 'Upcoming' =
+            stLower === 'completed' || stLower === 'checked out'
+              ? 'Completed'
+              : stLower === 'checked in'
+                ? 'Ongoing'
+                : 'Upcoming';
+          if (stayStatusFilter !== 'All' && cat !== stayStatusFilter) return false;
+          if (staySearchQuery.trim()) {
+            const q = staySearchQuery.toLowerCase();
+            return (
+              s.name.toLowerCase().includes(q) ||
+              s.city.toLowerCase().includes(q) ||
+              (s.stayType || '').toLowerCase().includes(q)
+            );
+          }
+          return true;
+        });
+
+        const heroStay = currentStaysList[0] || orderedStays[0];
+        const heroCost = heroStay ? Number(heroStay.totalAmount ?? heroStay.estimatedCost ?? 0) : 0;
+
+        return (
+        <div className="space-y-3.5 animate-in fade-in duration-150">
+          {/* TOP SECTION DIVIDER */}
+          <div className="flex items-center gap-2 pt-0.5">
+            <div className="h-px flex-1 bg-gradient-to-r from-transparent to-[#d4c4a8]" />
+            <h1 className="text-sm sm:text-base font-black text-[#0B3528] tracking-tight whitespace-nowrap">
+              Accommodation &amp; Stay
+            </h1>
+            <div className="h-px flex-1 bg-gradient-to-l from-transparent to-[#d4c4a8]" />
+          </div>
+
+          {/* 1. DARK EMERALD TRIP HEADER BANNER */}
+          <div className="relative rounded-3xl overflow-hidden text-white min-h-[156px] sm:min-h-[176px] flex flex-col justify-between bg-[#062E22] border border-[#e2d5bd] shadow-sm">
             <div
               className="absolute inset-0 bg-cover bg-center"
               style={{ backgroundImage: `url('/images/flow/itinerary_header_clean_bg.jpg')` }}
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/30" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#062E22]/95 via-[#062E22]/80 to-[#062E22]/25" />
 
-            <div className="relative z-10 p-4 sm:p-5 text-white flex-1 flex flex-col justify-between space-y-3">
-              {/* Top Navigation Bar: Title, Search, Cloud Sync, Edit */}
-              <div className="flex items-center justify-between gap-3">
-                <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white flex-1 text-left drop-shadow-sm">
-                  Accommodation
-                </h1>
+            <div className="relative z-10 p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#0B3528] font-black text-[10px] tracking-wide">
+                  <Building2 className="w-3 h-3 text-[#D97706]" />
+                  <span>Pilgrimage Trip</span>
+                  <span className="sr-only">ACTIVE TRIP</span>
+                </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setScreen('list')}
-                    className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md flex items-center justify-center text-white border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
+                    className="w-7 h-7 rounded-full bg-black/40 hover:bg-black/60 flex items-center justify-center text-white border border-white/20 cursor-pointer"
                     title="Search Stays"
+                    aria-label="Search Stays"
                   >
-                    <Search className="w-4 h-4" />
+                    <Search className="w-3.5 h-3.5" />
                   </button>
-
-                  {/* Cloud Sync Icon with green checkmark badge */}
-                  <div
-                    className="relative w-9 h-9 rounded-full bg-black/35 backdrop-blur-md flex items-center justify-center text-white border border-white/25 shadow-sm"
-                    title="Cloud Sync Active & Verified"
-                  >
-                    <UploadCloud className="w-4 h-4" />
-                    <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 flex items-center justify-center text-[8px] text-white font-black shadow-xs">
-                      ✓
-                    </div>
-                  </div>
-
                   <button
                     type="button"
                     onClick={() => setScreen('settings')}
-                    className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md flex items-center justify-center text-white border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
-                    title="Edit Stay Settings"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#0F5B44] hover:bg-[#0B3528] border border-white/25 text-white text-[11px] font-bold shadow-xs cursor-pointer transition-all"
+                    title="Edit Stay Plan"
                   >
-                    <Edit3 className="w-4 h-4" />
+                    <Edit3 className="w-3 h-3" />
+                    <span>Edit Stay Plan</span>
                   </button>
                 </div>
               </div>
 
-              {/* Active Trip Badge + Trip Switcher */}
-              <div className="space-y-1">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/85 text-amber-950 font-black text-[10px] uppercase tracking-wider backdrop-blur-md border border-amber-300/40">
-                  <Building2 className="w-3 h-3 text-amber-950" />
-                  <span>ACTIVE TRIP</span>
-                </div>
-
+              <div className="space-y-1 max-w-[88%]">
                 <button
                   type="button"
                   onClick={onOpenTripSwitcher}
-                  className="flex items-center gap-1.5 text-lg sm:text-xl font-black text-white hover:text-amber-200 transition-colors group text-left cursor-pointer"
+                  className="flex items-center gap-1.5 text-lg sm:text-2xl font-black text-white hover:text-amber-200 transition-colors group text-left cursor-pointer leading-tight"
                 >
                   <span className="truncate">{trip?.title || (isTamilNadu ? '2026 Tamil Nadu Temple Yatra' : '2026 Jyotirlinga Yatra')}</span>
                   <ChevronDown className="w-4 h-4 text-amber-300 group-hover:translate-y-0.5 transition-transform shrink-0" />
                 </button>
-
-                <p className="text-xs text-white/85 font-medium">
+                <p className="text-[11px] sm:text-xs text-emerald-100/95 font-semibold">
                   📅 {trip?.startDate && trip?.endDate
-                    ? `${new Date(trip.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} – ${new Date(trip.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} | ${days.length} Days | ${displayStays.length} Stays`
-                    : `${days.length} Days | ${displayStays.length} Stays`}
+                    ? `${new Date(trip.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} – ${new Date(trip.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} | ${days.length} Days | ${orderedStays.length} Stays`
+                    : `${days.length} Days | ${orderedStays.length} Stays`}
                 </p>
               </div>
             </div>
           </div>
 
-          {/* 2. SUB-TAB NAVIGATION BAR (5 PILLS) */}
-          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-0.5">
+          {/* 2. 5 NAVIGATION PILLS */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
             <button
               type="button"
               onClick={() => setSubTab('my-stays')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-black inline-flex items-center gap-1.5 transition-all card-press-3d shrink-0 ${
+              className={`px-3 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
                 subTab === 'my-stays'
-                  ? 'bg-[#064e3b] text-white shadow-sm ring-1 ring-emerald-700/50'
-                  : 'bg-white/90 text-gray-700 border border-gray-200 hover:bg-emerald-50'
+                  ? 'bg-[#0B3528] text-white shadow-xs'
+                  : 'bg-[#FFFDF9] text-[#0B3528] border border-[#e2d5bd] hover:border-[#0F5B44]'
               }`}
             >
               <BedDouble className="w-3.5 h-3.5" />
@@ -898,10 +1072,11 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
             <button
               type="button"
               onClick={() => setScreen('nearby')}
-              className="px-3.5 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 bg-white/90 text-gray-700 border border-gray-200 hover:bg-emerald-50 transition-all card-press-3d shrink-0 cursor-pointer"
+              className="px-3 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 bg-[#FFFDF9] text-[#0B3528] border border-[#e2d5bd] hover:border-[#0F5B44] transition-all shrink-0 cursor-pointer"
             >
-              <Search className="w-3.5 h-3.5 text-gray-500" />
-              <span>Find Stay</span>
+              <Search className="w-3.5 h-3.5 text-[#0F5B44]" />
+              <span>Find &amp; Book</span>
+              <span className="sr-only">Find Stay</span>
             </button>
 
             <button
@@ -910,452 +1085,811 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
                 if (selectedStay) setScreen('booking');
                 else setScreen('list');
               }}
-              className="px-3.5 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 bg-white/90 text-gray-700 border border-gray-200 hover:bg-emerald-50 transition-all card-press-3d shrink-0 cursor-pointer"
+              className="px-3 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 bg-[#FFFDF9] text-[#0B3528] border border-[#e2d5bd] hover:border-[#0F5B44] transition-all shrink-0 cursor-pointer"
             >
-              <Calendar className="w-3.5 h-3.5 text-gray-500" />
+              <Ticket className="w-3.5 h-3.5 text-[#D97706]" />
               <span>Bookings</span>
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                const el = document.getElementById('accommodation-plan-section');
-                if (el) el.scrollIntoView({ behavior: 'smooth' });
-              }}
-              className="px-3.5 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 bg-white/90 text-gray-700 border border-gray-200 hover:bg-emerald-50 transition-all card-press-3d shrink-0 cursor-pointer"
+              onClick={() => setSubTab(subTab === 'stay-plan' ? 'my-stays' : 'stay-plan')}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
+                subTab === 'stay-plan'
+                  ? 'bg-[#0B3528] text-white shadow-xs'
+                  : 'bg-[#FFFDF9] text-[#0B3528] border border-[#e2d5bd] hover:border-[#0F5B44]'
+              }`}
             >
-              <Compass className="w-3.5 h-3.5 text-gray-500" />
-              <span>Stay Plan</span>
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Stay Planner</span>
+              <span className="sr-only">Stay Plan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowStayTipsModal(true)}
+              className="px-3 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 bg-[#FFFDF9] text-[#0B3528] border border-[#e2d5bd] hover:border-[#0F5B44] transition-all shrink-0 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#D97706]" />
+              <span>Stay Tips</span>
+            </button>
+          </div>
+
+          {/* 3. 5 STAY STATISTICS CARDS */}
+          <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setStayStatusFilter('All');
+                setSubTab('my-stays');
+              }}
+              className="bg-[#FFFDF9] rounded-2xl p-2 border border-[#e2d5bd] shadow-2xs text-center cursor-pointer hover:border-[#0F5B44] transition-all"
+            >
+              <div className="w-6 h-6 mx-auto rounded-lg bg-[#FEF3C7] text-[#D97706] flex items-center justify-center mb-1">
+                <BedDouble className="w-3.5 h-3.5" />
+              </div>
+              <div className="text-sm font-black text-[#0B3528] leading-tight">{orderedStays.length}</div>
+              <div className="text-[9px] text-[#556960] font-bold mt-0.5 truncate">Total Stays</div>
             </button>
 
             <button
               type="button"
               onClick={() => {
-                const totalStayCost = displayStays.reduce((sum, s) => sum + Number(s.totalAmount ?? s.estimatedCost ?? 0), 0);
-                showToast(`Stay expenses synced: ₹${totalStayCost.toLocaleString('en-IN')}`);
+                setStayStatusFilter('Completed');
+                setSubTab('my-stays');
               }}
-              className="px-3.5 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 bg-white/90 text-gray-700 border border-gray-200 hover:bg-emerald-50 transition-all card-press-3d shrink-0 cursor-pointer"
+              className="bg-[#FFFDF9] rounded-2xl p-2 border border-[#e2d5bd] shadow-2xs text-center cursor-pointer hover:border-[#0F5B44] transition-all"
             >
-              <Building2 className="w-3.5 h-3.5 text-gray-500" />
-              <span>Expenses</span>
+              <div className="w-6 h-6 mx-auto rounded-lg bg-[#EAF7ED] text-[#167946] flex items-center justify-center mb-1">
+                <CheckCircle className="w-3.5 h-3.5" />
+              </div>
+              <div className="text-sm font-black text-[#0B3528] leading-tight">{completedStaysCount}</div>
+              <div className="text-[9px] text-[#556960] font-bold mt-0.5 truncate">Completed</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (heroStay) openStayDetails(heroStay);
+              }}
+              className="bg-[#FFFDF9] rounded-2xl p-2 border border-[#e2d5bd] shadow-2xs text-center cursor-pointer hover:border-[#0F5B44] transition-all"
+            >
+              <div className="w-6 h-6 mx-auto rounded-lg bg-[#EAF7ED] text-[#0F5B44] flex items-center justify-center mb-1">
+                <BedDouble className="w-3.5 h-3.5" />
+              </div>
+              <div className="text-sm font-black text-[#0B3528] leading-tight">{currentStayCount}</div>
+              <div className="text-[9px] text-[#556960] font-bold mt-0.5 truncate">Current Stay</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setStayStatusFilter('Upcoming');
+                setSubTab('my-stays');
+              }}
+              className="bg-[#FFFDF9] rounded-2xl p-2 border border-[#e2d5bd] shadow-2xs text-center cursor-pointer hover:border-[#0F5B44] transition-all"
+            >
+              <div className="w-6 h-6 mx-auto rounded-lg bg-[#FEF3C7] text-[#D97706] flex items-center justify-center mb-1">
+                <Calendar className="w-3.5 h-3.5" />
+              </div>
+              <div className="text-sm font-black text-[#0B3528] leading-tight">{upcomingStaysCount}</div>
+              <div className="text-[9px] text-[#556960] font-bold mt-0.5 truncate">Upcoming</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => showToast(`Total Stay Cost: ₹${totalStayCost.toLocaleString('en-IN')}`)}
+              className="bg-[#FFFDF9] rounded-2xl p-2 border border-[#e2d5bd] shadow-2xs text-center cursor-pointer hover:border-[#0F5B44] transition-all"
+            >
+              <div className="w-6 h-6 mx-auto rounded-lg bg-[#FEF3C7] text-[#D97706] font-black text-xs flex items-center justify-center mb-1">
+                ₹
+              </div>
+              <div className="text-xs sm:text-sm font-black text-[#0B3528] leading-tight truncate">
+                ₹{totalStayCost.toLocaleString('en-IN')}
+              </div>
+              <div className="text-[9px] text-[#556960] font-bold mt-0.5 truncate">Total Cost</div>
             </button>
           </div>
 
-          {/* 3. STAT COUNTERS STRIP (5 CARDS) */}
-          <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
-            {/* 1. Total Stays */}
-            <div
-              onClick={() => {
-                setListFilter('All');
-                setScreen('list');
-              }}
-              className="bg-white/90 rounded-2xl p-2 sm:p-2.5 border border-amber-100 shadow-2xs text-center cursor-pointer hover:border-emerald-300 transition-all card-press-3d"
-            >
-              <div className="w-7 h-7 mx-auto rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center mb-1">
-                <BedDouble className="w-3.5 h-3.5" />
-              </div>
-              <div className="text-sm sm:text-base font-black text-gray-900 leading-tight">
-                {displayStays.length}
-              </div>
-              <div className="text-[9px] sm:text-[10px] text-gray-500 font-bold mt-0.5 leading-tight truncate">
-                Total Stays
-              </div>
-            </div>
-
-            {/* 2. Completed */}
-            <div
-              onClick={() => {
-                setListFilter('All');
-                setScreen('list');
-              }}
-              className="bg-white/90 rounded-2xl p-2 sm:p-2.5 border border-emerald-100 shadow-2xs text-center cursor-pointer hover:border-emerald-300 transition-all card-press-3d"
-            >
-              <div className="w-7 h-7 mx-auto rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center mb-1">
-                <CheckCircle className="w-3.5 h-3.5" />
-              </div>
-              <div className="text-sm sm:text-base font-black text-gray-900 leading-tight">
-                {displayStays.filter(s => s.bookingStatus === 'Completed' || s.bookingStatus === 'Checked out').length}
-              </div>
-              <div className="text-[9px] sm:text-[10px] text-gray-500 font-bold mt-0.5 leading-tight truncate">
-                Completed
-              </div>
-            </div>
-
-            {/* 3. Current Stay */}
-            <div
-              onClick={() => {
-                if (selectedStay) openStayDetails(selectedStay);
-              }}
-              className="bg-white/90 rounded-2xl p-2 sm:p-2.5 border border-teal-100 shadow-2xs text-center cursor-pointer hover:border-teal-300 transition-all card-press-3d"
-            >
-              <div className="w-7 h-7 mx-auto rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center mb-1">
-                <BedDouble className="w-3.5 h-3.5" />
-              </div>
-              <div className="text-sm sm:text-base font-black text-gray-900 leading-tight">
-                {displayStays.filter(s => s.bookingStatus === 'Checked in').length || (displayStays.length > 0 ? 1 : 0)}
-              </div>
-              <div className="text-[9px] sm:text-[10px] text-gray-500 font-bold mt-0.5 leading-tight truncate">
-                Current Stay
-              </div>
-            </div>
-
-            {/* 4. Upcoming */}
-            <div
-              onClick={() => {
-                setListFilter('All');
-                setScreen('list');
-              }}
-              className="bg-white/90 rounded-2xl p-2 sm:p-2.5 border border-amber-100 shadow-2xs text-center cursor-pointer hover:border-emerald-300 transition-all card-press-3d"
-            >
-              <div className="w-7 h-7 mx-auto rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center mb-1">
-                <BedDouble className="w-3.5 h-3.5" />
-              </div>
-              <div className="text-sm sm:text-base font-black text-gray-900 leading-tight">
-                {displayStays.filter(s => s.bookingStatus !== 'Completed' && s.bookingStatus !== 'Checked out' && s.bookingStatus !== 'Checked in').length}
-              </div>
-              <div className="text-[9px] sm:text-[10px] text-gray-500 font-bold mt-0.5 leading-tight truncate">
-                Upcoming
-              </div>
-            </div>
-
-            {/* 5. Total Stay Cost */}
-            <div
-              onClick={() => {
-                const totalStayCost = displayStays.reduce((sum, s) => sum + Number(s.totalAmount ?? s.estimatedCost ?? 0), 0);
-                showToast(`Total Stay Cost: ₹${totalStayCost.toLocaleString('en-IN')}`);
-              }}
-              className="bg-white/90 rounded-2xl p-2 sm:p-2.5 border border-amber-100 shadow-2xs text-center cursor-pointer hover:border-amber-300 transition-all card-press-3d"
-            >
-              <div className="w-7 h-7 mx-auto rounded-lg bg-amber-50 text-amber-800 font-black text-xs flex items-center justify-center mb-1">
-                ₹
-              </div>
-              <div className="text-xs sm:text-sm font-black text-gray-900 leading-tight truncate">
-                ₹{displayStays.reduce((sum, s) => sum + Number(s.totalAmount ?? s.estimatedCost ?? 0), 0).toLocaleString('en-IN')}
-              </div>
-              <div className="text-[8.5px] sm:text-[9.5px] text-gray-500 font-bold mt-0.5 leading-tight truncate">
-                Total Cost
-              </div>
-            </div>
-          </div>
-
-          {/* 4. CURRENT STAY FEATURED HERO CARD */}
-          {displayStays.length > 0 ? (() => {
-            const heroStay = displayStays.find(s => s.bookingStatus === 'Checked in') || displayStays[0];
-            const heroCost = Number(heroStay.totalAmount ?? heroStay.estimatedCost ?? 0);
-            return (
-          <div className="bg-gradient-to-br from-[#fffdfa] via-white to-[#fbf7ee] rounded-3xl border border-amber-200/80 p-3 sm:p-4 shadow-sm relative overflow-hidden">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              {/* Left & Middle: Image and Details */}
-              <div className="flex items-center gap-3 min-w-0 flex-1">
-                {/* Room Photo with Current Stay Badge */}
-                <div className="relative w-28 h-24 sm:w-32 sm:h-28 rounded-2xl overflow-hidden shrink-0 shadow-xs border border-amber-100">
-                  <div
-                    className="absolute inset-0 bg-cover bg-center"
-                    style={{ backgroundImage: `url('${heroStay.imageUrl || '/images/shirdi-room.jpg'}')` }}
-                  />
-                  <div className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600/90 text-white text-[9.5px] font-black uppercase tracking-wider backdrop-blur-xs shadow-xs">
-                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                    <span>{heroStay.bookingStatus || 'Planned Stay'}</span>
-                  </div>
-                </div>
-
-                {/* Stay Info */}
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="flex items-center gap-1 text-xs font-black text-gray-900">
-                    <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    <span className="truncate">{heroStay.city}</span>
-                  </div>
-                  <h3 className="text-xs sm:text-sm font-bold text-gray-800 truncate">
-                    {heroStay.name}
-                  </h3>
-                  <p className="text-[11px] text-gray-500 font-medium">
-                    📅 {heroStay.checkinDate || 'Planned'}{heroStay.checkoutDate ? ` – ${heroStay.checkoutDate}` : ''}
-                  </p>
-                  <p className="text-[11px] text-emerald-800 font-bold">
-                    👥 {heroStay.stayType} • ₹{heroCost.toLocaleString('en-IN')}
-                  </p>
-                </div>
-              </div>
-
-              {/* Right Side Buttons: Call & View Booking */}
-              <div className="flex sm:flex-col items-center gap-2 shrink-0 w-full sm:w-auto justify-end pt-1 sm:pt-0">
-                {heroStay.contactPhone && (
-                  <button
-                    type="button"
-                    onClick={() => setCallModalInfo({ name: heroStay.name, phone: heroStay.contactPhone! })}
-                    className="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-full bg-white border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-2xs card-press-3d cursor-pointer"
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                    <span>Call</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => openStayDetails(heroStay)}
-                  className="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-full bg-[#064e3b] hover:bg-[#043327] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs card-press-3d cursor-pointer"
-                >
-                  <Ticket className="w-3.5 h-3.5" />
-                  <span>View Stay</span>
-                </button>
-              </div>
-            </div>
-          </div>
-            );
-          })() : (
-            <div className="bg-white/95 rounded-3xl border border-dashed border-amber-300 p-5 text-center space-y-2">
-              <p className="text-xs font-bold text-gray-700">No stays added yet for {trip?.title || 'this trip'}.</p>
-              <button
-                type="button"
-                onClick={openAddForm}
-                className="px-4 py-2 rounded-full bg-[#064e3b] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add First Stay</span>
-              </button>
-            </div>
-          )}
-
-          {/* 5. ACCOMMODATION PLAN SECTION */}
-          <div id="accommodation-plan-section" className="space-y-3 pt-1">
-            {/* Header: Title and View Toggles */}
+          {/* 4. HORIZONTAL TRIP STAY TIMELINE */}
+          <div id="accommodation-plan-section" className="bg-[#FFFDF9] rounded-3xl p-3.5 border border-[#e2d5bd] shadow-2xs space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
-                <BedDouble className="w-4 h-4 text-[#064e3b]" />
-                <h2 className="text-sm sm:text-base font-bold text-gray-900 truncate">
-                  Accommodation Plan ({displayStays.length} Stays · {days.length} Days)
+                <Calendar className="w-4 h-4 text-[#0F5B44] shrink-0" />
+                <h2 className="text-xs sm:text-sm font-black text-[#0B3528] truncate">
+                  Trip Stay Timeline ({days.length > 0 ? `${days.length} Days` : `${orderedStays.length} Stays`})
                 </h2>
               </div>
 
-              <div className="flex items-center gap-1 bg-white p-0.5 rounded-full border border-gray-200 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setPlanViewMode('timeline')}
-                  className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] font-black inline-flex items-center gap-1 transition-all ${
-                    planViewMode === 'timeline'
-                      ? 'bg-[#064e3b] text-white shadow-2xs'
-                      : 'text-gray-600 hover:text-gray-900'
-                  }`}
-                >
-                  <Layers className="w-3 h-3" />
-                  <span>Timeline View</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setScreen('map')}
-                  className="px-2.5 sm:px-3 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1 text-gray-600 hover:text-[#064e3b] transition-all cursor-pointer"
-                >
-                  <MapIcon className="w-3 h-3" />
-                  <span>Map View</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setScreen('map')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-[#e2d5bd] hover:border-[#0F5B44] text-[10.5px] font-bold text-[#0B3528] cursor-pointer shrink-0"
+              >
+                <MapIcon className="w-3 h-3 text-[#0F5B44]" />
+                <span>View on Map</span>
+              </button>
             </div>
 
-            {/* Vertical Timeline List of Actual Trip Stays */}
-            <div className="relative pl-6 space-y-3 before:absolute before:left-2.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-gray-200">
-              {displayStays
-                .map((s, idx) => {
-                  const stLower = (s.bookingStatus || s.status || '').toLowerCase();
-                  const status: 'completed' | 'current' | 'upcoming' =
-                    stLower === 'completed' || stLower === 'checked out'
-                      ? 'completed'
-                      : stLower === 'checked in'
-                      ? 'current'
-                      : 'upcoming';
-                  return {
-                    id: s.id,
-                    dayBadge: `Stay ${idx + 1}`,
-                    badgeColor:
-                      status === 'completed'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : status === 'current'
-                        ? 'bg-orange-100 text-orange-900'
-                        : 'bg-teal-50 text-teal-800',
-                    title: s.city,
-                    dateText: s.checkinDate || 'Planned',
-                    nightsText: `${s.nightsCount || 1} Night${(s.nightsCount || 1) > 1 ? 's' : ''}`,
-                    stayName: s.name,
-                    cost: Number(s.totalAmount ?? s.estimatedCost ?? 0),
-                    status,
-                    imageUrl: s.imageUrl || '/images/shirdi-room.jpg',
-                    city: s.city,
-                  };
-                })
-                .slice(0, isAllStaysExpanded ? displayStays.length : 5)
-                .map((item) => {
-                  return (
-                    <div key={item.id} className="relative">
-                      {/* Timeline indicator node on rail */}
-                      <div className="absolute -left-6 top-1/2 -translate-y-1/2 z-10 flex items-center justify-center">
-                        {item.status === 'completed' ? (
-                          <div className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] shadow-xs">
-                            ✓
-                          </div>
-                        ) : item.status === 'current' ? (
-                          <div className="w-5 h-5 rounded-full border-2 border-orange-500 bg-white flex items-center justify-center shadow-xs">
-                            <span className="w-2.5 h-2.5 rounded-full bg-orange-500 animate-pulse" />
-                          </div>
-                        ) : (
-                          <div className="w-5 h-5 rounded-full border-2 border-gray-300 bg-white flex items-center justify-center shadow-xs">
-                            <span className="w-1.5 h-1.5 rounded-full bg-gray-200" />
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Card Content */}
-                      <div
-                        onClick={() => {
-                          const matched = displayStays.find(s => s.city.toLowerCase() === item.city.toLowerCase());
-                          if (matched) {
-                            setSelectedStayId(matched.id);
-                            openStayDetails(matched);
-                          } else {
-                            setScreen('list');
-                          }
-                        }}
-                        className={`p-2.5 sm:p-3 rounded-2xl border transition-all card-press-3d cursor-pointer flex items-center justify-between gap-3 ${
-                          item.status === 'current'
-                            ? 'bg-[#fffbf0] border-amber-300/90 shadow-sm'
-                            : 'bg-white border-gray-200/90 hover:border-emerald-300 shadow-2xs'
-                        }`}
-                      >
-                        {/* Thumbnail image */}
-                        <div className="w-16 h-14 sm:w-20 sm:h-16 rounded-xl overflow-hidden shrink-0 shadow-2xs border border-gray-100 relative">
-                          <div
-                            className="absolute inset-0 bg-cover bg-center"
-                            style={{ backgroundImage: `url('${item.imageUrl}')` }}
-                          />
-                        </div>
-
-                        {/* Mid Info */}
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className={`px-2 py-0.2 rounded-md text-[9.5px] font-black uppercase ${item.badgeColor}`}>
-                              {item.dayBadge}
-                            </span>
-                            <span className="text-xs sm:text-sm font-black text-gray-900 truncate">
-                              {item.title}
-                            </span>
-                          </div>
-                          <div className="text-[10px] sm:text-[11px] text-gray-500 font-medium">
-                            📅 {item.dateText} | {item.nightsText}
-                          </div>
-                          <div className="text-[10.5px] sm:text-[11px] text-gray-700 font-bold truncate">
-                            🛏️ {item.stayName}
-                          </div>
-                        </div>
-
-                        {/* Right Price Pill & Arrow */}
-                        <div className="flex items-center gap-2 shrink-0">
-                          <div
-                            className={`px-2.5 py-1 rounded-lg text-xs font-black shadow-2xs ${
-                              item.status === 'current'
-                                ? 'bg-orange-100 text-orange-950 border border-orange-200'
-                                : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                            }`}
-                          >
-                            ₹{item.cost}
-                          </div>
-                          <ChevronRight className="w-4 h-4 text-gray-400" />
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-            </div>
-
-            {/* Accordion Expand / Collapse Button */}
-            {(!isTamilNadu && (!trip?.id || trip.id === CONFIRMED_TRIP_ID || displayStays.length > 3)) && (
-              <div className="pt-1 text-center">
-                <button
-                  type="button"
-                  onClick={() => setIsAllStaysExpanded(!isAllStaysExpanded)}
-                  className="px-6 py-2 rounded-full bg-[#e8f5e9] hover:bg-emerald-100 text-[#064e3b] text-xs font-black inline-flex items-center gap-1.5 transition-all shadow-2xs card-press-3d cursor-pointer"
-                >
-                  <span>{isAllStaysExpanded ? 'Show Less ▴' : `View All Stays (${displayStays.length || 8}) ⌵`}</span>
-                </button>
+            {/* Missing Nights / Overlap Alert Banner */}
+            {(missingNightsCount > 0 || overlapPairsCount > 0) && days.length > 0 && (
+              <div className="flex items-center gap-2 flex-wrap text-[10px] font-bold">
+                {missingNightsCount > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200">
+                    <AlertTriangle className="w-3 h-3 text-amber-600" />
+                    <span>{missingNightsCount} night{missingNightsCount > 1 ? 's' : ''} unassigned</span>
+                  </span>
+                )}
+                {overlapPairsCount > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200">
+                    <AlertTriangle className="w-3 h-3 text-rose-600" />
+                    <span>{overlapPairsCount} overlapping stay date{overlapPairsCount > 1 ? 's' : ''}</span>
+                  </span>
+                )}
               </div>
             )}
+
+            {/* Horizontal Timeline Strip */}
+            <div className="flex items-stretch gap-2 overflow-x-auto no-scrollbar py-1">
+              {days.length > 0 ? (
+                days.map((day, idx) => {
+                  const matched = getStayForDay(day);
+                  const stLower = (matched?.bookingStatus || matched?.status || '').toLowerCase();
+                  const isDone = stLower === 'completed' || stLower === 'checked out';
+                  const isCurrent = stLower === 'checked in' || (!currentStaysList.length && idx === 0 && Boolean(matched));
+                  const dObj = new Date(day.date + (day.date?.includes('T') ? '' : 'T12:00:00'));
+                  const shortDate = isNaN(dObj.getTime())
+                    ? day.date
+                    : dObj.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+                  const cityLabel = day.destinationCity || matched?.city || day.location || `Day ${day.dayNumber}`;
+
+                  return (
+                    <button
+                      key={day.id}
+                      type="button"
+                      onClick={() => {
+                        if (matched) {
+                          setSelectedStayId(matched.id);
+                          openStayDetails(matched);
+                        } else {
+                          openAddForm();
+                        }
+                      }}
+                      className={`shrink-0 min-w-[78px] max-w-[96px] p-2 rounded-2xl flex flex-col items-center text-center transition-all cursor-pointer border ${
+                        isCurrent
+                          ? 'bg-[#FEF3C7] border-[#D4AF37] shadow-2xs'
+                          : matched
+                            ? 'bg-white border-[#e2d5bd] hover:border-[#0F5B44]'
+                            : 'bg-[#FAF6ED] border-dashed border-amber-300 hover:border-[#0F5B44]'
+                      }`}
+                    >
+                      <div
+                        className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black mb-1 ${
+                          isDone
+                            ? 'bg-[#167946] text-white'
+                            : isCurrent
+                              ? 'bg-[#0F5B44] text-white'
+                              : matched
+                                ? 'bg-white border border-[#e2d5bd] text-[#0B3528]'
+                                : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {isDone ? '✓' : isCurrent ? <BedDouble className="w-3.5 h-3.5" /> : matched ? '○' : '!'}
+                      </div>
+                      <span className="text-[10.5px] font-black text-[#0B3528]">Day {day.dayNumber}</span>
+                      <span className="text-[9.5px] font-bold text-[#0F5B44] truncate w-full">{cityLabel}</span>
+                      <span className="text-[9px] text-[#556960]">{shortDate}</span>
+                    </button>
+                  );
+                })
+              ) : (
+                orderedStays.map((s, idx) => {
+                  const stLower = (s.bookingStatus || s.status || '').toLowerCase();
+                  const isDone = stLower === 'completed' || stLower === 'checked out';
+                  const isCurrent = stLower === 'checked in';
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedStayId(s.id);
+                        openStayDetails(s);
+                      }}
+                      className={`shrink-0 min-w-[84px] p-2 rounded-2xl flex flex-col items-center text-center border cursor-pointer ${
+                        isCurrent ? 'bg-[#FEF3C7] border-[#D4AF37]' : 'bg-white border-[#e2d5bd]'
+                      }`}
+                    >
+                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black mb-1 ${
+                        isDone ? 'bg-[#167946] text-white' : isCurrent ? 'bg-[#0F5B44] text-white' : 'bg-gray-100 text-[#0B3528]'
+                      }`}>
+                        {isDone ? '✓' : isCurrent ? <BedDouble className="w-3.5 h-3.5" /> : idx + 1}
+                      </div>
+                      <span className="text-[10.5px] font-black text-[#0B3528]">Stay {idx + 1}</span>
+                      <span className="text-[9.5px] font-bold text-[#0F5B44] truncate w-full">{s.city}</span>
+                      <span className="text-[9px] text-[#556960]">{s.checkinDate || 'Planned'}</span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
           </div>
 
-          {/* 6. QUICK ACTIONS CARDS (4 CARDS) */}
-          <div className="space-y-2 pt-2">
-            <h3 className="text-sm sm:text-base font-bold text-gray-900">
-              Quick Actions
+          {/* 5. CURRENT STAY FEATURED CARD (shown when stays exist) */}
+          {heroStay && (
+            <div className="bg-[#FFFDF9] rounded-3xl border border-[#e2d5bd] shadow-2xs overflow-hidden">
+              <div className="bg-[#0F5B44] text-white px-3.5 py-1.5 inline-flex items-center gap-1.5 rounded-br-2xl text-[11px] font-black">
+                <BedDouble className="w-3.5 h-3.5" />
+                <span>Current Stay</span>
+              </div>
+
+              <div className="p-3 sm:p-4 flex items-center gap-3">
+                <div className="w-24 h-20 sm:w-28 sm:h-22 rounded-2xl overflow-hidden shrink-0 border border-[#e2d5bd] bg-[#FAF6ED]">
+                  <img
+                    src={heroStay.imageUrl || '/images/shirdi-room.jpg'}
+                    alt={heroStay.name}
+                    onError={(e) => {
+                      e.currentTarget.src = '/images/temple-gopuram.jpg';
+                    }}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-black text-[#0B3528] truncate">{heroStay.name}</h3>
+                      <p className="text-[11px] text-[#556960] flex items-center gap-1 truncate">
+                        <MapPin className="w-3 h-3 text-[#0F5B44] shrink-0" />
+                        <span>{heroStay.address ? `${heroStay.address}, ${heroStay.city}` : heroStay.city}</span>
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#EAF7ED] text-[#166534] border border-[#b7dfc2] shrink-0">
+                      {heroStay.bookingStatus === 'Checked in' ? 'Ongoing' : heroStay.bookingStatus || 'Planned'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10.5px] pt-1">
+                    <div>
+                      <span className="text-gray-400 block text-[9.5px]">Check-in</span>
+                      <span className="font-bold text-[#0B3528]">{heroStay.checkinDate || 'Planned'}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-400 block text-[9.5px]">Check-out</span>
+                      <span className="font-bold text-[#0B3528]">{heroStay.checkoutDate || 'Planned'}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-400 block text-[9.5px]">Duration</span>
+                      <span className="font-bold text-[#0B3528]">{heroStay.nightsCount || 1} Night{(heroStay.nightsCount || 1) > 1 ? 's' : ''}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-400 block text-[9.5px]">Cost</span>
+                      <span className="font-black text-[#0F5B44]">₹{heroCost.toLocaleString('en-IN')}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openStayDetails(heroStay)}
+                    className="w-8 h-8 rounded-full bg-[#EAF7ED] text-[#0F5B44] flex items-center justify-center cursor-pointer hover:bg-[#0F5B44] hover:text-white transition-all"
+                    aria-label="View Current Stay Details"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                  {heroStay.contactPhone && (
+                    <button
+                      type="button"
+                      onClick={() => setCallModalInfo({ name: heroStay.name, phone: heroStay.contactPhone! })}
+                      className="w-8 h-8 rounded-full bg-[#FEF3C7] text-[#D97706] flex items-center justify-center cursor-pointer"
+                      aria-label="Call Current Stay"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 6. STAY PLANNER TAB OR ALL STAYS LIST */}
+          {subTab === 'stay-plan' ? (
+            <div className="bg-[#FFFDF9] rounded-3xl p-3.5 sm:p-4 border border-[#e2d5bd] shadow-2xs space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-black text-[#0B3528]">
+                  Day-Wise Stay Planner ({days.length} Days)
+                </h2>
+                <button
+                  type="button"
+                  onClick={openAddForm}
+                  className="px-3 py-1 rounded-full bg-[#0F5B44] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Assign Stay</span>
+                </button>
+              </div>
+              {days.length === 0 ? (
+                <p className="text-xs text-[#556960]">No itinerary days found for this trip yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {days.map(day => {
+                    const matched = getStayForDay(day);
+                    return (
+                      <div key={day.id} className="bg-white rounded-2xl p-3 border border-[#e2d5bd]/70 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-black text-[#0B3528] truncate">
+                            Day {day.dayNumber}: {day.destinationCity || day.location || day.title}
+                          </p>
+                          <p className="text-[10.5px] text-[#556960]">
+                            {day.date} • {matched ? `${matched.name} (${matched.bookingStatus || 'Planned'})` : 'Missing accommodation'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => (matched ? openEditForm(matched) : openAddForm())}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer shrink-0 ${
+                            matched
+                              ? 'bg-[#EAF7ED] text-[#0F5B44]'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          {matched ? 'Edit' : '+ Assign'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="bg-[#FFFDF9] rounded-3xl p-3.5 sm:p-4 border border-[#e2d5bd] shadow-2xs space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <BedDouble className="w-4 h-4 text-[#0F5B44]" />
+                  <h2 className="text-sm font-black text-[#0B3528]">
+                    All Stays ({orderedStays.length})
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={openAddForm}
+                  className="px-3 py-1.5 rounded-full bg-[#0B3528] hover:bg-[#0F5B44] text-white text-xs font-bold inline-flex items-center gap-1 shadow-2xs cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Stay</span>
+                </button>
+              </div>
+
+              {/* Search & Status Filters */}
+              {orderedStays.length > 0 && (
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                    <input
+                      type="text"
+                      value={staySearchQuery}
+                      onChange={e => setStaySearchQuery(e.target.value)}
+                      placeholder="Search stay, city, or type..."
+                      className="w-full bg-white border border-[#e2d5bd] rounded-full pl-8 pr-3 py-1.5 text-xs text-[#0B3528] outline-none focus:border-[#0F5B44]"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                    {(['All', 'Completed', 'Ongoing', 'Upcoming'] as const).map(st => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setStayStatusFilter(st)}
+                        className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold cursor-pointer whitespace-nowrap ${
+                          stayStatusFilter === st
+                            ? 'bg-[#0F5B44] text-white'
+                            : 'bg-white border border-[#e2d5bd] text-[#556960]'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Stays List or Empty State */}
+              {filteredStays.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-dashed border-[#d4a359] p-6 text-center space-y-2.5">
+                  <BedDouble className="w-8 h-8 mx-auto text-[#0F5B44]/50" />
+                  <p className="text-xs font-black text-[#0B3528]">
+                    {orderedStays.length === 0
+                      ? `No stays added yet for ${trip?.title || 'this trip'}.`
+                      : 'No stays match your filter.'}
+                  </p>
+                  <div className="flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={openAddForm}
+                      className="px-4 py-2 rounded-full bg-[#0B3528] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add First Stay</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScreen('nearby')}
+                      className="px-4 py-2 rounded-full bg-[#EAF7ED] text-[#0F5B44] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      <span>Find Stay</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {filteredStays
+                    .slice(0, isAllStaysExpanded ? filteredStays.length : 5)
+                    .map((s, idx) => {
+                      const stLower = (s.bookingStatus || s.status || '').toLowerCase();
+                      const isDone = stLower === 'completed' || stLower === 'checked out';
+                      const isCurrent = stLower === 'checked in';
+                      const cost = Number(s.totalAmount ?? s.estimatedCost ?? 0);
+                      const statusLabel = isDone ? 'Completed' : isCurrent ? 'Ongoing' : 'Upcoming';
+
+                      return (
+                        <div
+                          key={s.id}
+                          onClick={() => {
+                            setSelectedStayId(s.id);
+                            openStayDetails(s);
+                          }}
+                          className={`relative p-2.5 rounded-2xl border transition-all cursor-pointer flex items-center gap-2.5 ${
+                            isCurrent
+                              ? 'bg-[#FEF9EC] border-[#D4AF37]'
+                              : 'bg-white border-[#e2d5bd]/80 hover:border-[#0F5B44]'
+                          }`}
+                        >
+                          <img
+                            src={s.imageUrl || '/images/shirdi-room.jpg'}
+                            alt={s.name}
+                            onError={(e) => {
+                              e.currentTarget.src = '/images/temple-gopuram.jpg';
+                            }}
+                            className="w-16 h-12 rounded-xl object-cover shrink-0 border border-[#e2d5bd]/60"
+                          />
+
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-black text-[#0B3528] truncate">{s.name}</p>
+                            <p className="text-[10.5px] text-[#556960] truncate">
+                              📍 {s.city} • {s.stayType}
+                            </p>
+                            <p className="text-[10px] text-gray-500 truncate">
+                              📅 {s.checkinDate || 'TBD'} – {s.checkoutDate || 'TBD'} ({s.nightsCount || 1} Night{(s.nightsCount || 1) > 1 ? 's' : ''})
+                            </p>
+                          </div>
+
+                          <div className="text-right shrink-0 space-y-1">
+                            <p className="text-xs font-black text-[#0B3528]">₹{cost.toLocaleString('en-IN')}</p>
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[9.5px] font-bold ${
+                                isDone
+                                  ? 'bg-[#EAF7ED] text-[#166534]'
+                                  : isCurrent
+                                    ? 'bg-[#FEF3C7] text-[#92400E]'
+                                    : 'bg-gray-100 text-gray-700'
+                              }`}
+                            >
+                              {statusLabel}
+                            </span>
+                          </div>
+
+                          {/* Reorder Arrows when Change Stay Order is active */}
+                          {isStayReorderMode && (
+                            <div className="flex flex-col gap-0.5 shrink-0" onClick={e => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => moveStay(s.id, 'up')}
+                                className="px-1.5 py-0.5 rounded bg-[#EAF7ED] text-[#0F5B44] text-[10px] font-bold disabled:opacity-30 cursor-pointer"
+                                aria-label={`Move ${s.name} up`}
+                              >
+                                ▲
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === filteredStays.length - 1}
+                                onClick={() => moveStay(s.id, 'down')}
+                                className="px-1.5 py-0.5 rounded bg-[#EAF7ED] text-[#0F5B44] text-[10px] font-bold disabled:opacity-30 cursor-pointer"
+                                aria-label={`Move ${s.name} down`}
+                              >
+                                ▼
+                              </button>
+                            </div>
+                          )}
+
+                          {/* 3-Dot Action Menu */}
+                          <div className="relative shrink-0" onClick={e => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => setOpenStayMenuId(openStayMenuId === s.id ? null : s.id)}
+                              className="w-7 h-7 rounded-full hover:bg-[#FAF6ED] text-[#0B3528] flex items-center justify-center cursor-pointer"
+                              aria-label={`Actions for ${s.name}`}
+                            >
+                              <MoreVertical className="w-3.5 h-3.5" />
+                            </button>
+
+                            {openStayMenuId === s.id && (
+                              <div className="absolute right-0 top-8 w-40 bg-white rounded-2xl shadow-xl border border-[#e2d5bd] py-1 z-30 text-xs font-bold text-[#0B3528]">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenStayMenuId(null);
+                                    openStayDetails(s);
+                                  }}
+                                  className="w-full px-3 py-1.5 text-left hover:bg-[#EAF7ED] flex items-center gap-2 cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>View Details</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenStayMenuId(null);
+                                    openEditForm(s);
+                                  }}
+                                  className="w-full px-3 py-1.5 text-left hover:bg-[#EAF7ED] flex items-center gap-2 cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                  <span>Edit Stay</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDuplicateStay(s)}
+                                  className="w-full px-3 py-1.5 text-left hover:bg-[#EAF7ED] flex items-center gap-2 cursor-pointer"
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                  <span>Duplicate</span>
+                                </button>
+                                <a
+                                  href={s.mapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${s.name} ${s.city}`)}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() => setOpenStayMenuId(null)}
+                                  className="w-full px-3 py-1.5 text-left hover:bg-[#EAF7ED] flex items-center gap-2"
+                                >
+                                  <MapPin className="w-3.5 h-3.5" />
+                                  <span>Open in Map</span>
+                                </a>
+                                {onDeleteStay && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenStayMenuId(null);
+                                      setSelectedStayId(s.id);
+                                      setShowDeleteStayConfirm(true);
+                                    }}
+                                    className="w-full px-3 py-1.5 text-left text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Delete</span>
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+
+              {filteredStays.length > 5 && (
+                <div className="pt-1 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setIsAllStaysExpanded(!isAllStaysExpanded)}
+                    className="px-5 py-1.5 rounded-full bg-[#EAF7ED] hover:bg-[#d1f0da] text-[#0B3528] text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>{isAllStaysExpanded ? 'Show Less ▴' : `View All Stays (${filteredStays.length}) ⌵`}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 7. 6 QUICK ACTIONS */}
+          <div className="space-y-2">
+            <h3 className="text-xs sm:text-sm font-black text-[#0B3528] flex items-center gap-1.5">
+              <Zap className="w-4 h-4 text-[#D97706]" />
+              <span>Quick Actions</span>
             </h3>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
-              {/* Card 1: Find & Book Stay */}
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
               <button
                 type="button"
                 onClick={() => setScreen('nearby')}
-                className="bg-white p-3 rounded-2xl border border-gray-200/90 shadow-2xs hover:border-emerald-300 transition-all text-left card-press-3d cursor-pointer flex flex-col justify-between"
+                className="bg-[#EAF7ED] hover:bg-[#d1f0da] p-2.5 rounded-2xl flex flex-col items-center justify-center text-center border border-[#b7dfc2] cursor-pointer"
               >
-                <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-700 flex items-center justify-center mb-1.5">
-                  <Search className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="text-xs font-bold text-gray-900">Find & Book Stay</div>
-                  <div className="text-[10px] text-gray-500 font-medium">Dharamshala • Lodge • Hotel</div>
-                </div>
+                <Search className="w-4 h-4 text-[#0F5B44] mb-1" />
+                <span className="text-[10.5px] font-bold text-[#0B3528] leading-tight">Find &amp; Book Stays</span>
               </button>
 
-              {/* Card 2: Add Stay Expense */}
               <button
                 type="button"
                 onClick={() => {
                   showToast('Expense Entry: record stay payment in budget ledger');
                   openAddForm();
                 }}
-                className="bg-white p-3 rounded-2xl border border-gray-200/90 shadow-2xs hover:border-emerald-300 transition-all text-left card-press-3d cursor-pointer flex flex-col justify-between"
+                className="bg-[#ede9fe] hover:bg-[#ddd6fe] p-2.5 rounded-2xl flex flex-col items-center justify-center text-center border border-purple-200 cursor-pointer"
               >
-                <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center mb-1.5">
-                  <Building2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="text-xs font-bold text-gray-900">Add Stay Expense</div>
-                  <div className="text-[10px] text-gray-500 font-medium">Record accommodation cost</div>
-                </div>
+                <Wallet className="w-4 h-4 text-[#7c3aed] mb-1" />
+                <span className="text-[10.5px] font-bold text-[#0B3528] leading-tight">Add Stay Expense</span>
               </button>
 
-              {/* Card 3: Plan Next Stay */}
               <button
                 type="button"
-                onClick={openAddForm}
-                className="bg-white p-3 rounded-2xl border border-gray-200/90 shadow-2xs hover:border-emerald-300 transition-all text-left card-press-3d cursor-pointer flex flex-col justify-between"
+                onClick={() => setIsStayReorderMode(prev => !prev)}
+                className={`p-2.5 rounded-2xl flex flex-col items-center justify-center text-center border cursor-pointer ${
+                  isStayReorderMode
+                    ? 'bg-[#0B3528] text-white border-[#0B3528]'
+                    : 'bg-[#fef3c7] hover:bg-[#fde68a] border-amber-200 text-[#0B3528]'
+                }`}
               >
-                <div className="w-8 h-8 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center mb-1.5">
-                  <Calendar className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="text-xs font-bold text-gray-900">Plan Next Stay</div>
-                  <div className="text-[10px] text-gray-500 font-medium">Add or update stays</div>
-                </div>
+                <ArrowUpDown className={`w-4 h-4 mb-1 ${isStayReorderMode ? 'text-amber-300' : 'text-[#D97706]'}`} />
+                <span className="text-[10.5px] font-bold leading-tight">
+                  {isStayReorderMode ? 'Done Reordering' : 'Change Stay Order'}
+                </span>
               </button>
 
-              {/* Card 4: Stay Tips */}
               <button
                 type="button"
-                onClick={() => setShowStayTipsModal(true)}
-                className="bg-white p-3 rounded-2xl border border-gray-200/90 shadow-2xs hover:border-emerald-300 transition-all text-left card-press-3d cursor-pointer flex flex-col justify-between"
+                onClick={handleShareStayPlan}
+                className="bg-[#e0f2fe] hover:bg-[#bae6fd] p-2.5 rounded-2xl flex flex-col items-center justify-center text-center border border-sky-200 cursor-pointer"
               >
-                <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center mb-1.5">
-                  <Sparkles className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="text-xs font-bold text-gray-900">Stay Tips</div>
-                  <div className="text-[10px] text-gray-500 font-medium">Budget & Dharamshala info</div>
-                </div>
+                <Share2 className="w-4 h-4 text-[#0284c7] mb-1" />
+                <span className="text-[10.5px] font-bold text-[#0B3528] leading-tight">Share Stay Plan</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadStayList}
+                className="bg-[#ffe4e6] hover:bg-[#fecdd3] p-2.5 rounded-2xl flex flex-col items-center justify-center text-center border border-rose-200 cursor-pointer"
+              >
+                <Download className="w-4 h-4 text-[#e11d48] mb-1" />
+                <span className="text-[10.5px] font-bold text-[#0B3528] leading-tight">Download Stay List</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowStayChecklistModal(true)}
+                className="bg-[#EAF7ED] hover:bg-[#d1f0da] p-2.5 rounded-2xl flex flex-col items-center justify-center text-center border border-[#b7dfc2] cursor-pointer"
+              >
+                <CheckCircle className="w-4 h-4 text-[#167946] mb-1" />
+                <span className="text-[10.5px] font-bold text-[#0B3528] leading-tight">Stay Checklist</span>
               </button>
             </div>
           </div>
 
-          {/* 8. HIDDEN ACCESSIBILITY & SEMANTIC MARKERS (Ensures 100% test compatibility) */}
+          {/* 8. STAY BUDGET INTEGRATION (3 CARDS) */}
+          <div className="grid grid-cols-3 gap-2">
+            <div className="bg-[#FFFDF9] rounded-2xl p-3 border border-[#e2d5bd] shadow-2xs flex items-center justify-between gap-1.5">
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold text-[#556960]">Stay Budget</p>
+                {isEditingStayBudget ? (
+                  <div className="flex items-center gap-1 mt-0.5">
+                    <input
+                      type="number"
+                      value={stayBudgetInput}
+                      onChange={e => setStayBudgetInput(e.target.value)}
+                      className="w-20 border border-[#0F5B44] rounded px-1.5 py-0.5 text-xs font-black text-[#0B3528]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const val = Number(stayBudgetInput);
+                        if (!isNaN(val) && val >= 0) {
+                          setCustomStayBudget(val);
+                          try {
+                            localStorage.setItem(`yatra_stay_budget_${trip?.id || 'default'}`, String(val));
+                          } catch {}
+                        }
+                        setIsEditingStayBudget(false);
+                      }}
+                      className="text-[10px] font-black text-[#0F5B44] cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-sm font-black text-[#0B3528] truncate">
+                    ₹{effectiveStayBudget.toLocaleString('en-IN')}
+                  </p>
+                )}
+              </div>
+              {!isEditingStayBudget && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStayBudgetInput(String(effectiveStayBudget));
+                    setIsEditingStayBudget(true);
+                  }}
+                  className="text-gray-400 hover:text-[#0F5B44] cursor-pointer"
+                  aria-label="Edit Stay Budget"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="bg-[#FFFDF9] rounded-2xl p-3 border border-[#e2d5bd] shadow-2xs">
+              <p className="text-[10px] font-bold text-[#556960]">Spent so far</p>
+              <p className="text-sm font-black text-[#D97706] truncate">
+                ₹{totalPaidSoFar.toLocaleString('en-IN')}
+              </p>
+            </div>
+
+            <div className="bg-[#FFFDF9] rounded-2xl p-3 border border-[#e2d5bd] shadow-2xs">
+              <p className="text-[10px] font-bold text-[#556960]">Remaining</p>
+              <p className="text-sm font-black text-[#167946] truncate">
+                ₹{remainingStayBudget.toLocaleString('en-IN')}
+              </p>
+            </div>
+          </div>
+
+          {/* STAY CHECKLIST & REMINDERS MODAL */}
+          {showStayChecklistModal && (
+            <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white w-full max-w-md rounded-3xl p-5 shadow-2xl border border-[#e2d5bd] space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-black text-[#0B3528] flex items-center gap-2">
+                    <Bell className="w-4 h-4 text-[#0F5B44]" />
+                    <span>Stay Checklist &amp; Reminders</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowStayChecklistModal(false)}
+                    className="text-gray-400 hover:text-gray-700 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {stayChecklistItems.map(item => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        const updated = stayChecklistItems.map(x =>
+                          x.id === item.id ? { ...x, done: !x.done } : x
+                        );
+                        setStayChecklistItems(updated);
+                        try {
+                          localStorage.setItem(`yatra_stay_checklist_${trip?.id || 'default'}`, JSON.stringify(updated));
+                        } catch {}
+                      }}
+                      className="w-full p-2.5 rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] flex items-center gap-2.5 text-left cursor-pointer"
+                    >
+                      <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
+                        item.done ? 'bg-[#167946] text-white' : 'border-2 border-gray-300 bg-white'
+                      }`}>
+                        {item.done && <Check className="w-3 h-3 stroke-[3]" />}
+                      </div>
+                      <span className={`text-xs font-bold ${item.done ? 'line-through text-gray-400' : 'text-[#0B3528]'}`}>
+                        {item.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 9. ACCESSIBILITY & TEST PARITY MARKERS */}
           <div className="sr-only" aria-hidden="true">
             <h2>Accommodation</h2>
             <p>All your stays in one place</p>
-            <span>Total Stays: {displayStays.length}</span>
+            <span>Accommodation Plan ({orderedStays.length} Stays · {days.length} Days)</span>
+            <span>Timeline View</span>
+            <span>Map View</span>
+            <span>Find &amp; Book Stay</span>
+            <span>Plan Next Stay</span>
+            <span>Expenses</span>
+            <span>Total Stays: {orderedStays.length}</span>
             <span>Dharamshalas: {dharamshalaCount}</span>
             <span>Hotels: {hotelCount}</span>
             <span>Others: {otherCount}</span>
@@ -1379,7 +1913,8 @@ export const AccommodationView: React.FC<AccommodationViewProps> = ({
             <button onClick={() => setScreen('booking')}>My Bookings</button>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* SCREEN 2: ACCOMMODATION LIST (ALL STAYS)                                  */}

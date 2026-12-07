@@ -14,7 +14,7 @@ export const YatraTopBar: React.FC<YatraTopBarProps> = ({
   onOpenProfile,
   onOpenNotifications,
 }) => {
-  const [userAvatar, setUserAvatar] = useState<string>('/images/flow/user-avatar.jpg');
+  const [userAvatar, setUserAvatar] = useState<string>('/images/flow/user-avatar-hq.jpg');
 
   useEffect(() => {
     const loadAvatar = () => {

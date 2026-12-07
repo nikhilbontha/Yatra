@@ -602,7 +602,17 @@ export async function safeInitialCloudImport(
   userId: string,
   tripId: string
 ): Promise<{ importedCount: number; message: string }> {
+  if (!tripId) {
+    return { importedCount: 0, message: 'No trip selected for import' };
+  }
   const local = await getFullTripData(tripId);
+  if (!local.trip) {
+    return { importedCount: 0, message: 'Local trip not found' };
+  }
+  // Never import a trip belonging to another user or default-user seed into a new user's cloud account
+  if (local.trip.userId && local.trip.userId !== userId) {
+    return { importedCount: 0, message: 'Skipped import for non-owned local trip' };
+  }
   let importedCount = 0;
 
   // 1. Check if the parent trip row exists in Supabase
@@ -638,6 +648,10 @@ export async function safeInitialCloudImport(
 
   const { error: tripUpsertError } = await client.from('trips').upsert(tripPayload, { onConflict: 'id' });
   if (tripUpsertError) {
+    if (tripUpsertError.code === '42501') {
+      console.warn('Skipped cloud import for protected trip ID:', tripId, tripUpsertError.message);
+      return { importedCount: 0, message: 'Skipped cloud import for protected trip ID' };
+    }
     throw new Error(`Cloud sync error on 'trips': ${tripUpsertError.message} (Code: ${tripUpsertError.code})`);
   }
   importedCount++;
@@ -1058,6 +1072,17 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
 
     // 4. Initial Import check:
     // Check whether the trip or any child tables need initial cloud synchronization
+    if (!tripId) {
+      return {
+        status: 'synced',
+        pendingCount,
+        syncedCount,
+        conflicts: [],
+        lastSyncedAt: new Date().toISOString(),
+        message: 'Cloud account connected (no trips yet)',
+      };
+    }
+
     const local = await getFullTripData(tripId);
     let missingCheck: MissingCloudRecordsCheck;
     try {

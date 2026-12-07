@@ -1,0 +1,3337 @@
+[
+  {
+    "id": "ap",
+    "name": "Andhra Pradesh",
+    "hindiName": "आंध्र प्रदेश",
+    "capital": "Amaravati",
+    "type": "State",
+    "region": "South",
+    "districtsCount": 28,
+    "centroid": {
+      "lat": 15.9129,
+      "lng": 79.74
+    },
+    "bbox": [
+      76.7652,
+      12.6223,
+      84.7686,
+      19.1655
+    ],
+    "officialLanguages": [
+      "Telugu",
+      "English",
+      "Urdu"
+    ],
+    "tourismWebsite": "https://tourism.ap.gov.in",
+    "description": "Bay of Bengal coastline, sacred Tirumala Venkateswara, Mallikarjuna Jyotirlinga in Srisailam, Buddhist heritage, and fertile Godavari-Krishna deltas.",
+    "topAttractions": [
+      "Tirupati Balaji (Tirumala)",
+      "Mallikarjuna Jyotirlinga (Srisailam)",
+      "Amaravati Buddhist Stupa",
+      "Lepakshi Veerabhadra Temple",
+      "Araku Valley & Borra Caves",
+      "Gandikota Grand Canyon",
+      "Belum Caves",
+      "Visakhapatnam RK Beach"
+    ],
+    "famousFor": [
+      "Tirupati Laddu",
+      "Kalamkari Textiles",
+      "Kuchipudi Dance",
+      "Kondapalli Toys",
+      "Spicy Andhra Meals"
+    ],
+    "popularCategories": [
+      "Jyotirlingas",
+      "Temples",
+      "Pilgrimage",
+      "Heritage",
+      "Nature",
+      "Beaches",
+      "Hill Stations"
+    ],
+    "cuisine": {
+      "signature": [
+        "Andhra Meals with Pappu",
+        "Pulihora",
+        "Gongura Pachadi",
+        "Gongura Mutton",
+        "Pesarattu Upma"
+      ],
+      "snacks": [
+        "Mirchi Bajji",
+        "Punugulu",
+        "Chekkalu"
+      ],
+      "sweets": [
+        "Tirupati Laddu",
+        "Pootharekulu",
+        "Kakinada Khaja",
+        "Bandar Laddu"
+      ],
+      "beverages": [
+        "Sugandhi Soda",
+        "Filter Coffee",
+        "Majjiga"
+      ]
+    },
+    "transport": {
+      "air": "Visakhapatnam (VTZ), Vijayawada (VGA), Tirupati (TIR), Rajahmundry (RJA), Kadapa (CDP), Kurnool (KJB).",
+      "rail": "Major rail junctions at Vijayawada (BZA), Visakhapatnam, Guntur, Tirupati (TPTY), Renigunta.",
+      "road": "NH 16 Golden Quadrilateral, NH 44 corridor, APSRTC bus network.",
+      "local": "APSRTC city buses, auto-rickshaws, harbor ferries, ropeways in Srisailam."
+    },
+    "stays": {
+      "government": "APTDC Haritha Resorts at Tirupati, Araku, Gandikota, Srisailam, Horsley Hills.",
+      "trusts": "TTD Choultries in Tirupati; Srisailam Devasthanam cottages.",
+      "luxury": "Novotel Visakhapatnam, Gateway Hotel Vijayawada, Taj Tirupati."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (pleasant coastal and hill weather; winter pilgrimage season).",
+      "weather": "Tropical maritime climate; hot summers (April-June), southwest monsoon (July-Sept).",
+      "permits": "Online booking required for Tirumala Special Entry Darshan and Srisailam Sparsha Darshan.",
+      "dressCode": "Traditional modest attire mandatory at Tirumala and Srisailam."
+    },
+    "destinationsCount": 59
+  },
+  {
+    "id": "ar",
+    "name": "Arunachal Pradesh",
+    "hindiName": "अरुणाचल प्रदेश",
+    "capital": "Itanagar",
+    "type": "State",
+    "region": "North-East",
+    "districtsCount": 28,
+    "centroid": {
+      "lat": 28.218,
+      "lng": 94.7278
+    },
+    "bbox": [
+      91.5514,
+      26.6494,
+      97.4153,
+      29.4614
+    ],
+    "officialLanguages": [
+      "English",
+      "Hindi",
+      "Nyishi",
+      "Adi",
+      "Monpa"
+    ],
+    "tourismWebsite": "https://arunachaltourism.com",
+    "description": "Land of the Dawn-Lit Mountains: snow-crested Eastern Himalayan ridges, ancient Monpa monasteries, subtropical rainforests, and vibrant tribal heritage.",
+    "topAttractions": [
+      "Tawang Monastery",
+      "Sela Pass & Sela Lake",
+      "Ziro Valley",
+      "Namdapha National Park",
+      "Mechuka Valley",
+      "Bomdila Monastery",
+      "Dirang Dzong",
+      "Ita Fort Itanagar"
+    ],
+    "famousFor": [
+      "Thangka Painting",
+      "Monpa Wood Carvings",
+      "Apatani Bamboo Crafts",
+      "Handloom Shawls",
+      "Losar Festival"
+    ],
+    "popularCategories": [
+      "Hill Stations",
+      "Heritage",
+      "Pilgrimage",
+      "Wildlife",
+      "Nature"
+    ],
+    "cuisine": {
+      "signature": [
+        "Thukpa & Gyapa Khazi",
+        "Pika Pila",
+        "Lukter",
+        "Chura Sabji"
+      ],
+      "snacks": [
+        "Steamed Momos",
+        "Khapse",
+        "Boiled Rice Cakes"
+      ],
+      "sweets": [
+        "Sweet Rice Wine Puddings",
+        "Local Cane Sugar Treats"
+      ],
+      "beverages": [
+        "Apong (Rice Beer)",
+        "Butter Salted Tea (Po Cha)"
+      ]
+    },
+    "transport": {
+      "air": "Donyi Polo Airport Itanagar (HGI); gateway airports at Dibrugarh (DIB) and Guwahati (GAU).",
+      "rail": "Naharlagun Railway Station (NHLN) near Itanagar.",
+      "road": "Trans-Arunachal Highway (NH 13), NH 15, Bhalukpong-Bomdila-Tawang road.",
+      "local": "Shared Tata Sumos, APST buses, 4WD mountain taxis."
+    },
+    "stays": {
+      "government": "Arunachal Tourism Tourist Lodges in Bomdila, Dirang, Tawang, Ziro.",
+      "homestays": "Verified Monpa and Apatani community homestays in Ziro, Mechuka, Dirang.",
+      "luxury": "Vivanta Itanagar, Denzong Leisure Tawang."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to April (clear blue skies; snow in Tawang Dec-Feb).",
+      "weather": "Alpine mountain climate in western highlands; humid subtropical in foothills.",
+      "permits": "Inner Line Permit (ILP) mandatory for all Indian domestic tourists; PAP for foreigners.",
+      "dressCode": "Modest attire in monasteries; warm woollens essential Oct-Apr."
+    },
+    "destinationsCount": 62
+  },
+  {
+    "id": "as",
+    "name": "Assam",
+    "hindiName": "असम",
+    "capital": "Dispur (Guwahati)",
+    "type": "State",
+    "region": "North-East",
+    "districtsCount": 35,
+    "centroid": {
+      "lat": 26.2006,
+      "lng": 92.9376
+    },
+    "bbox": [
+      89.7051,
+      24.1343,
+      96.0133,
+      27.972
+    ],
+    "officialLanguages": [
+      "Assamese",
+      "Boro",
+      "Bengali"
+    ],
+    "tourismWebsite": "https://tourism.assam.gov.in",
+    "description": "The emerald Brahmaputra Valley, home of the Great Indian One-Horned Rhinoceros at Kaziranga, sacred Kamakhya Devi Shakti Peeth, and vast orthodox tea estates.",
+    "topAttractions": [
+      "Kaziranga National Park",
+      "Kamakhya Devi Temple",
+      "Majuli Island",
+      "Manas National Park",
+      "Sivasagar Rang Ghar",
+      "Pobitora Wildlife Sanctuary",
+      "Hajo Pilgrimage Center",
+      "Sualkuchi Silk Village"
+    ],
+    "famousFor": [
+      "Muga & Eri Silk",
+      "Assam Tea",
+      "Bihu Dance",
+      "One-Horned Rhino",
+      "Bell Metal Crafts"
+    ],
+    "popularCategories": [
+      "Wildlife",
+      "Pilgrimage",
+      "Heritage",
+      "Nature",
+      "Cultural"
+    ],
+    "cuisine": {
+      "signature": [
+        "Khar",
+        "Masor Tenga",
+        "Kaji Nemu Duck Curry",
+        "Aloo Pitika"
+      ],
+      "snacks": [
+        "Til Pitha",
+        "Ghila Pitha",
+        "Jolpan with Curd & Jaggery"
+      ],
+      "sweets": [
+        "Narikol Laru",
+        "Tekeli Pitha"
+      ],
+      "beverages": [
+        "Assam CTC Milk Tea",
+        "Orthodox Black Tea",
+        "Laopani"
+      ]
+    },
+    "transport": {
+      "air": "Lokpriya Gopinath Bordoloi International Guwahati (GAU), Dibrugarh (DIB), Silchar (IXS), Jorhat (JRH).",
+      "rail": "Guwahati (GHY), Kamakhya, Rangiya, Lumding, Dibrugarh.",
+      "road": "NH 27 East-West corridor, NH 37 connecting Brahmaputra valley.",
+      "local": "Brahmaputra ferries to Majuli and Umananda, ASTC buses, auto-rickshaws."
+    },
+    "stays": {
+      "government": "Prashanti Tourist Lodges by ATDC at Kaziranga, Guwahati, Sivasagar.",
+      "teaStays": "Heritage Tea Bungalows in Jorhat, Dibrugarh, Tezpur.",
+      "wildlife": "Diphlu River Lodge, IORA The Retreat Kaziranga."
+    },
+    "practicalGuide": {
+      "bestSeason": "November to April (Kaziranga safaris active; Bihu in Jan & Apr).",
+      "weather": "Subtropical monsoon; monsoon flooding June-Sept closes national parks.",
+      "permits": "No inner-line permit needed for Assam; safari permits via Forest Dept.",
+      "dressCode": "Modest attire at Kamakhya; neutral colors for wildlife safaris."
+    },
+    "destinationsCount": 14
+  },
+  {
+    "id": "br",
+    "name": "Bihar",
+    "hindiName": "बिहार",
+    "capital": "Patna",
+    "type": "State",
+    "region": "East",
+    "districtsCount": 38,
+    "centroid": {
+      "lat": 25.0961,
+      "lng": 85.3131
+    },
+    "bbox": [
+      83.3279,
+      24.2632,
+      88.2955,
+      27.5209
+    ],
+    "officialLanguages": [
+      "Hindi",
+      "Urdu",
+      "Bhojpuri",
+      "Maithili",
+      "Magahi"
+    ],
+    "tourismWebsite": "https://tourism.bihar.gov.in",
+    "description": "Cradle of ancient Indian empires, birthplace of Buddhism and Jainism, where the Buddha attained Enlightenment under the Bodhi Tree at Bodh Gaya, and home to ancient Nalanda.",
+    "topAttractions": [
+      "Mahabodhi Temple & Bodhi Tree",
+      "Nalanda Ancient University",
+      "Rajgir Vulture Peak & Shanti Stupa",
+      "Vishnupad Temple Gaya",
+      "Vaishali Ashokan Pillar",
+      "Vikramshila Ancient University",
+      "Barabar Rock-Cut Caves",
+      "Kesariya Stupa"
+    ],
+    "famousFor": [
+      "Madhubani Painting",
+      "Sujani Embroidery",
+      "Sikki Grass Crafts",
+      "Chhath Puja",
+      "Buddhist Heritage Circuit"
+    ],
+    "popularCategories": [
+      "Pilgrimage",
+      "Heritage",
+      "Temples",
+      "Wildlife",
+      "Cultural"
+    ],
+    "cuisine": {
+      "signature": [
+        "Litti Chokha",
+        "Sattu Paratha",
+        "Dal Pitha",
+        "Bihari Mutton Curry"
+      ],
+      "snacks": [
+        "Chana Ghugni",
+        "Kachori Jalebi",
+        "Jhalmuri"
+      ],
+      "sweets": [
+        "Tilkut (Gaya)",
+        "Khaja (Silao GI Tag)",
+        "Anarsa",
+        "Thekua"
+      ],
+      "beverages": [
+        "Sattu Sharbat",
+        "Bael Sharbat",
+        "Aam Panna"
+      ]
+    },
+    "transport": {
+      "air": "Jay Prakash Narayan Airport Patna (PAT), Gaya International Airport (GAY).",
+      "rail": "East Central Railway HQ at Hajipur; Patna Junction (PNBE), Gaya Junction (GAYA), Rajgir.",
+      "road": "NH 19 (GT Road), NH 31, NH 22, BSRTC buses.",
+      "local": "Auto-rickshaws, e-rickshaws, Rajgir ropeway, local cabs."
+    },
+    "stays": {
+      "government": "BSTDC Tourist Bungalows (Kautilya Vihar Patna, Siddhartha Vihar Bodh Gaya).",
+      "monasteries": "International Buddhist Monasteries (Thai, Japanese, Tibetan) in Bodh Gaya.",
+      "luxury": "The Royal Residency Bodh Gaya, Maurya Hotel Patna, Lemon Tree Premier Patna."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (cool pleasant winter; Buddhist prayer festivals in Bodh Gaya).",
+      "weather": "Continental subtropical; hot summers (Apr-Jun), mild winters (Dec-Jan).",
+      "permits": "No domestic permits required. Standard Indian visa for international visitors.",
+      "dressCode": "Footwear removal at Mahabodhi, Nalanda, and Vishnupad; modest attire."
+    },
+    "destinationsCount": 84
+  },
+  {
+    "id": "cg",
+    "name": "Chhattisgarh",
+    "hindiName": "छत्तीसगढ़",
+    "capital": "Raipur",
+    "type": "State",
+    "region": "Central",
+    "districtsCount": 33,
+    "centroid": {
+      "lat": 21.2787,
+      "lng": 81.8661
+    },
+    "bbox": [
+      80.2494,
+      17.7901,
+      84.3932,
+      24.1005
+    ],
+    "officialLanguages": [
+      "Chhattisgarhi",
+      "Hindi"
+    ],
+    "tourismWebsite": "https://tourism.cgstate.gov.in",
+    "description": "The green heart of India: spectacular horseshoe cascades at Chitrakote, subterranean limestone caverns in Kanger Valley, tribal Bastar crafts, and ancient Nagara temples.",
+    "topAttractions": [
+      "Chitrakote Falls",
+      "Tirathgarh Tiered Falls",
+      "Kanger Valley & Kotumsar Caves",
+      "Sirpur Archaeological Complex",
+      "Bhoramdeo Temple",
+      "Mainpat Hill Station",
+      "Bastar Cultural Hub",
+      "Danteshwari Temple Dantewada"
+    ],
+    "famousFor": [
+      "Dhokra Bell Metal",
+      "Bastar Wood Carvings",
+      "Kosa Silk Sarees",
+      "Tribal Terracotta",
+      "Bamboo Art"
+    ],
+    "popularCategories": [
+      "Waterfalls",
+      "Wildlife",
+      "Heritage",
+      "Temples",
+      "Cultural",
+      "Nature"
+    ],
+    "cuisine": {
+      "signature": [
+        "Fara / Muthia",
+        "Chila",
+        "Bafauri",
+        "Aamat Bastar Soup"
+      ],
+      "snacks": [
+        "Bara",
+        "Chousela",
+        "Dubki Kadhi"
+      ],
+      "sweets": [
+        "Dehrori",
+        "Khurmi"
+      ],
+      "beverages": [
+        "Mahua Drink",
+        "Landa (Rice brew)",
+        "Spiced Buttermilk"
+      ]
+    },
+    "transport": {
+      "air": "Swami Vivekananda Airport Raipur (RPR) with flights to Delhi, Mumbai, Bengaluru, Hyderabad, Kolkata.",
+      "rail": "Raipur (R), Durg (DURG), Bilaspur (BSP), Jagdalpur (JDB).",
+      "road": "NH 30 Raipur-Jagdalpur corridor, NH 53, NH 130.",
+      "local": "State transport buses, private taxis to Bastar waterfalls, boat safaris below Chitrakote."
+    },
+    "stays": {
+      "government": "Dandami Luxury Resort Chitrakote, Kanger Valley Jungle Resort.",
+      "heritage": "Kanker Palace Heritage Homestay, Bastar Jungle Camps.",
+      "luxury": "Courtyard by Marriott Raipur, Sayaji Raipur, Mayfair Lake Resort."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (waterfalls flow in full post-monsoon glory; Bastar Dussehra in Oct).",
+      "weather": "Tropical wet-and-dry; monsoon July-Sept swells Indravati river; pleasant winters.",
+      "permits": "No permits needed. Local forest guides recommended for Kotumsar caves.",
+      "dressCode": "Sturdy trekking footwear for caves; modest attire at Danteshwari and Bhoramdeo shrines."
+    },
+    "destinationsCount": 77
+  },
+  {
+    "id": "ga",
+    "name": "Goa",
+    "hindiName": "गोवा",
+    "capital": "Panaji",
+    "type": "State",
+    "region": "West",
+    "districtsCount": 3,
+    "centroid": {
+      "lat": 15.2993,
+      "lng": 74.124
+    },
+    "bbox": [
+      73.6757,
+      14.896,
+      74.3356,
+      15.7996
+    ],
+    "officialLanguages": [
+      "Konkani",
+      "Marathi",
+      "English"
+    ],
+    "tourismWebsite": "https://goatourism.gov.in",
+    "description": "Sun-drenched Konkan coastline, UNESCO Baroque churches of Old Goa, pastel Latin quarters of Fontainhas, thundering Dudhsagar Falls, ancient Kadamba temples, and Goa's newest hinterland district of Kushavati.",
+    "topAttractions": [
+      "Basilica of Bom Jesus & Se Cathedral (UNESCO)",
+      "Dudhsagar Waterfalls (Sea of Milk)",
+      "Fort Aguada & 1864 Portuguese Lighthouse",
+      "Palolem Crescent Beach & Bay",
+      "Fontainhas Latin Quarter",
+      "Shri Mangueshi Temple (Priol)",
+      "Tambdi Surla 12th-Century Kadamba Temple",
+      "Nanda Lake Ramsar Wetland Sanctuary"
+    ],
+    "famousFor": [
+      "Cashew Feni",
+      "Portuguese Azulejos",
+      "Carnaval",
+      "Konkani Music",
+      "Water Sports"
+    ],
+    "popularCategories": [
+      "Beaches",
+      "Heritage",
+      "Waterfalls",
+      "Temples",
+      "Food",
+      "Nature"
+    ],
+    "cuisine": {
+      "signature": [
+        "Goan Fish Curry Rice",
+        "Prawn Balchão",
+        "Pork Vindaloo",
+        "Chicken Xacuti"
+      ],
+      "snacks": [
+        "Choriz Pao",
+        "Fish Cutlets",
+        "Poi Bread"
+      ],
+      "sweets": [
+        "Bebinca",
+        "Dodol",
+        "Serradura"
+      ],
+      "beverages": [
+        "Cashew / Palm Feni",
+        "Sol Kadi",
+        "King's Beer"
+      ]
+    },
+    "transport": {
+      "air": "Dabolim International (GOI) in South Goa; Manohar International Mopa (GOX) in North Goa.",
+      "rail": "Konkan Railway stops at Madgaon (MAO), Thivim (THVM), Karmali (KRMI).",
+      "road": "NH 66 Mumbai-Goa highway, KTCL buses.",
+      "local": "Piloted motorcycle taxis, self-drive rentals, Mandovi/Zuari river passenger ferries."
+    },
+    "stays": {
+      "government": "GTDC Residency network across Panaji, Calangute, Miramar, Old Goa, Colva.",
+      "heritage": "Preserved Indo-Portuguese palacios (Siolim House, Vivenda dos Palhacos).",
+      "resorts": "Taj Exotica Benaulim, W Goa Vagator, Alila Diwa Majorda, ITC Grand Goa."
+    },
+    "practicalGuide": {
+      "bestSeason": "November to February (sunny dry beach weather, Christmas and New Year festivals).",
+      "weather": "Coastal tropical; heavy monsoon June-Sept (spectacular for Dudhsagar and spice trails).",
+      "permits": "No permits needed. Watersports operate Oct-May depending on sea conditions.",
+      "dressCode": "Beachwear on beaches; modest attire covering shoulders/legs inside churches & temples."
+    },
+    "destinationsCount": 38
+  },
+  {
+    "id": "gj",
+    "name": "Gujarat",
+    "hindiName": "गुजरात",
+    "capital": "Gandhinagar",
+    "type": "State",
+    "region": "West",
+    "districtsCount": 34,
+    "centroid": {
+      "lat": 22.2587,
+      "lng": 71.1924
+    },
+    "bbox": [
+      68.1926,
+      20.1222,
+      74.4766,
+      24.7085
+    ],
+    "officialLanguages": [
+      "Gujarati",
+      "Hindi"
+    ],
+    "tourismWebsite": "https://gujarattourism.com",
+    "description": "Sacred realm of Somnath and Dwarka, the white salt desert of the Rann of Kutch, Asiatic lions in Gir National Park, and the world's tallest monument, the Statue of Unity.",
+    "topAttractions": [
+      "Somnath Jyotirlinga (Prabhas Patan)",
+      "Dwarkadhish Mandir (Dwarka)",
+      "Nageshwar Jyotirlinga",
+      "Statue of Unity (182m)",
+      "Great Rann of Kutch (White Desert)",
+      "Gir National Park (Asiatic Lions)",
+      "Modhera Sun Temple",
+      "Rani ki Vav Stepwell (UNESCO)"
+    ],
+    "famousFor": [
+      "Garba & Navratri",
+      "Bandhani & Patola Textiles",
+      "Asiatic Lions",
+      "Rann Utsav",
+      "Jain Marble Architecture"
+    ],
+    "popularCategories": [
+      "Jyotirlingas",
+      "Char Dhams",
+      "Wildlife",
+      "Heritage",
+      "Pilgrimage",
+      "Nature"
+    ],
+    "cuisine": {
+      "signature": [
+        "Gujarati Thali with Dal & Kadhi",
+        "Undhiyu",
+        "Sev Tameta",
+        "Kathiawadi Baingan Bharta"
+      ],
+      "snacks": [
+        "Dhokla",
+        "Khandvi",
+        "Thepla",
+        "Fafda Jalebi",
+        "Khaman"
+      ],
+      "sweets": [
+        "Shrikhand",
+        "Mohanthal",
+        "Basundi",
+        "Ghari"
+      ],
+      "beverages": [
+        "Chaas (Spiced Buttermilk)",
+        "Masala Soda",
+        "Jigarthanda"
+      ]
+    },
+    "transport": {
+      "air": "Sardar Vallabhbhai Patel International Ahmedabad (AMD), Surat (STV), Vadodara (BDQ), Rajkot (Hirasar), Bhavnagar (BHU), Jamnagar (JGA).",
+      "rail": "Western Railway corridor; Ahmedabad Junction (ADI), Vadodara (BRC), Surat, Rajkot, Dwarka, Veraval.",
+      "road": "NE-1 Ahmedabad-Vadodara Expressway, NH 48, GSRTC bus network.",
+      "local": "Ahmedabad Metro, BRTS, auto-rickshaws, battery carts at Statue of Unity."
+    },
+    "stays": {
+      "government": "Toran Hotels by Gujarat Tourism at Somnath, Dwarka, Saputara, Junagadh.",
+      "tents": "Tent City Rann Utsav Dhordo; Tent City Narmada at Statue of Unity.",
+      "luxury": "The Leela Gandhinagar, Taj Skyline Ahmedabad, Woods at Sasan Gir."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (Rann Utsav white desert active Nov-Feb; pleasant pilgrimage weather).",
+      "weather": "Semi-arid to arid; very hot summers (Apr-Jun); dry pleasant winters.",
+      "permits": "Permit required for Rann of Kutch border area (issued online or at Bhirandiyara checkpoint); Gir lion safari permits online.",
+      "dressCode": "Traditional respectful attire at Somnath and Dwarkadhish; light layers for desert nights."
+    }
+  },
+  {
+    "id": "hr",
+    "name": "Haryana",
+    "hindiName": "हरियाणा",
+    "capital": "Chandigarh",
+    "type": "State",
+    "region": "North",
+    "districtsCount": 22,
+    "centroid": {
+      "lat": 29.0588,
+      "lng": 76.0856
+    },
+    "bbox": [
+      74.4746,
+      27.6515,
+      77.6051,
+      30.9267
+    ],
+    "officialLanguages": [
+      "Hindi",
+      "Haryanvi",
+      "Punjabi"
+    ],
+    "tourismWebsite": "https://haryanatourism.gov.in",
+    "description": "Ancient land of the Mahabharata and Gita at Kurukshetra, historic battlefields of Panipat, migratory bird sanctuaries at Sultanpur, and the tranquil Morni Hills.",
+    "topAttractions": [
+      "Brahma Sarovar Kurukshetra",
+      "Jyotisar (Birthplace of Bhagavad Gita)",
+      "Panipat Battle Memorial & Kabuli Bagh",
+      "Sultanpur National Park (Bird Sanctuary)",
+      "Morni Hills & Tikkar Taal",
+      "Surajkund Crafts Fairground",
+      "Pinjore Yadavindra Gardens",
+      "Rakhigarhi Indus Valley Archaeological Site"
+    ],
+    "famousFor": [
+      "Surajkund International Crafts Mela",
+      "Dairy & Murrah Buffaloes",
+      "Phulkari Weaving",
+      "Wrestling & Sports Culture"
+    ],
+    "popularCategories": [
+      "Pilgrimage",
+      "Heritage",
+      "Wildlife",
+      "Nature",
+      "Cultural"
+    ],
+    "cuisine": {
+      "signature": [
+        "Bajra Khichdi with Ghee",
+        "Besan Masala Roti",
+        "Hara Choliya Sabzi",
+        "Kadhi Pakora"
+      ],
+      "snacks": [
+        "Bathua Raita with Poori",
+        "Ghevar",
+        "Kachori"
+      ],
+      "sweets": [
+        "Gond Ke Laddu",
+        "Alwar Ka Mawa (Regional)",
+        "Meethe Chawal"
+      ],
+      "beverages": [
+        "Fresh Lassi",
+        "Kachi Lassi",
+        "Chaas with roasted cumin"
+      ]
+    },
+    "transport": {
+      "air": "Indira Gandhi International Delhi (DEL) serves NCR Haryana (Gurugram/Faridabad); Shaheed Bhagat Singh Chandigarh (IXC) serves northern Haryana.",
+      "rail": "Northern Railway hubs at Ambala Cantt (UMB), Panipat, Kurukshetra, Rohtak, Rewari.",
+      "road": "NH 44 (GT Road), Kundli-Manesar-Palwal (KMP) Expressway, Haryana Roadways fleet.",
+      "local": "Gurugram Rapid Metro, Delhi Metro yellow/violet lines, e-rickshaws, cabs."
+    },
+    "stays": {
+      "government": "Haryana Tourism Highway Resorts (Kingfisher Ambala, Skylark Panipat, Parakeet Pipli, Surajkund Lake View).",
+      "heritage": "Pataudi Palace, Heritage Transport Museum Resort, Ramgarh Fort.",
+      "luxury": "The Oberoi Gurugram, Trident Gurugram, ITC Grand Bharat."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (Surajkund Mela in Feb; winter migratory birds at Sultanpur).",
+      "weather": "Continental climate with hot summers and chilly winter foggy mornings.",
+      "permits": "No permits needed. Bird sanctuary open Oct-Apr.",
+      "dressCode": "Respectful modest attire at Brahma Sarovar and Jyotisar shrines."
+    }
+  },
+  {
+    "id": "hp",
+    "name": "Himachal Pradesh",
+    "hindiName": "हिमाचल प्रदेश",
+    "capital": "Shimla",
+    "type": "State",
+    "region": "North",
+    "districtsCount": 12,
+    "centroid": {
+      "lat": 31.1048,
+      "lng": 77.1734
+    },
+    "bbox": [
+      75.5936,
+      30.3796,
+      79.0119,
+      33.2531
+    ],
+    "officialLanguages": [
+      "Hindi",
+      "Pahari",
+      "Kangri"
+    ],
+    "tourismWebsite": "https://himachaltourism.gov.in",
+    "description": "Devbhoomi of snow-clad peaks, colonial hill retreats, Tibetan monasteries of Dharamshala, high-altitude desert landscapes of Spiti, and apple valleys.",
+    "topAttractions": [
+      "Shimla Mall Road & Jakhu Temple",
+      "Manali & Solang Valley",
+      "Dharamshala & McLeod Ganj (Dalai Lama Temple)",
+      "Spiti Valley & Key Monastery",
+      "Kullu Valley & Great Himalayan National Park",
+      "Dalhousie & Khajjiar (Mini Switzerland)",
+      "Kalka-Shimla Toy Train (UNESCO)",
+      "Bir Billing (Paragliding Capital)"
+    ],
+    "famousFor": [
+      "Himachali Shawls (Kullu/Chamba)",
+      "Chamba Rumal",
+      "Kinnauri Apples",
+      "Woodcraft",
+      "Trekking Trails"
+    ],
+    "popularCategories": [
+      "Hill Stations",
+      "Pilgrimage",
+      "Adventure",
+      "Heritage",
+      "Nature"
+    ],
+    "cuisine": {
+      "signature": [
+        "Siddu (Steamed wheat bun with walnut/dal filling)",
+        "Himachali Dham (Festive feast)",
+        "Madra (Chickpeas in yogurt gravy)",
+        "Chha Gosht"
+      ],
+      "snacks": [
+        "Babru (Stuffed kachori)",
+        "Bhey (Spiced lotus stem)",
+        "Patande"
+      ],
+      "sweets": [
+        "Mittha (Sweetened saffron rice with dry fruits)",
+        "Aktori"
+      ],
+      "beverages": [
+        "Kangra Green Tea",
+        "Rhododendron (Buransh) Juice",
+        "Apple Cider"
+      ]
+    },
+    "transport": {
+      "air": "Jubarhatti Shimla (SLV), Bhuntar Kullu (KUU), Gaggal Kangra/Dharamshala (DHM).",
+      "rail": "Kalka-Shimla UNESCO Narrow-Gauge Railway; Pathankot-Jogindernagar line; broad gauge railhead at Chandigarh/Una.",
+      "road": "NH 5, NH 3 (Kiratpur-Manali 4-lane expressway through Atal Tunnel to Lahaul), HRTC bus network.",
+      "local": "HRTC local buses, mountain taxi unions, ropeways in Shimla, Solang, and Dharamshala."
+    },
+    "stays": {
+      "government": "HPTDC Hotels across Shimla (Peterhoff), Manali (Rohtang Manalsu), Dharamshala (Dhauladhar).",
+      "heritage": "Wildflower Hall Shimla, Woodville Palace, Taragarh Palace Kangra.",
+      "luxury": "The Oberoi Cecil Shimla, Span Resort & Spa Manali, Hyatt Regency Dharamshala."
+    },
+    "practicalGuide": {
+      "bestSeason": "March to June (pleasant summer escape); December to February (snow sports in Manali/Shimla); July-Sept monsoon requires landslide caution.",
+      "weather": "Alpine mountain; heavy snowfall in higher reaches Dec-Feb; cool summers (15°C - 25°C).",
+      "permits": "Inner Line Permit required for foreign nationals visiting parts of Kinnaur and Spiti near Tibet border; Atal Tunnel open year-round.",
+      "dressCode": "Warm woollens essential Oct-Apr; layered clothing for high-altitude treks."
+    }
+  },
+  {
+    "id": "jh",
+    "name": "Jharkhand",
+    "hindiName": "झारखंड",
+    "capital": "Ranchi",
+    "type": "State",
+    "region": "East",
+    "districtsCount": 24,
+    "centroid": {
+      "lat": 23.6102,
+      "lng": 85.2799
+    },
+    "bbox": [
+      83.3313,
+      21.9708,
+      87.9786,
+      25.3444
+    ],
+    "officialLanguages": [
+      "Hindi",
+      "Santhali",
+      "Khortha",
+      "Nagpuri",
+      "Bhojpuri"
+    ],
+    "tourismWebsite": "https://tourism.jharkhand.gov.in",
+    "description": "Land of forests and mineral wealth, sacred Baidyanath Jyotirlinga at Deoghar, highest Jain pilgrimage summit at Shikharji Parasnath, and cascading waterfalls.",
+    "topAttractions": [
+      "Baidyanath Jyotirlinga (Deoghar)",
+      "Shikharji Parasnath Hill (Highest Peak in Jharkhand)",
+      "Hundru Falls (Subarnarekha River)",
+      "Dassam Falls & Jonha Falls",
+      "Betla National Park (Palamu Tiger Reserve)",
+      "Netarhat (Queen of Chotanagpur)",
+      "Maluti Terracotta Temples",
+      "Rajrappa Chhinnamasta Temple"
+    ],
+    "famousFor": [
+      "Sohrai and Khovar Painting",
+      "Dokra Metal Art",
+      "Wood & Bamboo Crafts",
+      "Tassar Silk",
+      "Shravani Mela Pilgrimage"
+    ],
+    "popularCategories": [
+      "Jyotirlingas",
+      "Pilgrimage",
+      "Waterfalls",
+      "Wildlife",
+      "Heritage",
+      "Nature"
+    ],
+    "cuisine": {
+      "signature": [
+        "Dhuska with Ghugni",
+        "Litti Chokha",
+        "Chilka Roti",
+        "Bamboo Shoot Curry (Karil)",
+        "Pitha"
+      ],
+      "snacks": [
+        "Dhuska",
+        "Arsa Roti",
+        "Sanai Flower Fritters"
+      ],
+      "sweets": [
+        "Thekua",
+        "Tilkut",
+        "Anarsa",
+        "Dudhori"
+      ],
+      "beverages": [
+        "Mahua Juice",
+        "Handia",
+        "Bael Sharbat"
+      ]
+    },
+    "transport": {
+      "air": "Birsa Munda Airport Ranchi (IXR), Deoghar Airport (DGH) with direct flights from Delhi, Kolkata, Bengaluru.",
+      "rail": "South Eastern Railway and East Central Railway; major junctions at Ranchi (RNC), Dhanbad (DHN), Jamshedpur (TATA), Jasidih (JSME for Baidyanath).",
+      "road": "NH 19 (GT Road), NH 33, NH 20, intercity bus connections.",
+      "local": "City auto-rickshaws, shared taxis, private car hires."
+    },
+    "stays": {
+      "government": "Jharkhand Tourism Development Corp (JTDC) Tourist Complexes in Ranchi, Netarhat, Betla.",
+      "trusts": "Deoghar Baidyanath Temple Dharamshalas and Jain Dharamshalas in Madhuban (Parasnath).",
+      "luxury": "Radisson Blu Ranchi, Chanakya BNR Hotel Ranchi, Fortune Park Centre Point Jamshedpur."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (pleasant cool weather for waterfalls and trekking); July-August Shravani Mela sees millions of Kanwariyas.",
+      "weather": "Subtropical climate; hot summers (38°C+), refreshing post-monsoon greenery, crisp winters (10°C - 22°C).",
+      "permits": "No permits needed. Early morning line management recommended during Shravan at Baidyanath Dham.",
+      "dressCode": "Saffron/Traditional attire during Kanwar Yatra; modest clothing for Parasnath and Baidyanath shrines."
+    }
+  },
+  {
+    "id": "ka",
+    "name": "Karnataka",
+    "hindiName": "कर्नाटक",
+    "kannadaName": "ಕರ್ನಾಟಕ",
+    "capital": "Bengaluru",
+    "type": "State",
+    "region": "South",
+    "districtsCount": 31,
+    "centroid": {
+      "lat": 15.3173,
+      "lng": 75.7139
+    },
+    "bbox": [
+      74.088,
+      11.5919,
+      78.5883,
+      18.4767
+    ],
+    "officialLanguages": [
+      "Kannada"
+    ],
+    "tourismWebsite": "https://karnatakatourism.org",
+    "description": "Grand legacy of Vijayanagara at Hampi, Hoysala stone poetry at Belur & Halebidu, royal Mysuru Palace, mist-clad Coorg coffee estates, and Western Ghats waterfalls.",
+    "topAttractions": [
+      "Hampi UNESCO World Heritage Ruins",
+      "Mysuru Palace & Chamundi Hill",
+      "Belur & Halebidu Hoysala Temples (UNESCO)",
+      "Badami Cave Temples & Pattadakal",
+      "Coorg (Kodagu) Coffee Highlands",
+      "Jog Falls (Highest Un-tiered Cataract)",
+      "Gokarna Om Beach & Mahabaleshwar Temple",
+      "Murudeshwar Shiva Statue & Temple",
+      "Bandipur & Nagarhole Tiger Reserves"
+    ],
+    "famousFor": [
+      "Mysore Pak",
+      "Mysore Silk",
+      "Sandalwood Carvings",
+      "Channapatna Wooden Toys",
+      "Carnatic Classical Music"
+    ],
+    "popularCategories": [
+      "Heritage",
+      "Temples",
+      "Waterfalls",
+      "Hill Stations",
+      "Wildlife",
+      "Beaches"
+    ],
+    "cuisine": {
+      "signature": [
+        "Bisi Bele Bath",
+        "Ragi Mudde with Saaru",
+        "Mysore Masala Dosa",
+        "Coorg Pandi Curry",
+        "Mangalore Fish Curry"
+      ],
+      "snacks": [
+        "Maddur Vada",
+        "Mangalore Buns",
+        "Nippattu",
+        "Goli Baje"
+      ],
+      "sweets": [
+        "Mysore Pak",
+        "Dharwad Pedha",
+        "Karadantu",
+        "Holige (Obbattu)",
+        "Chiroti"
+      ],
+      "beverages": [
+        "Filter Coffee",
+        "Panakam",
+        "Belada Hannina Sharbat"
+      ]
+    },
+    "transport": {
+      "air": "Kempegowda International Bengaluru (BLR), Mangaluru International (IXE), Hubballi (HBX), Belagavi (IXG), Mysuru (MYQ), Shivamogga (RQY), Kalaburagi (GBI).",
+      "rail": "South Western Railway HQ at Hubballi; KSR Bengaluru (SBC), Yesvantpur (YPR), Mysuru, Mangaluru, Hospet (for Hampi).",
+      "road": "NH 44, NH 48, NH 66 Coastal corridor, KSRTC (Airavat luxury bus network).",
+      "local": "Namma Metro in Bengaluru, KSRTC city buses, auto-rickshaws."
+    },
+    "stays": {
+      "government": "KSTDC Mayura Hotels at Hampi, Badami, Ooty border, Jog Falls, Belur, Madikeri.",
+      "jungleLodges": "Jungle Lodges & Resorts (JLR) pioneer eco-tourism at Kabini, Bandipur, Dandeli.",
+      "luxury": "The Leela Palace Bengaluru, Evolve Back Kabini & Coorg, Heritage Resort Hampi."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (ideal for Hampi ruins, heritage circuits, and wildlife safaris); July-Sept best for Jog Falls in full flow.",
+      "weather": "Tropical to semi-arid in Deccan; maritime along coastal Karavali; cool and misty in Western Ghats.",
+      "permits": "No permits needed. Online safari booking for Kabini and Bandipur via Karnataka Forest Dept.",
+      "dressCode": "Footwear removal at active temples; modest attire at Belur, Halebidu, and Murudeshwar."
+    }
+  },
+  {
+    "id": "kl",
+    "name": "Kerala",
+    "hindiName": "केरल (ईश्वर का अपना देश)",
+    "malayalamName": "കേരളം",
+    "capital": "Thiruvananthapuram",
+    "type": "State",
+    "region": "South",
+    "districtsCount": 14,
+    "centroid": {
+      "lat": 10.8505,
+      "lng": 76.2711
+    },
+    "bbox": [
+      74.863,
+      8.2914,
+      77.4127,
+      12.7898
+    ],
+    "officialLanguages": [
+      "Malayalam",
+      "English"
+    ],
+    "tourismWebsite": "https://keralatourism.org",
+    "description": "God's Own Country: tranquil emerald backwaters of Alappuzha, rolling tea plantations of Munnar, historic Fort Kochi spice markets, and sacred Padmanabhaswamy.",
+    "topAttractions": [
+      "Alappuzha Houseboat Backwaters",
+      "Munnar Tea Plantations & Eravikulam NP",
+      "Fort Kochi Chinese Fishing Nets & Mattancherry",
+      "Sree Padmanabhaswamy Temple (Trivandrum)",
+      "Varkala Cliff Beach & Janardhana Swamy",
+      "Wayanad Edakkal Caves & Chembra Peak",
+      "Athirappilly & Vazhachal Waterfalls",
+      "Periyar National Park & Tiger Reserve Thekkady"
+    ],
+    "famousFor": [
+      "Ayurveda Wellness",
+      "Kathakali & Kalaripayattu",
+      "Snake Boat Races (Vallam Kali)",
+      "Kasavu Handloom Sarees",
+      "Spices"
+    ],
+    "popularCategories": [
+      "Beaches",
+      "Hill Stations",
+      "Nature",
+      "Waterfalls",
+      "Wildlife",
+      "Heritage",
+      "Pilgrimage"
+    ],
+    "cuisine": {
+      "signature": [
+        "Kerala Sadya on Banana Leaf",
+        "Appam with Vegetable Ishtu",
+        "Puttu and Kadala Curry",
+        "Malabar Parotta & Beef/Chicken Curry",
+        "Karimeen Pollichathu"
+      ],
+      "snacks": [
+        "Pazham Pori (Banana Fritters)",
+        "Banana Chips in Coconut Oil",
+        "Unniyappam",
+        "Parippu Vada"
+      ],
+      "sweets": [
+        "Palada Payasam",
+        "Ada Pradhaman",
+        "Halwa (Kozhikode Black/Wheat)"
+      ],
+      "beverages": [
+        "Kulukki Sarbat",
+        "Spiced Sambharam (Buttermilk)",
+        "Tender Coconut Water"
+      ]
+    },
+    "transport": {
+      "air": "Cochin International (COK - Solar Powered), Thiruvananthapuram International (TRV), Calicut (CCJ), Kannur International (CNN).",
+      "rail": "Southern Railway; major hubs at Ernakulam Junction (ERS), Thiruvananthapuram Central (TVC), Kozhikode, Shoranur.",
+      "road": "NH 66 Coastal Expressway, NH 544, KSRTC (Kerala) bus network.",
+      "local": "Kochi Water Metro, state water transport ferries, houseboats, auto-rickshaws."
+    },
+    "stays": {
+      "government": "KTDC Hotels & Premium Resorts (Mascot Hotel Trivandrum, Bolgatty Palace Kochi, Lake Palace Thekkady).",
+      "houseboats": "Certified luxury and deluxe eco-houseboats in Alappuzha and Kumarakom.",
+      "luxury": "Kumarakom Lake Resort, Brunton Boatyard Kochi, Spice Village Thekkady, Leela Kovalam."
+    },
+    "practicalGuide": {
+      "bestSeason": "September to March (pleasant weather; snake boat races in Aug-Sept; Onam festival); June-August ideal for Ayurvedic rejuvenation.",
+      "weather": "Tropical coastal monsoon; heavy southwest monsoon (Edavappathi) June-August, northeast monsoon October-November.",
+      "permits": "No permits needed. Sabarimala pilgrimage requires Virtual Q online registration via Kerala Police.",
+      "dressCode": "Strict traditional attire at Padmanabhaswamy and Guruvayur (Dhoti/Mundu for men without shirt, Saree/Set-mundu for women)."
+    }
+  },
+  {
+    "id": "mp",
+    "name": "Madhya Pradesh",
+    "hindiName": "मध्य प्रदेश",
+    "capital": "Bhopal",
+    "type": "State",
+    "region": "Central",
+    "districtsCount": 55,
+    "centroid": {
+      "lat": 22.9734,
+      "lng": 78.6569
+    },
+    "bbox": [
+      74.0331,
+      21.0753,
+      82.8155,
+      26.8681
+    ],
+    "officialLanguages": [
+      "Hindi",
+      "Bundelkhandi",
+      "Malvi",
+      "Nimadi",
+      "Gondi"
+    ],
+    "tourismWebsite": "https://mptourism.com",
+    "description": "The heritage and wildlife heartland of India: Khajuraho temples, Sanchi Buddhist stupa, Bhimbetka prehistoric rock art, Mahakaleshwar & Omkareshwar Jyotirlingas, and Kanha.",
+    "topAttractions": [
+      "Khajuraho Group of Monuments (UNESCO)",
+      "Mahakaleshwar Jyotirlinga (Ujjain)",
+      "Omkareshwar Jyotirlinga (Narmada Island)",
+      "Sanchi Buddhist Stupa (UNESCO)",
+      "Bhimbetka Prehistoric Rock Shelters (UNESCO)",
+      "Gwalior Fort & Man Singh Palace",
+      "Orchha Fort & Ram Raja Temple",
+      "Kanha & Bandhavgarh Tiger Reserves",
+      "Bhedaghat Marble Rocks & Dhuandhar Falls",
+      "Mandu Jahaz Mahal"
+    ],
+    "famousFor": [
+      "Chanderi & Maheshwari Sarees",
+      "Tiger Wildlife",
+      "Narmada Parikrama",
+      "Dhrupad Classical Music",
+      "Gond Folk Art"
+    ],
+    "popularCategories": [
+      "Jyotirlingas",
+      "Heritage",
+      "Wildlife",
+      "Pilgrimage",
+      "Nature",
+      "Temples"
+    ],
+    "cuisine": {
+      "signature": [
+        "Dal Bafla with Ghee",
+        "Bhutte Ka Kees (Grated sweet corn)",
+        "Poha Jalebi",
+        "Chakki Ki Shaak",
+        "Bhopali Mutton Korma"
+      ],
+      "snacks": [
+        "Sev (Ratlam Laung Sev)",
+        "Kachori with spicy hing water",
+        "Garadu (Fried yam)"
+      ],
+      "sweets": [
+        "Mawa Bati",
+        "Malpua (Jabalpur/Hoshangabad)",
+        "Khurma",
+        "Kaju Katli"
+      ],
+      "beverages": [
+        "Mahua Drink",
+        "Gajar Ka Kanji",
+        "Lassi",
+        "Sugarcane Juice"
+      ]
+    },
+    "transport": {
+      "air": "Raja Bhoj Airport Bhopal (BHO), Devi Ahilyabai Holkar Indore (IDR), Gwalior (GWL), Jabalpur (JLR), Khajuraho (HJR).",
+      "rail": "West Central Railway HQ at Jabalpur; major central railway hubs at Bhopal (BPL), Rani Kamlapati (RKMP), Indore, Ujjain, Gwalior.",
+      "road": "NH 44, NH 46, Atal Progressway, MP State Road Transport & private sleeper fleet.",
+      "local": "Bhopal/Indore BRTS & Metro, Narmada river boats at Bhedaghat and Omkareshwar, e-rickshaws."
+    },
+    "stays": {
+      "government": "MPSTDC Tourist Units (Palash Residency Bhopal, Betwa Retreat Orchha, Jhankar Khajuraho, Marble Rocks Bhedaghat).",
+      "wildlife": "Taj Safari Lodges (Pashan Garh, Mahua Kothi), Pugdundee Safaris (Denwa Backwater Escape, Kings Lodge).",
+      "heritage": "Usha Kiran Palace Gwalior, Ahilya Fort Maheshwar, Jehan Numa Palace Bhopal."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (comfortable climate for Khajuraho, Orchha, and Mandu; national parks open Oct 1 to June 30).",
+      "weather": "Subtropical continental; hot summers (Apr-June), monsoon (July-Sept) brings lush Narmada waterfalls, cool crisp winters.",
+      "permits": "Tiger reserve safari permits must be booked months in advance via MP Forest Department portal.",
+      "dressCode": "Modest attire at Mahakaleshwar (Dhoti/Kurta for Bhasma Aarti inner sanctum) and Omkareshwar."
+    }
+  },
+  {
+    "id": "mh",
+    "name": "Maharashtra",
+    "hindiName": "महाराष्ट्र",
+    "marathiName": "महाराष्ट्र",
+    "capital": "Mumbai",
+    "type": "State",
+    "region": "West",
+    "districtsCount": 36,
+    "centroid": {
+      "lat": 19.7515,
+      "lng": 75.7139
+    },
+    "bbox": [
+      72.6444,
+      15.6068,
+      80.8995,
+      22.029
+    ],
+    "officialLanguages": [
+      "Marathi"
+    ],
+    "tourismWebsite": "https://maharashtratourism.gov.in",
+    "description": "Land of Shivaji's hill forts, Mumbai's colonial architecture, rock-cut Ajanta & Ellora caves, Trimbakeshwar, Bhimashankar & Grishneshwar Jyotirlingas, and Shirdi.",
+    "topAttractions": [
+      "Ajanta & Ellora Caves (UNESCO)",
+      "Gateway of India & Chhatrapati Shivaji Terminus (UNESCO)",
+      "Shirdi Sai Baba Sansthan",
+      "Trimbakeshwar Jyotirlinga (Godavari Origin)",
+      "Bhimashankar Jyotirlinga (Sahyadri Hills)",
+      "Grishneshwar Jyotirlinga (Near Ellora)",
+      "Raigad & Shivneri Chhatrapati Shivaji Forts",
+      "Lonavala, Khandala & Mahabaleshwar",
+      "Tadoba-Andhari National Park",
+      "Elephanta Island Caves (UNESCO)"
+    ],
+    "famousFor": [
+      "Paithani Sarees",
+      "Warli Art",
+      "Ganesh Chaturthi",
+      "Lavani Dance",
+      "Bollywood Cinema",
+      "Kolhapuri Chappals"
+    ],
+    "popularCategories": [
+      "Jyotirlingas",
+      "Heritage",
+      "Forts",
+      "Pilgrimage",
+      "Hill Stations",
+      "Wildlife",
+      "Beaches"
+    ],
+    "cuisine": {
+      "signature": [
+        "Misal Pav (Spicy sprout curry with pav)",
+        "Puran Poli",
+        "Vada Pav",
+        "Pithla Bhakri",
+        "Kolhapuri Tambda-Pandhra Rassa",
+        "Malvani Fish Curry"
+      ],
+      "snacks": [
+        "Kanda Poha",
+        "Sabudana Khichdi / Vada",
+        "Thalipeeth",
+        "Kothimbir Vadi",
+        "Pav Bhaji"
+      ],
+      "sweets": [
+        "Modak (Ukdiche Modak)",
+        "Aamras Puri",
+        "Basundi",
+        "Shrikhand"
+      ],
+      "beverages": [
+        "Sol Kadi",
+        "Kokum Sharbat",
+        "Sugarcane Juice",
+        "Masala Chai"
+      ]
+    },
+    "transport": {
+      "air": "Chhatrapati Shivaji Maharaj International Mumbai (BOM), Pune (PNQ), Dr. Babasaheb Ambedkar Nagpur (NAG), Shirdi (SAG), Chhatrapati Sambhajinagar (IXU).",
+      "rail": "Central Railway and Western Railway HQs at Mumbai; CSMT, Dadar, Pune, Nagpur, Nashik Road, Manmad.",
+      "road": "Mumbai-Pune Expressway, Samruddhi Mahamarg (Mumbai-Nagpur), NH 48, MSRTC (Shivneri luxury bus fleet).",
+      "local": "Mumbai Suburban Railway (Local Trains), Mumbai Metro & Monorail, BEST buses, Gateway of India ferries to Elephanta."
+    },
+    "stays": {
+      "government": "MTDC Holiday Resorts at Malshej Ghat, Ganpatipule Beach, Mahabaleshwar, Shirdi, Tarkarli, Karla.",
+      "heritage": "Fort JadhavGADH Pune, Taj Mahal Palace Mumbai.",
+      "luxury": "The Oberoi Mumbai, The St. Regis Mumbai, JW Marriott Pune, Le Méridien Mahabaleshwar."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (cool pleasant winter; Ganesh Utsav in Aug/Sept; monsoon waterfalls in Sahyadris July-Sept).",
+      "weather": "Coastal maritime along Konkan; semi-arid in Vidarbha/Marathwada; wet pleasant summers in Sahyadri hill stations.",
+      "permits": "No permits needed. Early morning passes recommended for Shirdi Sai Baba Aarti and Trimbakeshwar Rudrabhishek.",
+      "dressCode": "Traditional modest attire at Trimbakeshwar, Bhimashankar, and Shirdi; sturdy shoes for hill fort treks."
+    }
+  },
+  {
+    "id": "mn",
+    "name": "Manipur",
+    "hindiName": "मणिपुर",
+    "capital": "Imphal",
+    "type": "State",
+    "region": "North-East",
+    "districtsCount": 16,
+    "centroid": {
+      "lat": 24.6637,
+      "lng": 93.9063
+    },
+    "bbox": [
+      92.9753,
+      23.8368,
+      94.7436,
+      25.6916
+    ],
+    "officialLanguages": [
+      "Meitei (Manipuri)",
+      "English"
+    ],
+    "tourismWebsite": "https://manipurtourism.gov.in",
+    "description": "Jewel of India: floating phumdis on Loktak Lake, the world's only floating national park at Keibul Lamjao, classical Manipuri Raas Leela dance, and ancient Kangla Fort.",
+    "topAttractions": [
+      "Loktak Lake & Floating Phumdis",
+      "Keibul Lamjao National Park (Sangai Deer)",
+      "Kangla Fort & Royal Palace",
+      "Ima Keithel (Mother's Market - World's Largest All-Women Market)",
+      "INA Memorial Complex Moirang",
+      "Imphal War Cemetery (WWII)",
+      "Shirui Hills & Shirui Lily",
+      "Andro Ancient Pottery Village"
+    ],
+    "famousFor": [
+      "Manipuri Classical Dance",
+      "Polo (Sagol Kangjei Origin)",
+      "Kauna Reed Crafts",
+      "Moirang Phee Textiles",
+      "Sangai Brow-Antlered Deer"
+    ],
+    "popularCategories": [
+      "Nature",
+      "Wildlife",
+      "Heritage",
+      "Cultural"
+    ],
+    "cuisine": {
+      "signature": [
+        "Eromba (Mashed vegetables with fermented fish and raja mirchi)",
+        "Kangshoi (Vegetable stew)",
+        "Singju (Spicy herb salad)",
+        "Chak-hao Kheer (Black rice pudding)"
+      ],
+      "snacks": [
+        "Bora (Gram flour vegetable fritters)",
+        "Paknam (Baked fish/vegetable cakes in turmeric leaves)"
+      ],
+      "sweets": [
+        "Chak-hao Kheer",
+        "Kabok (Crispy puffed rice with jaggery)"
+      ],
+      "beverages": [
+        "Hei-khagok Juice",
+        "Manipuri Green Tea",
+        "Atingba (Traditional beverage)"
+      ]
+    },
+    "transport": {
+      "air": "Bir Tikendrajit International Airport Imphal (IMF) with flights to Kolkata, Guwahati, Delhi, Bengaluru.",
+      "rail": "New Jiribam-Imphal railway line under completion; nearest major railhead currently at Dimapur (DMV) or Silchar.",
+      "road": "NH 2 connecting Kohima to Imphal; NH 37 connecting Silchar to Imphal.",
+      "local": "Auto-rickshaws, shared taxis, traditional wooden canoe boats on Loktak Lake."
+    },
+    "stays": {
+      "government": "Sendra Tourist Home on Loktak Lake, Hotel Imphal by Classic.",
+      "homestays": "Floating homestays on Loktak Lake phumdis; community stays in Moirang.",
+      "luxury": "The Classic Hotel Imphal, Classic Grande Imphal."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to April (Sangai Festival in late November; dry clear weather for lake exploration).",
+      "weather": "Subtropical temperate; monsoon rains May-September; cool crisp winters (4°C - 20°C).",
+      "permits": "Check latest entry regulations; Indian tourists do not require ILP for Manipur under current guidelines; foreigners must register with FRO upon arrival.",
+      "dressCode": "Modest attire in sacred groves (Umang Lai) and temples; footwear removal at Kangla sacred sites."
+    }
+  },
+  {
+    "id": "ml",
+    "name": "Meghalaya",
+    "hindiName": "मेघालय",
+    "capital": "Shillong",
+    "type": "State",
+    "region": "North-East",
+    "districtsCount": 12,
+    "centroid": {
+      "lat": 25.467,
+      "lng": 91.3662
+    },
+    "bbox": [
+      89.8185,
+      25.0295,
+      92.8034,
+      26.1175
+    ],
+    "officialLanguages": [
+      "English",
+      "Khasi",
+      "Garo"
+    ],
+    "tourismWebsite": "https://meghalayatourism.in",
+    "description": "Abode of Clouds: bio-engineered Living Root Bridges of Nongriat, plunging Nohkalikai Falls, crystal-clear Umngot River at Dawki, and deep limestone cave networks.",
+    "topAttractions": [
+      "Living Root Bridges (Double Decker Nongriat)",
+      "Nohkalikai Falls Cherrapunji (Sohra)",
+      "Dawki Umngot River (Glass-clear waters)",
+      "Mawlynnong (Cleanest Village in Asia)",
+      "Krang Shuri & Wei Sawdong Falls",
+      "Mawsmai & Arwah Caves",
+      "Laitlum Canyons Viewpoint",
+      "Umiam Lake (Barapani)",
+      "Balpakram National Park"
+    ],
+    "famousFor": [
+      "Bio-Engineered Ficus Root Bridges",
+      "Khasi Matrilineal Culture",
+      "Pineapple & Orange Honey",
+      "Rock Music Capital",
+      "Caving Expeditions"
+    ],
+    "popularCategories": [
+      "Waterfalls",
+      "Nature",
+      "Hill Stations",
+      "Adventure",
+      "Cultural"
+    ],
+    "cuisine": {
+      "signature": [
+        "Jadoh (Rice cooked in meat stock)",
+        "Dohneiiong (Pork with black sesame paste)",
+        "Tungrymbai (Fermented soybean dish)",
+        "Pukhlein"
+      ],
+      "snacks": [
+        "Pumaloi (Steamed powdered rice)",
+        "Dohkhlieh (Pork salad with onions & chillies)"
+      ],
+      "sweets": [
+        "Pukhlein (Crispy rice & jaggery fritters)",
+        "Local Honey Confections"
+      ],
+      "beverages": [
+        "Red Tea (Sha Saw)",
+        "Rice Beer (Kiad)",
+        "Fresh Orange Juice"
+      ]
+    },
+    "transport": {
+      "air": "Shillong Airport Umroi (SHL) with regional flights; Lokpriya Gopinath Bordoloi Guwahati (GAU - 120 km) is the primary gateway.",
+      "rail": "Nearest major railway station is Guwahati (GHY - 100 km) connected by 4-lane highway.",
+      "road": "NH 6 four-lane highway from Guwahati to Shillong, Meghalaya Transport Corporation (MTC) buses.",
+      "local": "Black-and-yellow local Shillong shared maruti cabs, local walking trails, boat rentals in Dawki and Umiam."
+    },
+    "stays": {
+      "government": "Pinewood Hotel Shillong (Heritage British property), Orchid Lake Resort Umiam.",
+      "homestays": "Village homestays in Mawlynnong, Nongriat, Sohra, and Shnongpdeng.",
+      "luxury": "Ri Kynjai Resort on Umiam Lake, Vivanta Meghalaya Shillong."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to April (clear blue skies, turquoise river waters in Dawki, trekking weather); June-Sept for thunderous monsoon waterfalls.",
+      "weather": "Subtropical highland; Mawsynram and Sohra receive highest recorded rainfall on Earth; cool pleasant summers, cold winters (2°C - 15°C).",
+      "permits": "No permits needed for domestic tourists. Registration on Meghalaya Tourism App recommended.",
+      "dressCode": "Sturdy trekking footwear with good grip essential for root bridge trails (3,000+ stone steps); rain gear year-round."
+    }
+  },
+  {
+    "id": "mz",
+    "name": "Mizoram",
+    "hindiName": "मिज़ोरम",
+    "capital": "Aizawl",
+    "type": "State",
+    "region": "North-East",
+    "districtsCount": 11,
+    "centroid": {
+      "lat": 23.1645,
+      "lng": 92.9376
+    },
+    "bbox": [
+      92.2589,
+      21.9515,
+      93.4426,
+      24.5182
+    ],
+    "officialLanguages": [
+      "Mizo",
+      "English"
+    ],
+    "tourismWebsite": "https://tourism.mizoram.gov.in",
+    "description": "Land of Rolling Hills: mist-filled valleys, vibrant Mizo community festivals, pristine bamboo forests, dramatic Vantawng Falls, and Blue Mountain (Phawngpui).",
+    "topAttractions": [
+      "Phawngpui Blue Mountain Peak",
+      "Vantawng Waterfalls (Highest in Mizoram)",
+      "Aizawl Hill City & Solomon's Temple",
+      "Reiek Tourist Mountain Village",
+      "Hmuifang Mountain & Forest Trail",
+      "Tam Dil Lake",
+      "Rih Dil (Border Lake)",
+      "Dampa Tiger Reserve"
+    ],
+    "famousFor": [
+      "Cheraw Bamboo Dance",
+      "Puan Traditional Handlooms",
+      "Bamboo & Cane Furniture",
+      "Chapchar Kut Festival",
+      "Eco-Village Tourism"
+    ],
+    "popularCategories": [
+      "Hill Stations",
+      "Nature",
+      "Waterfalls",
+      "Cultural",
+      "Wildlife"
+    ],
+    "cuisine": {
+      "signature": [
+        "Bai (Steamed vegetable stew with pork/bamboo shoot)",
+        "Sawhchiar (Slow-cooked meat & rice porridge)",
+        "Vawksa Rep (Smoked pork with mustard leaves)",
+        "Misa Mach Poora"
+      ],
+      "snacks": [
+        "Arsa Buhchiar",
+        "Boiled Maize and Bamboo Shoot Chutneys"
+      ],
+      "sweets": [
+        "Koat Pitha (Fried banana and rice flour fritters)"
+      ],
+      "beverages": [
+        "Zu (Traditional Mizo beverage)",
+        "Fresh Mountain Spring Water",
+        "Local Black Tea"
+      ]
+    },
+    "transport": {
+      "air": "Lengpui Airport Aizawl (AJL) with direct flights from Kolkata, Guwahati, Delhi.",
+      "rail": "Nearest railhead at Bairabi near Assam border; major rail gateway is Silchar (SCL - 170 km).",
+      "road": "NH 306 connecting Silchar to Aizawl; NH 2 connecting to Lunglei and southern districts.",
+      "local": "City buses in Aizawl, shared maxi-cabs, local two-wheeler taxi pilots."
+    },
+    "stays": {
+      "government": "Mizoram Tourism Tourist Lodges at Aizawl (Chaltlang), Reiek, Hmuifang, Vantawng, Champhai.",
+      "community": "Village community homestays in Reiek, Thenzawl, and Hmuifang.",
+      "luxury": "Hotel Regency Aizawl, The Grand Hotel Aizawl."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (pleasant weather; Chapchar Kut spring festival celebrated in early March).",
+      "weather": "Mild sub-tropical; heavy monsoon rains May-September; cool dry winter (8°C - 20°C).",
+      "permits": "Inner Line Permit (ILP) required for all Indian domestic tourists (issued online or on arrival at Lengpui Airport); PAP for foreigners.",
+      "dressCode": "Modest attire in villages and church premises; respectful behavior regarding Sunday observance."
+    }
+  },
+  {
+    "id": "nl",
+    "name": "Nagaland",
+    "hindiName": "नागालैंड",
+    "capital": "Kohima",
+    "type": "State",
+    "region": "North-East",
+    "districtsCount": 17,
+    "centroid": {
+      "lat": 26.1584,
+      "lng": 94.5624
+    },
+    "bbox": [
+      93.3335,
+      25.1978,
+      95.2424,
+      27.0372
+    ],
+    "officialLanguages": [
+      "English",
+      "Nagamese"
+    ],
+    "tourismWebsite": "https://tourism.nagaland.gov.in",
+    "description": "Land of Festivals: pristine rolling alpine green of the Dzükou Valley, vibrant Hornbill Festival at Kisama, heroic WWII Battle of Kohima cemetery, and Khonoma green village.",
+    "topAttractions": [
+      "Dzükou Valley Trek & Lily Sanctuary",
+      "Kisama Heritage Village (Hornbill Venue)",
+      "Kohima War Cemetery (Commonwealth WWII)",
+      "Khonoma Green Village (Asia's First Green Village)",
+      "Mokokchung (Ao Naga Cultural Capital)",
+      "Doyang River Reservoir & Amur Falcon Roost",
+      "Mon Konyak Tattooed Warrior Villages",
+      "Tuophema Tourist Village"
+    ],
+    "famousFor": [
+      "Hornbill Festival (Festival of Festivals)",
+      "Konyak Hand-Woven Shawls",
+      "Naga Beaded Jewelry",
+      "Woodcarvings",
+      "Amur Falcon Migration"
+    ],
+    "popularCategories": [
+      "Cultural",
+      "Hill Stations",
+      "Nature",
+      "Heritage",
+      "Wildlife"
+    ],
+    "cuisine": {
+      "signature": [
+        "Smoked Pork with Axone (Fermented soybean paste)",
+        "Smoked Beef with Anishi (Fermented yam leaves)",
+        "Bamboo Shoot Pork Stew",
+        "Boiled Organic Vegetables with Raja Mirchi"
+      ],
+      "snacks": [
+        "Roasted Sticky Corn",
+        "Sticky Rice Cakes with Honey",
+        "Spicy Naga Chutneys"
+      ],
+      "sweets": [
+        "Sweetened Glutinous Rice Dishes",
+        "Wild Forest Berry Compotes"
+      ],
+      "beverages": [
+        "Zutho (Fermented rice brew)",
+        "Local Wild Herb Tea"
+      ]
+    },
+    "transport": {
+      "air": "Dimapur Airport (DMU) with direct flights to Kolkata, Guwahati, Delhi; Kohima Chiethu airport under planning.",
+      "rail": "Dimapur Railway Station (DMV) on broad-gauge trunk line from Guwahati.",
+      "road": "NH 2 connecting Dimapur to Kohima (4-lane road), Nagaland State Transport (NST) buses.",
+      "local": "Shared Tata Sumos, local taxis in Kohima and Dimapur, local village trail guides."
+    },
+    "stays": {
+      "government": "Hotel Saramati Dimapur, Tourist Lodge Kohima by Nagaland Tourism.",
+      "community": "Tuophema Tourist Village huts, Khonoma eco-homestays.",
+      "luxury": "Niathu Resort Dimapur, Vivor Hotel Kohima, De Oriental Grand Kohima."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to April (Hornbill Festival celebrated Dec 1-10; Dzükou flowers bloom June-August; Amur falcons arrive Oct-Nov).",
+      "weather": "Subtropical temperate mountain climate; heavy monsoon June-September; chilly winters (2°C - 14°C).",
+      "permits": "Inner Line Permit (ILP) mandatory for all domestic tourists (accessible online); foreign visitors must register with local police within 24 hrs.",
+      "dressCode": "Warm woollens and waterproof gear for Dzükou Valley trekking; respectful attire in ancestral village morungs."
+    }
+  },
+  {
+    "id": "od",
+    "name": "Odisha",
+    "hindiName": "ओडिशा",
+    "odiaName": "ଓଡ଼ିଶା",
+    "capital": "Bhubaneswar",
+    "type": "State",
+    "region": "East",
+    "districtsCount": 30,
+    "centroid": {
+      "lat": 20.9517,
+      "lng": 85.0985
+    },
+    "bbox": [
+      81.3935,
+      17.8107,
+      87.4902,
+      22.5669
+    ],
+    "officialLanguages": [
+      "Odia"
+    ],
+    "tourismWebsite": "https://odishatourism.gov.in",
+    "description": "Sacred abode of Bhagwan Jagannath in Puri (Char Dham), the monumental Black Pagoda Sun Temple of Konark, thousands of ancient Kalinga stone shrines, and Chilika Lagoon.",
+    "topAttractions": [
+      "Puri Jagannath Temple (Char Dham)",
+      "Konark Sun Temple (UNESCO)",
+      "Lingaraj & Mukteswar Temples Bhubaneswar",
+      "Chilika Lake & Irrawaddy Dolphins",
+      "Similipal National Park & Biosphere (UNESCO)",
+      "Udayagiri & Khandagiri Rock-Cut Caves",
+      "Dhauli Shanti Stupa (Kalinga War Site)",
+      "Raghurajpur Heritage Pattachitra Village",
+      "Chandrabhaga & Golden Puri Beaches"
+    ],
+    "famousFor": [
+      "Puri Ratha Yatra",
+      "Pattachitra Paintings",
+      "Silver Filigree (Tarakasi)",
+      "Sambalpuri Handloom",
+      "Odissi Classical Dance"
+    ],
+    "popularCategories": [
+      "Char Dhams",
+      "Temples",
+      "Heritage",
+      "Beaches",
+      "Wildlife",
+      "Cultural"
+    ],
+    "cuisine": {
+      "signature": [
+        "Mahaprasad (56 Bhog cooked in earthen pots)",
+        "Pakhala Bhata (Fermented rice with fried fish/veggies)",
+        "Dalma",
+        "Chhena Poda (Baked cheese dessert - GI Tag)",
+        "Chhena Gaja"
+      ],
+      "snacks": [
+        "Bara Ghugni",
+        "Dahi Vada Aloo Dum",
+        "Chaula Bara",
+        "Cuttack Piaji"
+      ],
+      "sweets": [
+        "Chhena Poda",
+        "Rasagola (Odisha GI Tag)",
+        "Chhena Jhili (Nimapada)",
+        "Khaja (Puri Jagannath)"
+      ],
+      "beverages": [
+        "Bela Pana (Wood-apple drink)",
+        "Tanka Torani (Mahaprasad spiced water)",
+        "Chhena Sharbat"
+      ]
+    },
+    "transport": {
+      "air": "Biju Patnaik International Airport Bhubaneswar (BBI), Veer Surendra Sai Airport Jharsuguda (JRG).",
+      "rail": "East Coast Railway HQ at Bhubaneswar; major junctions at Bhubaneswar (BBS), Puri (PURI), Cuttack (CTC), Rourkela.",
+      "road": "NH 16 (Chennai-Kolkata corridor), Puri-Konark Marine Drive, OSRTC bus network.",
+      "local": "Mo Bus in Bhubaneswar-Cuttack-Puri, auto-rickshaws, boats on Chilika Lake."
+    },
+    "stays": {
+      "government": "OTDC Panthanivas network at Puri, Konark, Bhubaneswar, Barkul (Chilika), Gopalpur.",
+      "ecoCamps": "Odisha Eco-Tourism luxury nature camps at Similipal, Mangalajodi, Satkosia Gorge.",
+      "luxury": "Mayfair Waves Puri, Mayfair Lagoon Bhubaneswar, Trident Bhubaneswar."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (pleasant coastal and heritage weather; migratory birds at Chilika); June-July for world-famous Puri Ratha Yatra.",
+      "weather": "Tropical maritime along coast; hot summers (Apr-June); monsoon July-Sept; pleasant winter.",
+      "permits": "No permits needed. Non-Hindus cannot enter Jagannath Temple inner sanctum (can view from Raghunandan Library roof or during Ratha Yatra).",
+      "dressCode": "Traditional modest attire required inside Puri Jagannath Temple (leather items strictly prohibited inside)."
+    }
+  },
+  {
+    "id": "pb",
+    "name": "Punjab",
+    "hindiName": "पंजाब",
+    "punjabiName": "ਪੰਜਾਬ",
+    "capital": "Chandigarh",
+    "type": "State",
+    "region": "North",
+    "districtsCount": 23,
+    "centroid": {
+      "lat": 31.1471,
+      "lng": 75.3412
+    },
+    "bbox": [
+      73.8854,
+      29.5493,
+      76.94,
+      32.576
+    ],
+    "officialLanguages": [
+      "Punjabi"
+    ],
+    "tourismWebsite": "https://punjabtourism.punjab.gov.in",
+    "description": "Land of five rivers, immortal valor, the supreme spiritual radiance of the Golden Temple (Harmandir Sahib), Anandpur Sahib's Khalsa heritage, and rich agricultural bounty.",
+    "topAttractions": [
+      "Golden Temple (Sri Harmandir Sahib)",
+      "Wagah-Attari Border Beating Retreat",
+      "Jallianwala Bagh National Memorial",
+      "Partition Museum Amritsar",
+      "Anandpur Sahib & Virasat-e-Khalsa",
+      "Qila Mubarak Patiala & Sheesh Mahal",
+      "Harike Wetland & Bird Sanctuary",
+      "Durgiana Temple Amritsar"
+    ],
+    "famousFor": [
+      "Guru Ka Langar (24/7 Free Kitchen)",
+      "Phulkari Embroidery",
+      "Bhangra & Giddha",
+      "Jutti Footwear",
+      "Golden Temple Sanctum"
+    ],
+    "popularCategories": [
+      "Pilgrimage",
+      "Heritage",
+      "Cultural",
+      "Food",
+      "Temples"
+    ],
+    "cuisine": {
+      "signature": [
+        "Makki Di Roti & Sarson Da Saag",
+        "Amritsari Kulcha with Chole",
+        "Dal Makhani",
+        "Butter Chicken",
+        "Amritsari Machhi (Fish fry)"
+      ],
+      "snacks": [
+        "Paneer Pakora",
+        "Aloo Samosa",
+        "Amritsari Papads & Wadian"
+      ],
+      "sweets": [
+        "Pinni (Wheat & dry fruits)",
+        "Gur Ka Halwa",
+        "Kada Prasad (Holy wheat pudding)",
+        "Jalebi in Desi Ghee"
+      ],
+      "beverages": [
+        "Amritsari Malai Lassi (in tall brass glasses)",
+        "Kachi Lassi",
+        "Hot Masala Doodh with Badam"
+      ]
+    },
+    "transport": {
+      "air": "Sri Guru Ram Dass Jee International Airport Amritsar (ATQ), Shaheed Bhagat Singh Airport Chandigarh (IXC).",
+      "rail": "Northern Railway trunk lines; Amritsar (ASR), Jalandhar City (JUC), Ludhiana, Patiala.",
+      "road": "NH 44 (Grand Trunk Road), Delhi-Amritsar Expressway, Punjab Roadways & PRTC buses.",
+      "local": "Amritsar MetroBus (BRTS), free SGPC shuttle buses from railway station to Golden Temple, e-rickshaws."
+    },
+    "stays": {
+      "government": "Punjab Tourism Tourist Complexes at Anandpur Sahib, Wagah, Ropar, Madhopur.",
+      "sarai": "Sri Guru Ramdas Sarai and Mata Ganga Sarai at Golden Temple complex for pilgrims.",
+      "luxury": "Taj Swarna Amritsar, Hyatt Regency Amritsar, Radisson Blu Amritsar."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (pleasant sunny days, crisp cool evenings, golden mustard fields in winter).",
+      "weather": "Semi-arid continental; very hot summers (May-June), rainy monsoon (July-August), chilly winters (4°C - 18°C).",
+      "permits": "No permits needed. Free public seating at Wagah Border Retreat ceremony (arrive by 3:30 PM for good view).",
+      "dressCode": "Head covering mandatory inside Golden Temple complex for all genders; remove shoes and wash feet in holy water before entering."
+    }
+  },
+  {
+    "id": "rj",
+    "name": "Rajasthan",
+    "hindiName": "राजस्थान",
+    "capital": "Jaipur",
+    "type": "State",
+    "region": "North",
+    "districtsCount": 41,
+    "centroid": {
+      "lat": 27.0238,
+      "lng": 74.2179
+    },
+    "bbox": [
+      69.4844,
+      23.0605,
+      78.2708,
+      30.1964
+    ],
+    "officialLanguages": [
+      "Hindi",
+      "Rajasthani",
+      "Marwari",
+      "Mewari"
+    ],
+    "tourismWebsite": "https://tourism.rajasthan.gov.in",
+    "description": "Land of Maharajas: colossal desert citadels, fairy-tale lake palaces of Udaipur, pink boulevards of Jaipur, golden dunes of Jaisalmer, and Ranthambore tigers.",
+    "topAttractions": [
+      "Amber Fort & Hawa Mahal Jaipur (UNESCO)",
+      "City Palace & Lake Pichola Udaipur",
+      "Mehrangarh Fort & Blue City Jodhpur",
+      "Jaisalmer Golden Fort & Sam Sand Dunes",
+      "Chittorgarh Fort (Largest in India)",
+      "Ranthambore National Park (Tiger Haven)",
+      "Pushkar Brahma Temple & Holy Lake",
+      "Bundi Stepwells & Taragarh Fort",
+      "Mount Abu (Dilwara Jain Temples)"
+    ],
+    "famousFor": [
+      "Royal Rajput Architecture",
+      "Blue Pottery",
+      "Block Printing (Sanganeri & Bagru)",
+      "Puppetry (Kathputli)",
+      "Desert Camel Safaris"
+    ],
+    "popularCategories": [
+      "Heritage",
+      "Forts",
+      "Wildlife",
+      "Pilgrimage",
+      "Hill Stations",
+      "Cultural"
+    ],
+    "cuisine": {
+      "signature": [
+        "Dal Baati Churma",
+        "Laal Maas (Fiery mutton curry)",
+        "Gatte Ki Sabzi",
+        "Ker Sangri (Desert bean stir-fry)",
+        "Govind Gatta"
+      ],
+      "snacks": [
+        "Pyaaz Kachori",
+        "Mirchi Vada (Jodhpur)",
+        "Bikaneri Bhujia",
+        "Papad Ki Sabzi"
+      ],
+      "sweets": [
+        "Ghevar (Honeycomb sweet)",
+        "Mawa Kachori",
+        "Gond Ke Laddu",
+        "Ghevar with Rabdi"
+      ],
+      "beverages": [
+        "Masala Chaas",
+        "Pushkar Special Thandai",
+        "Makhaniya Lassi Jodhpur"
+      ]
+    },
+    "transport": {
+      "air": "Jaipur International (JAI), Maharana Pratap Udaipur (UDR), Jodhpur (JDH), Bikaner (BKB), Jaisalmer (JSA), Kishangarh/Ajmer (KQH).",
+      "rail": "North Western Railway HQ at Jaipur; major railheads at Jaipur (JP), Jodhpur, Kota, Ajmer, Bikaner, Sawai Madhopur.",
+      "road": "NH 48 (Delhi-Mumbai), NH 21, Delhi-Mumbai Expressway (NE-4), RSRTC super-deluxe buses.",
+      "local": "Jaipur Metro, auto-rickshaws, battery carts in heritage zones, camel carts in dunes."
+    },
+    "stays": {
+      "government": "RTDC Heritage Hotels and Tourist Bungalows across Jaipur, Jodhpur, Bikaner, Pushkar.",
+      "palaces": "Taj Lake Palace Udaipur, Umaid Bhawan Palace Jodhpur, Rambagh Palace Jaipur.",
+      "heritage": "Neemrana Fort-Palace, Samode Palace, Castle Mandawa Shekhawati."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (pleasant sunny days, cool desert nights; Pushkar Camel Fair in Nov, Desert Festival in Feb).",
+      "weather": "Arid desert in west, semi-arid in east; scorching summers (45°C+ in May-June); winter nights can drop near freezing.",
+      "permits": "Permit required for Longewala and Tanot border areas near Jaisalmer; Ranthambore safari booking online 90 days ahead.",
+      "dressCode": "Modest attire in palaces and temples; wide-brim hats, sunscreen, and polarized sunglasses essential."
+    }
+  },
+  {
+    "id": "sk",
+    "name": "Sikkim",
+    "hindiName": "सिक्किम",
+    "capital": "Gangtok",
+    "type": "State",
+    "region": "North-East",
+    "districtsCount": 6,
+    "centroid": {
+      "lat": 27.533,
+      "lng": 88.5122
+    },
+    "bbox": [
+      88.0169,
+      27.0813,
+      88.9295,
+      28.1307
+    ],
+    "officialLanguages": [
+      "English",
+      "Nepali",
+      "Sikkimese (Bhutia)",
+      "Lepcha"
+    ],
+    "tourismWebsite": "https://sikkimtourism.gov.in",
+    "description": "The pristine Himalayan Shangri-La: dramatic vistas of Mt. Kangchenjunga (8,586m), turquoise glacial waters of Tsomgo Lake, ancient Rumtek monastery, and Yumthang Valley.",
+    "topAttractions": [
+      "Tsomgo (Changu) Lake & Nathula Pass",
+      "Rumtek Monastery (Seat of Karmapa)",
+      "Kangchenjunga Biosphere (UNESCO World Heritage)",
+      "Yumthang Valley of Flowers (Zero Point)",
+      "Gurudongmar Lake (17,800 ft - Sacred Lake)",
+      "Pelling Skywalk & Chenrezig Statue",
+      "Yuksom (First Capital & Dzongri Trailhead)",
+      "Ravangla Buddha Park (Tathagata Tsal)"
+    ],
+    "famousFor": [
+      "100% Organic Farming State",
+      "Kangchenjunga Vistas",
+      "Buddhist Monasteries",
+      "Cardamom & Ginger",
+      "Alpine Rhododendrons"
+    ],
+    "popularCategories": [
+      "Hill Stations",
+      "Pilgrimage",
+      "Heritage",
+      "Nature",
+      "Adventure"
+    ],
+    "cuisine": {
+      "signature": [
+        "Steamed Momos with fiery dalle chilli chutney",
+        "Thukpa / Gyathuk",
+        "Phagshapa (Pork with radishes and dried chillies)",
+        "Chhurpi Soup",
+        "Gundruk (Fermented leafy greens)"
+      ],
+      "snacks": [
+        "Sel Roti (Nepali crispy rice doughnut)",
+        "Shabalay (Deep-fried meat pie)"
+      ],
+      "sweets": [
+        "Sikkimese Sweet Rice Pudding",
+        "Local Bakery Confections"
+      ],
+      "beverages": [
+        "Temi Organic Tea",
+        "Tongba (Warm fermented millet beer served in bamboo flask)"
+      ]
+    },
+    "transport": {
+      "air": "Pakyong Airport (PYG) near Gangtok; Bagdogra Airport (IXB - 120 km) in West Bengal is the primary high-capacity gateway.",
+      "rail": "New broad-gauge railway line to Rangpo under completion; currently New Jalpaiguri (NJP - 120 km) is the primary railhead.",
+      "road": "NH 10 lifeline connecting Siliguri to Gangtok, Sikkim Nationalised Transport (SNT) buses.",
+      "local": "Shared 4WD Tata Sumos and Boleros, Gangtok Ropeway, walking pedestrian mall at MG Marg."
+    },
+    "stays": {
+      "government": "Sikkim Tourism Tourist Lodges at Gangtok, Pelling, Ravangla, Yuksom.",
+      "homestays": "Certified Organic Farm Homestays in Kewzing, Darap, and Lachen.",
+      "luxury": "The Elgin Nor-Khill Gangtok, Vivanta Sikkim Pakyong, Mayfair Spa Resort Gangtok."
+    },
+    "practicalGuide": {
+      "bestSeason": "March to May (flowering rhododendrons and orchids) and October to mid-December (clear mountain views of Kangchenjunga); heavy monsoon July-Aug.",
+      "weather": "Alpine mountain; sub-zero temperatures and frozen lakes in North Sikkim Dec-Feb; mild summers (12°C - 22°C).",
+      "permits": "Inner Line Permit (ILP) required for all domestic tourists visiting Nathula Pass, Tsomgo, Gurudongmar, and Yumthang (arranged through registered Sikkim tour operators); PAP for foreigners.",
+      "dressCode": "Heavy woollens, thermals, and windproof jackets essential for North Sikkim; respectful modest attire in monasteries."
+    }
+  },
+  {
+    "id": "tn",
+    "name": "Tamil Nadu",
+    "hindiName": "तमिलनाडु",
+    "tamilName": "தமிழ்நாடு",
+    "capital": "Chennai",
+    "type": "State",
+    "region": "South",
+    "districtsCount": 38,
+    "centroid": {
+      "lat": 11.1271,
+      "lng": 78.6569
+    },
+    "bbox": [
+      76.2331,
+      8.0788,
+      80.3463,
+      13.5632
+    ],
+    "officialLanguages": [
+      "Tamil",
+      "English"
+    ],
+    "tourismWebsite": "https://tamilnadutourism.tn.gov.in",
+    "description": "Land of living Dravidian gopurams: the thousand-pillared Meenakshi Amman in Madurai, Brihadeeswarar in Thanjavur, Ramanathaswamy in Rameshwaram, and Nilgiri hill railways.",
+    "topAttractions": [
+      "Meenakshi Amman Temple (Madurai)",
+      "Brihadeeswarar Big Temple Thanjavur (UNESCO)",
+      "Rameshwaram Ramanathaswamy Temple (Char Dham)",
+      "Mahabalipuram Shore Temple & Rathas (UNESCO)",
+      "Kanyakumari Vivekananda Rock & Triveni Sangam",
+      "Nilgiri Mountain Toy Train & Ooty (UNESCO)",
+      "Kanchipuram Silk & Temple City",
+      "Chidambaram Nataraja Temple",
+      "Chettinad Heritage Mansions"
+    ],
+    "famousFor": [
+      "Dravidian Gopuram Architecture",
+      "Kanchipuram Silk",
+      "Bharatanatyam Classical Dance",
+      "Tanjore Gold Paintings",
+      "Filter Coffee Culture"
+    ],
+    "popularCategories": [
+      "Char Dhams",
+      "Jyotirlingas",
+      "Temples",
+      "Heritage",
+      "Hill Stations",
+      "Beaches",
+      "Food"
+    ],
+    "cuisine": {
+      "signature": [
+        "Traditional Tamil Banana Leaf Meals",
+        "Chettinad Chicken/Mushroom Curry",
+        "Kanchipuram Idli",
+        "Ven Pongal with Sambar & Coconut Chutney",
+        "Madurai Kari Dosa"
+      ],
+      "snacks": [
+        "Crispy Medu Vada",
+        "Murukku (Manapparai)",
+        "Kuzhi Paniyaram",
+        "Vazhaipoo (Banana flower) Vadai"
+      ],
+      "sweets": [
+        "Tirunelveli Halwa (Wheat)",
+        "Filter Coffee Payasam",
+        "Mysore Pak (Coimbatore style)",
+        "Palani Panchamirtham (GI Tag)"
+      ],
+      "beverages": [
+        "Degree Filter Coffee (in brass Davarah-Tumbler)",
+        "Nannari Sarbath",
+        "Jigarthanda (Madurai special)"
+      ]
+    },
+    "transport": {
+      "air": "Chennai International (MAA), Coimbatore (CJB), Madurai (IXM), Tiruchirappalli (TRZ), Tuticorin (TCR), Salem (SXV).",
+      "rail": "Southern Railway HQ at Chennai; Chennai Central (MAS), Chennai Egmore (MS), Madurai Junction, Coimbatore, Thanjavur.",
+      "road": "NH 44, NH 32 (East Coast Road), NH 45 (GST Road), SETC & TNSTC state express fleet.",
+      "local": "Chennai Metro & Suburban trains, city buses, auto-rickshaws, boats to Vivekananda Rock Kanyakumari."
+    },
+    "stays": {
+      "government": "TTDC Hotel Tamil Nadu network in Madurai, Rameshwaram, Ooty, Kodaikanal, Thanjavur, Kanyakumari.",
+      "heritage": "Chettinad Heritage Palaces (Chidambara Vilas, The Bangala), heritage tea bungalows in Nilgiris.",
+      "luxury": "Taj Coromandel Chennai, Heritage Madurai, ITC Grand Chola Chennai."
+    },
+    "practicalGuide": {
+      "bestSeason": "November to March (cool pleasant winter; Margazhi classical music & dance season in Chennai; Pongal harvest festival in Jan).",
+      "weather": "Tropical maritime; northeast monsoon (Oct-Dec) brings major rains to Coromandel coast; hot summers (Apr-June).",
+      "permits": "No permits needed. E-pass required for Nilgiris (Ooty) and Kodaikanal during peak summer months to manage vehicular traffic.",
+      "dressCode": "Strict traditional dress code in major temples (Dhoti/Veshti or Kurta for men, Saree/Chudidar for women; Western jeans/shorts strictly barred)."
+    }
+  },
+  {
+    "id": "ts",
+    "name": "Telangana",
+    "hindiName": "तेलंगाना",
+    "teluguName": "తెలంగాణ",
+    "capital": "Hyderabad",
+    "type": "State",
+    "region": "South",
+    "districtsCount": 33,
+    "centroid": {
+      "lat": 17.8496,
+      "lng": 79.1152
+    },
+    "bbox": [
+      77.239,
+      15.8339,
+      81.803,
+      19.9165
+    ],
+    "officialLanguages": [
+      "Telugu",
+      "Urdu",
+      "English"
+    ],
+    "tourismWebsite": "https://tourism.telangana.gov.in",
+    "description": "Historic crossroads of diamonds, pearls and Kakatiya stone glory: Charminar, Golconda Fort, Ramappa UNESCO Temple, sacred Yadagirigutta, and cascading Bogatha Falls.",
+    "topAttractions": [
+      "Charminar & Golconda Fort (Hyderabad)",
+      "Ramappa Kakatiya Temple (UNESCO)",
+      "Yadadri Sri Lakshmi Narasimha Swamy",
+      "Warangal Fort & Thousand Pillar Temple",
+      "Bhadrachalam Sri Sita Ramachandra Swamy",
+      "Kuntala Waterfalls (Highest in State)",
+      "Bogatha Waterfalls (Telangana Niagara)",
+      "Laknavaram Lake & Suspension Bridges",
+      "Bhongir Monolithic Rock Fort",
+      "Jogulamba 5th Shakti Peeth (Alampur)"
+    ],
+    "famousFor": [
+      "Hyderabadi Biryani & Haleem",
+      "Pochampally Ikat Weaving",
+      "Bidri Metal Craft",
+      "Nirmal Toys & Paintings",
+      "Bathukamma Floral Festival"
+    ],
+    "popularCategories": [
+      "Heritage",
+      "Forts",
+      "Temples",
+      "Waterfalls",
+      "Nature",
+      "Food"
+    ],
+    "cuisine": {
+      "signature": [
+        "Hyderabadi Dum Biryani",
+        "Hyderabadi Haleem",
+        "Sarva Pindi (Crisp rice-pancake)",
+        "Golichina Mamsam",
+        "Pachi Pulusu"
+      ],
+      "snacks": [
+        "Sakinalu (Crisp sesame swirls)",
+        "Mirchi Bajji",
+        "Garijalu",
+        "Irani Chai with Osmania Biscuits"
+      ],
+      "sweets": [
+        "Qubani Ka Meetha (Stewed apricot with cream)",
+        "Double Ka Meetha",
+        "Poornam Boorelu",
+        "Ariselu"
+      ],
+      "beverages": [
+        "Hyderabadi Irani Chai",
+        "Ragi Ambali",
+        "Nannari Sharbat"
+      ]
+    },
+    "transport": {
+      "air": "Rajiv Gandhi International Airport Hyderabad (HYD - Rated Top 3 in World), Ramagundam & Warangal under regional Udan.",
+      "rail": "South Central Railway HQ at Secunderabad (SC); Hyderabad Deccan (NAMPALLY), Kacheguda (KCG), Warangal, Kazipet.",
+      "road": "Outer Ring Road (ORR 8-lane expressway), NH 44, NH 65, TGSRTC (Telangana RTC bus fleet).",
+      "local": "Hyderabad Metro Rail, TSRTC city buses, auto-rickshaws, boats on Hussain Sagar."
+    },
+    "stays": {
+      "government": "Telangana Tourism Haritha Resorts at Ramappa Lake, Laknavaram, Yadagirigutta, Taramati Baradari, Ananthagiri.",
+      "heritage": "Taj Falaknuma Palace (Former Nizam's royal residence).",
+      "luxury": "ITC Kohenur Hyderabad, Taj Krishna, Park Hyatt Banjara Hills."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (pleasant winter climate; post-monsoon waterfalls; Bathukamma festival in Oct).",
+      "weather": "Semi-arid tropical; dry scorching summers (Apr-May, 40°C+); moderate southwest monsoon (July-Sept).",
+      "permits": "No permits needed. Early booking required for boat safari cottages at Laknavaram.",
+      "dressCode": "Modest attire at Yadadri, Bhadrachalam, and Ramappa temples; walking shoes for Golconda Fort."
+    }
+  },
+  {
+    "id": "tr",
+    "name": "Tripura",
+    "hindiName": "त्रिपुरा",
+    "capital": "Agartala",
+    "type": "State",
+    "region": "North-East",
+    "districtsCount": 8,
+    "centroid": {
+      "lat": 23.9408,
+      "lng": 91.9882
+    },
+    "bbox": [
+      91.1525,
+      22.9442,
+      92.3366,
+      24.5247
+    ],
+    "officialLanguages": [
+      "Bengali",
+      "Kokborok",
+      "English"
+    ],
+    "tourismWebsite": "https://tripuratourism.gov.in",
+    "description": "Royal kingdom of Manikya maharajas: white floating marble palace of Neermahal, Ujjayanta Palace, colossal rock-cut bas-reliefs of Unakoti, and sacred Tripura Sundari.",
+    "topAttractions": [
+      "Unakoti Colossal Rock-Cut Shiva Bas-Reliefs",
+      "Neermahal Water Palace (Rudrasagar Lake)",
+      "Ujjayanta Palace & State Museum",
+      "Tripura Sundari (Matabari) 51 Shakti Peeth",
+      "Jampui Hills (Orange Valley)",
+      "Sepahijala Wildlife Sanctuary (Clouded Leopards)",
+      "Pilak Buddhist Archaeological Site",
+      "Chhabimura Rock Carvings (Gomati River)"
+    ],
+    "famousFor": [
+      "Cane & Bamboo Handicrafts",
+      "Tripura Silk & Handlooms",
+      "Kharchi & Garia Puja",
+      "Neermahal Water Architecture",
+      "Rock-Cut Bas-Reliefs"
+    ],
+    "popularCategories": [
+      "Heritage",
+      "Pilgrimage",
+      "Nature",
+      "Wildlife",
+      "Hill Stations"
+    ],
+    "cuisine": {
+      "signature": [
+        "Mui Borok (Traditional preparation with Berma)",
+        "Chakhwi (Bamboo shoot and pork in alkaline broth)",
+        "Wahan Mosdeng (Spicy pork salad)",
+        "Kosoi Bwtwi"
+      ],
+      "snacks": [
+        "Muya Awandru",
+        "Gudok",
+        "Bamboo Shoot Pickle"
+      ],
+      "sweets": [
+        "Awan Banggwi (Sticky rice cake wrapped in Lairu leaves)",
+        "Peda of Matabari"
+      ],
+      "beverages": [
+        "Apong",
+        "Tripura CTC Green Tea",
+        "Fresh Lemon Honey Water"
+      ]
+    },
+    "transport": {
+      "air": "Maharaja Bir Bikram Airport Agartala (IXA) with direct flights to Kolkata, Guwahati, Delhi, Bengaluru.",
+      "rail": "Agartala Railway Station (AGTL) connected to Guwahati and New Delhi by Rajdhani and express trains.",
+      "road": "NH 8 connects Tripura through Assam; Tripura Road Transport Corporation (TRTC) buses.",
+      "local": "Auto-rickshaws, paddle boats on Rudrasagar Lake to Neermahal, shared taxis to Unakoti."
+    },
+    "stays": {
+      "government": "Tripura Tourism Tourist Lodges (Geetanjali Agartala, Sagarmahal at Neermahal, Unakoti Tourist Lodge).",
+      "homestays": "Jampui Hills community cottages, eco-camps at Sepahijala.",
+      "luxury": "Hotel Polo Towers Agartala, Ginger Agartala."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (pleasant cool weather; Kharchi Puja in July, Diwali mela at Matabari in Oct/Nov).",
+      "weather": "Warm humid subtropical; monsoon (May-Sept) causes swollen rivers; mild winters (10°C - 24°C).",
+      "permits": "No inner-line permit needed for Indian tourists. International visitors require standard Indian visa.",
+      "dressCode": "Footwear removal and modest attire required at Tripura Sundari (Matabari) and Unakoti rock shrines."
+    }
+  },
+  {
+    "id": "up",
+    "name": "Uttar Pradesh",
+    "hindiName": "उत्तर प्रदेश",
+    "capital": "Lucknow",
+    "type": "State",
+    "region": "North",
+    "districtsCount": 75,
+    "centroid": {
+      "lat": 26.8467,
+      "lng": 80.9462
+    },
+    "bbox": [
+      77.0962,
+      23.875,
+      84.6389,
+      30.4076
+    ],
+    "officialLanguages": [
+      "Hindi",
+      "Urdu",
+      "Awadhi",
+      "Bhojpuri",
+      "Braj Bhasha"
+    ],
+    "tourismWebsite": "https://up-tourism.com",
+    "description": "Heartland of India's classical civilisation: the eternal ghats of Kashi Vishwanath in Varanasi, the sublime marble of Taj Mahal in Agra, Ram Janmabhoomi in Ayodhya, and Prayagraj.",
+    "topAttractions": [
+      "Varanasi Ghats & Kashi Vishwanath Jyotirlinga",
+      "Taj Mahal & Agra Fort (UNESCO)",
+      "Ayodhya Ram Mandir & Saryu Ghats",
+      "Mathura & Vrindavan Krishna Janmabhoomi",
+      "Prayagraj Triveni Sangam (Kumbh Mela Venue)",
+      "Sarnath Dhamek Stupa & Lion Capital",
+      "Fatehpur Sikri Imperial Citadel (UNESCO)",
+      "Lucknow Bara Imambara & Rumi Darwaza",
+      "Dudhwa National Park & Tiger Reserve"
+    ],
+    "famousFor": [
+      "Ganga Aarti Varanasi",
+      "Chikan Embroidery Lucknow",
+      "Banarasi Silk Sarees",
+      "Brassware Moradabad",
+      "Kathak Dance",
+      "Kumbh Mela"
+    ],
+    "popularCategories": [
+      "Jyotirlingas",
+      "Heritage",
+      "Pilgrimage",
+      "Temples",
+      "Food",
+      "Wildlife"
+    ],
+    "cuisine": {
+      "signature": [
+        "Awadhi Dum Biryani",
+        "Galouti & Tunday Kebabs",
+        "Bedmi Puri with Aloo",
+        "Banarasi Dum Aloo",
+        "Braj Peda & Makhan Malai"
+      ],
+      "snacks": [
+        "Banarasi Tamatar Chaat",
+        "Kachori Jalebi",
+        "Lucknowi Basket Chaat",
+        "Samosa"
+      ],
+      "sweets": [
+        "Banarasi Paan",
+        "Mathura Peda",
+        "Agra Petha (GI Tag)",
+        "Malaiyo (Winter saffron foam)",
+        "Imarti with Rabdi"
+      ],
+      "beverages": [
+        "Kashi Kulhad Lassi with Rabdi",
+        "Thandai with Dry Fruits",
+        "Masala Chai in Earthen Kullad"
+      ]
+    },
+    "transport": {
+      "air": "Chhatrapati Chaudhary Charan Singh Lucknow (LKO), Lal Bahadur Shastri Varanasi (VNS), Maharishi Valmiki Ayodhya (AYJ), Noida International Jewar (under dev).",
+      "rail": "Northern, North Eastern & North Central Railways; Varanasi Junction (BSB), Lucknow Charbagh (LKO), Kanpur Central, Prayagraj, Agra Cantt.",
+      "road": "Agra-Lucknow Expressway (6-lane), Purvanchal Expressway, Yamuna Expressway, UPSRTC bus fleet.",
+      "local": "Lucknow Metro, Kanpur Metro, Agra Metro, electric e-buses, wooden rowboats on Ganga in Varanasi."
+    },
+    "stays": {
+      "government": "UPSTDC Rahi Tourist Bunglows across Varanasi, Agra, Ayodhya, Prayagraj, Jhansi, Mathura.",
+      "heritage": "BrijRama Palace Varanasi (Ghat-facing heritage), Taj Mahal Lucknow, Clark Hotel.",
+      "luxury": "Taj Ganges Varanasi, The Oberoi Amarvilas Agra, ITC Mughal Agra."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (pleasant crisp winter climate for exploring ghats, monuments, and shrines; Dev Deepawali in Nov).",
+      "weather": "Subtropical continental; very hot dry summers (May-June, 43°C+); monsoon July-Sept; cool foggy winter mornings Dec-Jan.",
+      "permits": "No permits needed. Early online booking for Kashi Vishwanath Sugam Darshan and Taj Mahal entry slot.",
+      "dressCode": "Modest attire at all shrines and ghats; leather belts and shoes barred from temple inner sanctums."
+    }
+  },
+  {
+    "id": "uk",
+    "name": "Uttarakhand",
+    "hindiName": "उत्तराखंड (देवभूमि)",
+    "capital": "Dehradun / Gairsain",
+    "type": "State",
+    "region": "North",
+    "districtsCount": 13,
+    "centroid": {
+      "lat": 30.0668,
+      "lng": 79.0193
+    },
+    "bbox": [
+      77.576,
+      28.711,
+      81.043,
+      31.4654
+    ],
+    "officialLanguages": [
+      "Hindi",
+      "Sanskrit",
+      "Garhwali",
+      "Kumaoni"
+    ],
+    "tourismWebsite": "https://uttarakhandtourism.gov.in",
+    "description": "Devbhoomi: abode of the gods in the Garhwal & Kumaon Himalayas, sacred Char Dham shrines of Kedarnath & Badrinath, yoga capital Rishikesh, and Jim Corbett National Park.",
+    "topAttractions": [
+      "Kedarnath Jyotirlinga (3,583m)",
+      "Badrinath Dham (Char Dham)",
+      "Haridwar Har Ki Pauri Ganga Aarti",
+      "Rishikesh Yoga Ashrams & Suspension Bridges",
+      "Valley of Flowers & Hemkund Sahib (UNESCO)",
+      "Jim Corbett National Park (India's 1st NP)",
+      "Nainital Lake & Naini Peak",
+      "Mussoorie Kempty Falls & Mall Road",
+      "Auli Skiing Slopes & Himalayan Meadows",
+      "Gangotri & Yamunotri Sacred Glacial Shrines"
+    ],
+    "famousFor": [
+      "Char Dham Yatra",
+      "Himalayan Yoga & Meditation",
+      "River Rafting in Ganges",
+      "Pahadi Woollens",
+      "Organic Himalayan Herbs"
+    ],
+    "popularCategories": [
+      "Jyotirlingas",
+      "Char Dhams",
+      "Pilgrimage",
+      "Hill Stations",
+      "Wildlife",
+      "Adventure",
+      "Nature"
+    ],
+    "cuisine": {
+      "signature": [
+        "Kafuli (Spinach & fenugreek gravy)",
+        "Chainsoo (Black gram gravy)",
+        "Aloo Ke Gutke",
+        "Phaanu",
+        "Bhatt Ki Churkani"
+      ],
+      "snacks": [
+        "Gahat (Kulath) Ke Paranthe",
+        "Bhang Ki Chutney",
+        "Jhangora Ki Kheer"
+      ],
+      "sweets": [
+        "Bal Mithai (Almora roasted mawa with white sugar beads)",
+        "Singodi",
+        "Arsa"
+      ],
+      "beverages": [
+        "Buransh (Rhododendron) Juice",
+        "Ganga Jal",
+        "Pahadi Herbal Chai"
+      ]
+    },
+    "transport": {
+      "air": "Jolly Grant Airport Dehradun (DED), Pantnagar Airport (PGH) in Kumaon.",
+      "rail": "Haridwar Junction (HW), Dehradun (DDN), Kathgodam (KGM - for Nainital/Kumaon), Rishikesh (YNRK).",
+      "road": "Char Dham All-Weather Highway, NH 7, NH 34, UTC (Uttarakhand Transport Corp) hill buses.",
+      "local": "Shared mountain jeeps/Boleros, Kedarnath helicopter shuttle services, trekking mules/dolis, cable cars at Auli."
+    },
+    "stays": {
+      "government": "GMVN (Garhwal) & KMVN (Kumaon) Tourist Rest Houses across Kedarnath, Badrinath, Auli, Rishikesh, Nainital.",
+      "ashrams": "Parmarth Niketan & Sivananda Ashram in Rishikesh, Geeta Bhawan.",
+      "luxury": "Ananda in the Himalayas Rishikesh, Taj Rishikesh Resort & Spa, The Roseate Ganges."
+    },
+    "practicalGuide": {
+      "bestSeason": "May to June & September to November for Char Dham pilgrimage; December to March for snow skiing in Auli; avoid high monsoon (July-Aug) due to mountain landslides.",
+      "weather": "Sub-alpine to alpine mountain; Kedarnath and Badrinath close in winter (Nov-April) due to heavy snow; cool summers.",
+      "permits": "Biometric Char Dham registration mandatory (online via Uttarakhand Tourism portal); helicopter booking via IRCTC Heli portal.",
+      "dressCode": "Heavy woollens, thermal innerwear, and waterproof trekking boots essential for high-altitude shrines."
+    }
+  },
+  {
+    "id": "wb",
+    "name": "West Bengal",
+    "hindiName": "पश्चिम बंगाल",
+    "bengaliName": "পশ্চিমবঙ্গ",
+    "capital": "Kolkata",
+    "type": "State",
+    "region": "East",
+    "districtsCount": 23,
+    "centroid": {
+      "lat": 22.9868,
+      "lng": 87.855
+    },
+    "bbox": [
+      85.8325,
+      21.5411,
+      89.8825,
+      27.2206
+    ],
+    "officialLanguages": [
+      "Bengali",
+      "English",
+      "Nepali"
+    ],
+    "tourismWebsite": "https://wbtourism.gov.in",
+    "description": "From the snow-crowned tea heights of Darjeeling to the UNESCO mangrove maze of the Sundarbans: Kolkata's colonial architecture, terracotta temples of Bishnupur, and Dakshineswar.",
+    "topAttractions": [
+      "Victoria Memorial & Howrah Bridge Kolkata",
+      "Darjeeling Himalayan Toy Train & Tiger Hill (UNESCO)",
+      "Sundarbans National Park & Royal Bengal Tigers (UNESCO)",
+      "Dakshineswar Kali & Belur Math",
+      "Bishnupur Terracotta Temples",
+      "Shantiniketan (Rabindranath Tagore's Visva-Bharati)",
+      "Kalimpong Hill Monasteries",
+      "Murshidabad Hazarduari Palace",
+      "Dooars Gorumara & Jaldapara Wildlife"
+    ],
+    "famousFor": [
+      "Durga Puja (UNESCO Intangible Cultural Heritage)",
+      "Darjeeling First Flush Tea",
+      "Baluchari & Jamdani Silk",
+      "Terracotta Crafts",
+      "Bengali Literature"
+    ],
+    "popularCategories": [
+      "Heritage",
+      "Hill Stations",
+      "Wildlife",
+      "Pilgrimage",
+      "Cultural",
+      "Nature"
+    ],
+    "cuisine": {
+      "signature": [
+        "Macher Jhol (Fish in mustard gravy)",
+        "Shorshe Ilish (Hilsa in mustard)",
+        "Kosha Mangsho with Luchi",
+        "Shukto",
+        "Chingri Malai Curry"
+      ],
+      "snacks": [
+        "Kolkata Kathi Rolls",
+        "Phuchka (Golgappa with spicy water)",
+        "Radhaballabhi with Cholar Dal",
+        "Telebhaja"
+      ],
+      "sweets": [
+        "Rasgulla (Bengal GI Tag)",
+        "Mishti Doi",
+        "Sandesh (Nolen Gur)",
+        "Pantua",
+        "Chhanar Payesh"
+      ],
+      "beverages": [
+        "Darjeeling Black Tea",
+        "Lebu Cha (Lemon street tea)",
+        "Dab-er Jol (Tender coconut water)"
+      ]
+    },
+    "transport": {
+      "air": "Netaji Subhash Chandra Bose International Kolkata (CCU), Bagdogra Airport (IXB) for Darjeeling and North Bengal, Kazi Nazrul Islam Durgapur (RDP).",
+      "rail": "Eastern Railway & South Eastern Railway HQs at Kolkata; Howrah (HWH - Largest in India), Sealdah (SDAH), New Jalpaiguri (NJP).",
+      "road": "NH 16, NH 19, NH 12 connecting Kolkata to North Bengal, CSTC/SBSTC bus fleet.",
+      "local": "Kolkata Metro (India's oldest & underwater river tunnel metro), iconic yellow ambassador cabs, heritage trams, Hooghly river ferries."
+    },
+    "stays": {
+      "government": "WBTDCL Tourist Lodges across Darjeeling, Kalimpong, Bishnupur, Digha, Sundarbans.",
+      "heritage": "The Oberoi Grand Kolkata, Windamere Hotel Darjeeling (Colonial heritage since 1939).",
+      "luxury": "ITC Sonar & ITC Royal Bengal Kolkata, Taj Bengal, Glenburn Tea Estate Darjeeling."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (pleasant cool weather; grand Durga Puja celebrations in Oct; clear views of Kangchenjunga from Darjeeling).",
+      "weather": "Tropical wet-and-dry in south; alpine mountain in Darjeeling Himalayas; heavy monsoon rains June to September.",
+      "permits": "Permits required for entering core zone of Sundarbans Tiger Reserve (arranged by licensed boat safari operators).",
+      "dressCode": "Modest attire at Kalighat, Dakshineswar, and Belur Math; woollens essential in Darjeeling Oct-March."
+    }
+  },
+  {
+    "id": "an",
+    "name": "Andaman and Nicobar Islands",
+    "hindiName": "अंडमान और निकोबार द्वीपसमूह",
+    "capital": "Sri Vijaya Puram",
+    "type": "Union Territory",
+    "region": "Islands",
+    "districtsCount": 3,
+    "centroid": {
+      "lat": 11.7401,
+      "lng": 92.6586
+    },
+    "bbox": [
+      92.2081,
+      6.757,
+      94.2758,
+      13.6751
+    ],
+    "officialLanguages": [
+      "Hindi",
+      "English",
+      "Bengali",
+      "Tamil",
+      "Telugu"
+    ],
+    "tourismWebsite": "https://www.andamantourism.gov.in",
+    "description": "Emerald volcanic archipelago in the Bay of Bengal: national historic memorial of Cellular Jail, world-famous Radhanagar Beach, pristine coral reefs, and tropical rainforests.",
+    "topAttractions": [
+      "Cellular Jail National Memorial & Light Show",
+      "Radhanagar Beach Swaraj Dweep (Havelock)",
+      "Elephant Beach Coral Reefs & Snorkeling",
+      "Shaheed Dweep (Neil Island Natural Bridge)",
+      "Baratang Island Limestone Caves & Mud Volcano",
+      "Mahatma Gandhi Marine National Park (Wandoor)",
+      "Ross Island (Netaji Subhash Chandra Bose Dweep)",
+      "Chidiya Tapu Sunset Point"
+    ],
+    "famousFor": [
+      "Scuba Diving & Coral Reefs",
+      "Cellular Jail History",
+      "Shell Handicrafts",
+      "Bioluminescent Night Waters",
+      "Tribal Reserves"
+    ],
+    "popularCategories": [
+      "Beaches",
+      "Heritage",
+      "Nature",
+      "Adventure",
+      "Wildlife"
+    ],
+    "cuisine": {
+      "signature": [
+        "Fresh Crab Curry",
+        "Tandoori Lobster",
+        "Fish Curry with Coconut & Kokum",
+        "Amritsari Machhi Island Style"
+      ],
+      "snacks": [
+        "Banana Chips",
+        "Seafood Fritters",
+        "Samosa Chaat"
+      ],
+      "sweets": [
+        "Coconut Puddings",
+        "Caramelized Fruit Halwa"
+      ],
+      "beverages": [
+        "Fresh King Coconut Water",
+        "Tropical Fruit Punches"
+      ]
+    },
+    "transport": {
+      "air": "Veer Savarkar International Airport Sri Vijaya Puram (IXZ) with direct flights from Chennai, Kolkata, Bengaluru, Delhi.",
+      "sea": "Regular government passenger ships from Chennai, Kolkata, and Visakhapatnam (taking 3-4 days).",
+      "interIsland": "Government and private luxury catamarans (Makruzz, Nautika, Green Ocean) between Sri Vijaya Puram, Swaraj Dweep, and Shaheed Dweep.",
+      "local": "Auto-rickshaws, tourist taxis, rented scooters on Swaraj Dweep."
+    },
+    "stays": {
+      "government": "ANIIDCO Megapode Resort Sri Vijaya Puram, Dolphin Resort Swaraj Dweep.",
+      "ecoResorts": "Barefoot at Havelock, Munjoh Ocean Resort, Symphony Samudra.",
+      "luxury": "Taj Exotica Resort & Spa Radhanagar Beach, Welcomhotel Bay Island."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to May (calm seas, crystal clear underwater visibility for scuba diving and marine walks).",
+      "weather": "Equatorial maritime; heavy monsoon June-September and post-monsoon cyclone season Oct-Nov.",
+      "permits": "Restricted Area Permit (RAP) waived for 30 islands for foreign tourists; protected tribal areas strictly prohibited.",
+      "dressCode": "Modest beachwear on tourist beaches; photography strictly barred in tribal reserve corridors."
+    }
+  },
+  {
+    "id": "ch",
+    "name": "Chandigarh",
+    "hindiName": "चंडीगढ़",
+    "capital": "Chandigarh",
+    "type": "Union Territory",
+    "region": "North",
+    "districtsCount": 1,
+    "centroid": {
+      "lat": 30.7333,
+      "lng": 76.7794
+    },
+    "bbox": [
+      76.7038,
+      30.6655,
+      76.8495,
+      30.7953
+    ],
+    "officialLanguages": [
+      "English",
+      "Hindi",
+      "Punjabi"
+    ],
+    "tourismWebsite": "https://chandigarhtourism.gov.in",
+    "description": "The City Beautiful: Le Corbusier's masterpiece of modernist urban design, Nek Chand's whimsical recycled Rock Garden, serene Sukhna Lake, and Zakir Hussain Rose Garden.",
+    "topAttractions": [
+      "Nek Chand's Rock Garden (Sculpted from Waste)",
+      "Sukhna Lake Promenade & Boating",
+      "Le Corbusier Capitol Complex (UNESCO)",
+      "Zakir Hussain Rose Garden (Largest in Asia)",
+      "Open Hand Monument (City Symbol)",
+      "Government Museum & Art Gallery",
+      "Sector 17 Shopping Plaza",
+      "International Dolls Museum"
+    ],
+    "famousFor": [
+      "Le Corbusier Urban Architecture",
+      "Rock Garden Sculptures",
+      "Sector Grid Planning",
+      "Green Clean Cityscape",
+      "Rose Festival"
+    ],
+    "popularCategories": [
+      "Heritage",
+      "Nature",
+      "Cultural",
+      "Food"
+    ],
+    "cuisine": {
+      "signature": [
+        "Amritsari Kulcha with Chole",
+        "Butter Chicken with Butter Naan",
+        "Dal Makhani",
+        "Tandoori Platters"
+      ],
+      "snacks": [
+        "Chana Bhatura",
+        "Paneer Tikka",
+        "Golgappa with mint water"
+      ],
+      "sweets": [
+        "Pinni",
+        "Hot Jalebi with Rabdi",
+        "Kulfi Falooda"
+      ],
+      "beverages": [
+        "Thick Punjabi Lassi",
+        "Filter Coffee",
+        "Cold Coffee at Sector 17"
+      ]
+    },
+    "transport": {
+      "air": "Shaheed Bhagat Singh International Airport (IXC) connected to all major Indian metros and international destinations.",
+      "rail": "Chandigarh Junction (CDG) connected by Vande Bharat and Shatabdi expresses to New Delhi (3 hours).",
+      "road": "NH 5, NH 152, Himalayan Expressway to Shimla, CTU intercity and city bus system.",
+      "local": "CTU low-floor AC buses, app-based cabs (Ola/Uber), bicycle-sharing SmartBike network."
+    },
+    "stays": {
+      "government": "Hotel Mountview Sector 10 (CITCO 5-star), Hotel Shivalikview Sector 17, Hotel Parkview.",
+      "boutique": "The Lalit Chandigarh, Taj Chandigarh Sector 17.",
+      "luxury": "JW Marriott Chandigarh, Hyatt Regency Chandigarh, The Oberoi Sukhvilas Spa Resort."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (pleasant weather; Rose Festival in Feb; Chrysanthemum show in Dec).",
+      "weather": "Subtropical continental; hot summers (May-June); pleasant post-monsoon; crisp winter days.",
+      "permits": "No permits needed. Guided tour registration required for Le Corbusier Secretariat & High Court interiors at Capitol Complex.",
+      "dressCode": "Comfortable smart casuals; strict adherence to traffic and pedestrian rules."
+    }
+  },
+  {
+    "id": "dn",
+    "name": "Dadra and Nagar Haveli and Daman and Diu",
+    "hindiName": "दादरा और नगर हवेली और दमन और दीव",
+    "capital": "Daman",
+    "type": "Union Territory",
+    "region": "West",
+    "districtsCount": 3,
+    "centroid": {
+      "lat": 20.4283,
+      "lng": 72.8397
+    },
+    "bbox": [
+      70.8735,
+      20.0519,
+      73.2181,
+      20.743
+    ],
+    "officialLanguages": [
+      "Gujarati",
+      "Hindi",
+      "English",
+      "Portuguese"
+    ],
+    "tourismWebsite": "https://tourism.ddd.gov.in",
+    "description": "Historic Portuguese coastal enclaves on the Arabian Sea: formidable sea forts of Diu, Moti Daman & Nani Daman ramparts, serene black sand beaches, and Silvassa tribal reserves.",
+    "topAttractions": [
+      "Diu Sea Fort & Lighthouse (UNESCO Tentative)",
+      "St. Paul's Church Diu (Baroque Architecture)",
+      "Nagoa Horseshoe Beach Diu",
+      "Moti Daman & Nani Daman Portuguese Forts",
+      "Jampore Beach Daman",
+      "Naida Caves Diu (Natural Rock Labyrinth)",
+      "Silvassa Tribal Cultural Museum",
+      "Dudhni Lake & Water Sports Complex"
+    ],
+    "famousFor": [
+      "Portuguese Colonial Sea Forts",
+      "Warli Art Silvassa",
+      "Black Sand Beaches",
+      "Duty-Free Coastal Culture",
+      "Watersports"
+    ],
+    "popularCategories": [
+      "Heritage",
+      "Forts",
+      "Beaches",
+      "Cultural",
+      "Nature"
+    ],
+    "cuisine": {
+      "signature": [
+        "Coasteira Fish Curry",
+        "Crab & Prawn Masala",
+        "Dhokla & Thepla Gujarati Influence",
+        "Portuguese Spiced Roast"
+      ],
+      "snacks": [
+        "Batata Vada",
+        "Fish Koliwada",
+        "Fafda"
+      ],
+      "sweets": [
+        "Bebinca (Goan-Portuguese heritage)",
+        "Ghari",
+        "Peda"
+      ],
+      "beverages": [
+        "Tender Coconut Water",
+        "Local Coastal Refreshments",
+        "Port Wines"
+      ]
+    },
+    "transport": {
+      "air": "Diu Airport (DIU) with scheduled flights to Mumbai and Ahmedabad; Surat Airport (STV - 100 km) serves Daman.",
+      "rail": "Vapi (VAPI - 12 km from Daman) on Western Railway trunk line; Veraval Junction (90 km from Diu).",
+      "road": "NH 48 connects Daman and Silvassa; coastal highway connects Diu to Somnath and Bhavnagar.",
+      "local": "Local auto-rickshaws, rental scooters in Diu, local tourist taxis."
+    },
+    "stays": {
+      "government": "DNH&DD Tourism Resorts (Jampore Resort Daman, Radhika Beach Resort Diu).",
+      "heritage": "The Gold Beach Resort Daman, Kostamar Beach Resort Diu.",
+      "luxury": "The Deltin Daman, Praveg Beach Resort Diu."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to April (cool ocean breezes; pleasant winter climate for beach exploration and fort walks).",
+      "weather": "Coastal tropical; hot summers (Apr-May); heavy monsoon rains July-Sept; dry winter.",
+      "permits": "No permits needed for Indian or foreign tourists.",
+      "dressCode": "Beachwear on beaches; modest attire inside St. Paul's Church and Bom Jesus Church."
+    }
+  },
+  {
+    "id": "dl",
+    "name": "Delhi",
+    "hindiName": "दिल्ली",
+    "capital": "New Delhi",
+    "type": "Union Territory",
+    "region": "North",
+    "districtsCount": 11,
+    "centroid": {
+      "lat": 28.6139,
+      "lng": 77.209
+    },
+    "bbox": [
+      76.8425,
+      28.4031,
+      77.3477,
+      28.8793
+    ],
+    "officialLanguages": [
+      "Hindi",
+      "English",
+      "Urdu",
+      "Punjabi"
+    ],
+    "tourismWebsite": "https://delhitourism.gov.in",
+    "description": "The imperial capital across millennia: Mughal majesty of the Red Fort, Qutub Minar, Humayun's Tomb, sacred Lotus Temple, divine Akshardham, and Old Delhi street food.",
+    "topAttractions": [
+      "Red Fort & Chandni Chowk (UNESCO)",
+      "Qutub Minar & Iron Pillar Complex (UNESCO)",
+      "Humayun's Tomb Garden Complex (UNESCO)",
+      "India Gate & Kartavya Path",
+      "Swaminarayan Akshardham Temple",
+      "Lotus Temple (Bahá'í House of Worship)",
+      "Jantar Mantar Astronomical Observatory",
+      "Lodhi Garden & Sayyid/Lodi Tombs",
+      "Rashtrapati Bhavan & Amrit Udyan"
+    ],
+    "famousFor": [
+      "Mughlai Street Food",
+      "Old Delhi Spice Markets (Khari Baoli)",
+      "UNESCO World Heritage Monuments",
+      "Dilli Haat Crafts",
+      "Capital Politics & Diplomacy"
+    ],
+    "popularCategories": [
+      "Heritage",
+      "Pilgrimage",
+      "Food",
+      "Cultural",
+      "Temples"
+    ],
+    "cuisine": {
+      "signature": [
+        "Old Delhi Mughlai Biryani & Nihari",
+        "Butter Chicken (Invented at Daryaganj)",
+        "Chole Bhature",
+        "Kadhai Paneer",
+        "Dal Makhani"
+      ],
+      "snacks": [
+        "Chandni Chowk Paranthe",
+        "Dahi Bhalla at Natraj",
+        "Aloo Tikki at Prabhu Chaat",
+        "Momos at Majnu Ka Tila"
+      ],
+      "sweets": [
+        "Jaleba with Rabdi",
+        "Karachi Halwa",
+        "Kulfi Falooda at Roshan Di Kulfi",
+        "Daulat Ki Chaat (Winter froth dessert)"
+      ],
+      "beverages": [
+        "Rooh Afza Sharbat",
+        "Old Delhi Masala Shikanji",
+        "Lassi at Chandni Chowk"
+      ]
+    },
+    "transport": {
+      "air": "Indira Gandhi International Airport (DEL) - Major international hub with Terminal 1, 2, 3.",
+      "rail": "Northern Railway HQ; New Delhi (NDLS), Old Delhi (DLI), Hazrat Nizamuddin (NZM), Anand Vihar (ANVT).",
+      "road": "Delhi-Meerut Expressway, Yamuna Expressway, Eastern/Western Peripheral Expressways, DMRC & DTC bus fleet.",
+      "local": "Delhi Metro (DMRC 12 lines, 390 km network), Airport Express, auto-rickshaws, app cabs."
+    },
+    "stays": {
+      "government": "Ashok Hotel Chanakyapuri (ITDC flagship), Samrat Hotel.",
+      "heritage": "The Imperial Janpath, Maidens Hotel Civil Lines.",
+      "luxury": "The Leela Palace Chanakyapuri, Taj Mahal Hotel Mansingh Road, The Oberoi New Delhi."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (pleasant mild winter; Amrit Udyan open Feb-Mar; comfortable walking weather).",
+      "weather": "Extreme continental; scorching summers (May-June 45°C+); monsoon July-Aug; chilly foggy winters (4°C - 18°C).",
+      "permits": "No permits needed. Pre-booking slot required for Rashtrapati Bhavan and online ticketing for ASI monuments.",
+      "dressCode": "Footwear removal and head covering at Gurudwara Bangla Sahib, Jama Masjid, and Akshardham; security restrictions on electronics at Akshardham."
+    }
+  },
+  {
+    "id": "jk",
+    "name": "Jammu and Kashmir",
+    "hindiName": "जम्मू और कश्मीर",
+    "capital": "Srinagar / Jammu",
+    "type": "Union Territory",
+    "region": "North",
+    "districtsCount": 20,
+    "centroid": {
+      "lat": 33.7782,
+      "lng": 76.5762
+    },
+    "bbox": [
+      73.4003,
+      32.2771,
+      76.796,
+      35.1411
+    ],
+    "officialLanguages": [
+      "Kashmiri",
+      "Dogri",
+      "Urdu",
+      "Hindi",
+      "English"
+    ],
+    "tourismWebsite": "https://jktourism.org",
+    "description": "Paradise on Earth: shikaras on Dal Lake, Mughal terraced gardens of Srinagar, snow meadows of Gulmarg, Vaishno Devi in Trikuta Hills, and the sacred Amarnath Cave.",
+    "topAttractions": [
+      "Dal Lake Houseboats & Floating Vegetable Market",
+      "Vaishno Devi Bhawan (Trikuta Hills)",
+      "Gulmarg Gondola & Ski Slopes (Phase 2)",
+      "Pahalgam & Betaab Valley",
+      "Sonamarg (Meadow of Gold)",
+      "Mughal Gardens (Shalimar, Nishat, Chashme Shahi)",
+      "Amarnath Cave Shrine (3,888m)",
+      "Jammu Raghunath Temple & Bahu Fort"
+    ],
+    "famousFor": [
+      "Pashmina & Kani Shawls",
+      "Kashmiri Saffron (Pampore)",
+      "Walnut Wood Carvings",
+      "Papier-mâché Crafts",
+      "Wazwan Royal Banquet"
+    ],
+    "popularCategories": [
+      "Hill Stations",
+      "Pilgrimage",
+      "Nature",
+      "Heritage",
+      "Adventure"
+    ],
+    "cuisine": {
+      "signature": [
+        "Kashmiri Wazwan (Rogan Josh, Rista, Gushtaba, Tabak Maaz)",
+        "Dum Aloo",
+        "Yakhni",
+        "Kalaadi Kulcha (Jammu special cheese)"
+      ],
+      "snacks": [
+        "Nadroo Monje (Lotus stem fritters)",
+        "Kashmiri Tujji (Barbeque skewers)",
+        "Tsochwor (Bakers bread)"
+      ],
+      "sweets": [
+        "Shufta (Dry fruits in honey syrup)",
+        "Phirni in earthen cup",
+        "Kashmiri Halwa"
+      ],
+      "beverages": [
+        "Kashmiri Kahwa with Saffron & Almonds",
+        "Noon Chai (Pink Salted Tea)",
+        "Badam Milk"
+      ]
+    },
+    "transport": {
+      "air": "Sheikh ul-Alam International Airport Srinagar (SXR), Jammu Airport (IXJ).",
+      "rail": "Udhampur-Srinagar-Baramulla Rail Link (USBRL) with Chenab Rail Bridge (World's Highest Railway Arch Bridge); Jammu Tawi (JAT) and Katra (SVDK) major railheads.",
+      "road": "NH 44 connecting Jammu to Srinagar through Chenani-Nashri and Banihal Qazigund tunnels.",
+      "local": "Shikara boats on Dal Lake, pony operators in Pahalgam/Gulmarg, local mountain taxi unions."
+    },
+    "stays": {
+      "government": "JKTDC Tourist Huts & Bungalows at Pahalgam, Gulmarg, Patnitop, Sonamarg, Srinagar.",
+      "houseboats": "Heritage luxury cedar-wood houseboats on Dal Lake and Nigeen Lake.",
+      "luxury": "The Khyber Himalayan Resort & Spa Gulmarg, Vivanta Dal View Srinagar, The Lalit Grand Palace."
+    },
+    "practicalGuide": {
+      "bestSeason": "April to October (tulips in April, pleasant summer, autumn chinar colors in Oct); December to March for world-class snow skiing in Gulmarg.",
+      "weather": "Alpine temperate; sub-zero winter temperatures in Kashmir valley with heavy snowfall; Jammu is subtropical.",
+      "permits": "No inner-line permit needed for standard tourist destinations. Compulsory medical and advance registration for Amarnath Yatra.",
+      "dressCode": "Warm layered woollens essential October through April; modest attire at Shankaracharya, Hazratbal, and Vaishno Devi."
+    }
+  },
+  {
+    "id": "la",
+    "name": "Ladakh",
+    "hindiName": "लद्दाख",
+    "capital": "Leh",
+    "type": "Union Territory",
+    "region": "North",
+    "districtsCount": 2,
+    "centroid": {
+      "lat": 34.1526,
+      "lng": 77.5771
+    },
+    "bbox": [
+      72.53,
+      32.3392,
+      80.3286,
+      37.0776
+    ],
+    "officialLanguages": [
+      "Ladakhi",
+      "Tibetan",
+      "Urdu",
+      "Hindi",
+      "English"
+    ],
+    "tourismWebsite": "https://tourism.ladakh.gov.in",
+    "description": "The Moonland of the High Himalayas: dramatic high-altitude cold desert, Tibetan Buddhist monasteries perched on granite cliffs, Pangong Tso, and the Khardung La pass.",
+    "topAttractions": [
+      "Pangong Tso Lake (4,350m - Changing Color Waters)",
+      "Nubra Valley & Hunder Double-Humped Bactrian Camels",
+      "Leh Palace & Shanti Stupa",
+      "Thiksey Monastery (Mini Potala)",
+      "Hemis Monastery (Largest in Ladakh)",
+      "Khardung La Pass (17,982 ft)",
+      "Tso Moriri High Altitude Wetland Reserve",
+      "Zanskar Valley & Phugtal Monastery",
+      "Magnetic Hill & Gurudwara Pathar Sahib"
+    ],
+    "famousFor": [
+      "High-Altitude Buddhist Monasteries",
+      "Ladakhi Apricots (Raktsey Karpo)",
+      "Hemis Tsechu Festival",
+      "Yak Wool Shawls",
+      "Chadar Frozen River Trek"
+    ],
+    "popularCategories": [
+      "Hill Stations",
+      "Heritage",
+      "Nature",
+      "Pilgrimage",
+      "Adventure"
+    ],
+    "cuisine": {
+      "signature": [
+        "Skyu (Traditional Ladakhi pasta vegetable stew)",
+        "Thukpa",
+        "Tingmo (Steamed fluffy buns with curry)",
+        "Chhurpi (Yak cheese preparation)"
+      ],
+      "snacks": [
+        "Khambir (Traditional Ladakhi sourdough flatbread)",
+        "Mokthuk (Momos in soup)",
+        "Apricot Kernels"
+      ],
+      "sweets": [
+        "Dried Raktsey Karpo Apricots",
+        "Sweet Tsampa Porridge"
+      ],
+      "beverages": [
+        "Butter Tea (Gur Gur Chai)",
+        "Sea Buckthorn Berry Juice",
+        "Chhang (Barley brew)"
+      ]
+    },
+    "transport": {
+      "air": "Kushok Bakula Rimpochee Airport Leh (IXL - 3,256m) with morning flights from Delhi, Mumbai, Srinagar.",
+      "rail": "Nearest major railheads at Jammu Tawi (700 km) and Chandigarh; Bilaspur-Manali-Leh line under strategic survey.",
+      "road": "Manali-Leh Highway (NH 3 via Atal Tunnel) and Srinagar-Leh Highway (NH 1 via Zoji La) open May to October.",
+      "local": "Ladakh Taxi Union 4WD vehicles (Innova, Scorpio), motorcycle rentals in Leh."
+    },
+    "stays": {
+      "government": "Ladakh Tourism Tourist Complexes in Leh, Kargil, Diskit (Nubra), Padum (Zanskar).",
+      "homestays": "Himalayan Homestays initiative in Hemis, Nubra, and Sham Valley supporting local communities.",
+      "luxury": "The Grand Dragon Ladakh, Chamba Camp Thiksey, Stok Palace Heritage Hotel."
+    },
+    "practicalGuide": {
+      "bestSeason": "May to September (accessible mountain passes, sunny days, vibrant monastery festivals); January-February for frozen river Chadar Trek.",
+      "weather": "High-altitude arid cold desert; low oxygen levels; winter temperatures drop to -20°C; extreme UV radiation.",
+      "permits": "Inner Line Permit (ILP) / Protected Area Permit required for Nubra Valley, Pangong Tso, Tso Moriri, and Dha-Hanu (easily issued via LAHDC Leh portal).",
+      "dressCode": "Mandatory 48-hour acclimatization rest in Leh before traveling to higher passes; warm windproof layers, UV sunglasses, and SPF 50+ sunblock essential."
+    }
+  },
+  {
+    "id": "ld",
+    "name": "Lakshadweep",
+    "hindiName": "लक्षद्वीप",
+    "capital": "Kavaratti",
+    "type": "Union Territory",
+    "region": "Islands",
+    "districtsCount": 1,
+    "centroid": {
+      "lat": 10.5667,
+      "lng": 72.6417
+    },
+    "bbox": [
+      71.7329,
+      8.2603,
+      74.1231,
+      12.403
+    ],
+    "officialLanguages": [
+      "Malayalam",
+      "Jassari",
+      "Mahl",
+      "English"
+    ],
+    "tourismWebsite": "https://lakshadweeptourism.com",
+    "description": "Coral paradise of India: thirty-six secluded coral atolls, turquoise lagoons, untouched powdery white sand beaches, kaleidoscope coral reefs, and certified scuba diving.",
+    "topAttractions": [
+      "Agatti Island Lagoon & Coral Reefs",
+      "Bangaram Atoll (Teardrop Island)",
+      "Kavaratti Island Marine Aquarium & Mosque",
+      "Kadmat Island Water Sports & Diving Center",
+      "Minicoy Island Lighthouse (1885 Heritage)",
+      "Kalpeni Island Coral Debris Bank",
+      "Thinnakara Uninhabited Island Camp",
+      "Suheli Par Atoll"
+    ],
+    "famousFor": [
+      "Pristine Coral Atolls",
+      "Certified Scuba Diving & Snorkeling",
+      "Tuna Fisheries & Masmin",
+      "Coir Handicrafts",
+      "Lagoon Water Sports"
+    ],
+    "popularCategories": [
+      "Beaches",
+      "Nature",
+      "Adventure",
+      "Wildlife"
+    ],
+    "cuisine": {
+      "signature": [
+        "Tuna Curry with Coconut Milk (Kavaratti Style)",
+        "Masmin (Smoked dry tuna curry)",
+        "Mus Kavaab",
+        "Fish Fry with Coastal Spices",
+        "Rayereha"
+      ],
+      "snacks": [
+        "Kadlakka (Pulse sweet with coconut)",
+        "Fish Cutlets",
+        "Pazham Nirachathu"
+      ],
+      "sweets": [
+        "Batla Appam",
+        "Kinnathappam (Steamed coconut cake)"
+      ],
+      "beverages": [
+        "Fresh Island Tender Coconut Water",
+        "Spiced Lemon Tea",
+        "Sweet Coconut Palm Nectar (Neera)"
+      ]
+    },
+    "transport": {
+      "air": "Agatti Airport (AGX) connected by daily ATR flights from Kochi (Kerala).",
+      "sea": "Regular passenger ships (MV Kavaratti, MV Arabian Sea) operated by Lakshadweep Administration from Kochi (taking 14-18 hours).",
+      "interIsland": "High-speed passenger catamarans and helicopter shuttle services between Agatti, Kavaratti, and Bangaram.",
+      "local": "Bicycles, electric carts, motorboats across lagoons."
+    },
+    "stays": {
+      "government": "SPORTS (Society for Promotion of Nature Tourism and Sports) Beach Cottages on Bangaram, Kadmat, Kavaratti, Minicoy.",
+      "resorts": "Bangaram Island Resort, Agatti Island Beach Resort.",
+      "luxury": "Praveg Tent Resort Bangaram (New eco-luxury beachfront tents)."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to mid-May (calm crystal lagoons; best underwater diving visibility; comfortable sea breeze).",
+      "weather": "Tropical maritime; heavy monsoon June-September causes turbulent sea transfers and ferry cancellations.",
+      "permits": "Entry Permit strictly mandatory for all visitors (domestic and international) issued via e-Permit portal through registered travel packages or island sponsorships.",
+      "dressCode": "Modest beachwear on resort islands (Bangaram); conservative respectful clothing on inhabited islands (Kavaratti, Agatti, Minicoy); alcohol prohibited except on Bangaram."
+    }
+  },
+  {
+    "id": "py",
+    "name": "Puducherry",
+    "hindiName": "पुदुचेरी",
+    "tamilName": "புதுச்சேரி",
+    "capital": "Puducherry",
+    "type": "Union Territory",
+    "region": "South",
+    "districtsCount": 4,
+    "centroid": {
+      "lat": 11.9416,
+      "lng": 79.8083
+    },
+    "bbox": [
+      75.5283,
+      10.827,
+      82.3124,
+      16.7627
+    ],
+    "officialLanguages": [
+      "Tamil",
+      "French",
+      "English",
+      "Telugu",
+      "Malayalam"
+    ],
+    "tourismWebsite": "https://pondytourism.in",
+    "description": "French Riviera of the East: pastel colonial boulevards of White Town, Sri Aurobindo Ashram, universal spiritual township of Auroville, and tranquil Coromandel beaches.",
+    "topAttractions": [
+      "Auroville & Matrimandir Golden Sphere",
+      "White Town (French Quarter) Promenade",
+      "Sri Aurobindo Ashram",
+      "Promenade Beach & Old Lighthouse",
+      "Paradise Beach (Chunnambar Backwaters)",
+      "Serenity Beach & Surfing School",
+      "Arikamedu Ancient Indo-Roman Port",
+      "Karaikal Ammaiyar Temple & Beach",
+      "Mahe French Waterfront",
+      "Yanam Godavari Confluence"
+    ],
+    "famousFor": [
+      "French Colonial Architecture",
+      "Auroville Universal Township",
+      "Handmade Paper & Pottery",
+      "Aromatherapy & Incense",
+      "French-Tamil Fusion Cuisine"
+    ],
+    "popularCategories": [
+      "Heritage",
+      "Beaches",
+      "Pilgrimage",
+      "Food",
+      "Cultural"
+    ],
+    "cuisine": {
+      "signature": [
+        "Puducherry Creole Fish Curry",
+        "Poulet Rôti (French Roast Chicken)",
+        "Baguette with Camembert",
+        "Prawn Sambal Creole",
+        "Mutton Kurma"
+      ],
+      "snacks": [
+        "Croissants & Pain au Chocolat",
+        "Quiche Lorraine",
+        "Vegetable Beignets",
+        "Creole Cutlets"
+      ],
+      "sweets": [
+        "Tarte Tatin",
+        "Madeleines",
+        "Crème Brûlée",
+        "Traditional Payasam"
+      ],
+      "beverages": [
+        "French Press Coffee",
+        "Iced Espresso Tonic",
+        "Nannari Cooler"
+      ]
+    },
+    "transport": {
+      "air": "Puducherry Airport (PNY) with flights from Hyderabad and Bengaluru; Chennai International (MAA - 135 km) is the primary gateway.",
+      "rail": "Puducherry Railway Station (PDY) connected to Chennai, Bengaluru, New Delhi.",
+      "road": "Scenic East Coast Road (ECR) from Chennai, NH 32, PRTC (Puducherry Road Transport) buses.",
+      "local": "Vintage bicycle rentals, scooty hires in French Quarter, battery rickshaws, boat transfers to Paradise Beach."
+    },
+    "stays": {
+      "government": "PTDC (Puducherry Tourism) Hotel Sea View, Seagulls Restaurant and Guest House.",
+      "ashrams": "Sri Aurobindo Ashram Guest Houses (Park Guest House facing the ocean).",
+      "heritage": "Palais de Mahé (CGH Earth), La Villa, De L'Orient (Neemrana), Maison Perumal.",
+      "luxury": "The Promenade Pondicherry, Accord Puducherry, Le Pondy Beach Resort."
+    },
+    "practicalGuide": {
+      "bestSeason": "October to March (pleasant coastal winter; ideal for cycling around White Town and visiting Auroville).",
+      "weather": "Tropical coastal; hot summers (Apr-June); northeast monsoon (Oct-Dec) brings coastal showers.",
+      "permits": "No permits needed. Advance pass booking required for meditating inside Matrimandir Inner Chamber at Auroville.",
+      "dressCode": "Smart casuals for French Quarter cafes; silence and respectful attire inside Sri Aurobindo Ashram and Matrimandir."
+    }
+  }
+]

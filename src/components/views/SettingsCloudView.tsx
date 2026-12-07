@@ -3,6 +3,11 @@
 import React, { useState, useEffect } from 'react';
 import { Trip } from '@/types/trip';
 import { CloudRowCounts } from '@/lib/sync';
+import { AuthView } from './AuthView';
+import { TravelQuestionnaireView } from './TravelQuestionnaireView';
+import { getCurrentSessionUser, signOutUser, StoredAuthAccount } from '@/lib/auth';
+import { LANGUAGE_OPTIONS, SupportedLanguage, getSavedLanguage, setSavedLanguage } from '@/lib/i18n';
+import { AdminPortalView } from './V2EcosystemViews';
 import {
   Cloud,
   CloudOff,
@@ -113,6 +118,7 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
   const [currentScreen, setCurrentScreen] = useState<SettingsCloudScreen>(initialScreen);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
+  const [onboardingAccount, setOnboardingAccount] = useState<StoredAuthAccount | null>(null);
 
   // Sync Settings toggles with persistent localStorage
   const [autoSync, setAutoSync] = useState(() => {
@@ -192,6 +198,10 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
   const [appLock, setAppLock] = useState(true);
   const [requireAuth, setRequireAuth] = useState(true);
   const [useBiometrics, setUseBiometrics] = useState(true);
+  const [showV2AuthModal, setShowV2AuthModal] = useState(false);
+  const [v2SessionUser, setV2SessionUser] = useState(() => getCurrentSessionUser());
+  const [appLanguage, setAppLanguage] = useState<SupportedLanguage>(() => getSavedLanguage());
+  const [showAdminPortal, setShowAdminPortal] = useState(false);
 
   // Supabase credentials form state
   const [supabaseUrl, setSupabaseUrl] = useState(() => {
@@ -384,6 +394,118 @@ export const SettingsCloudView: React.FC<SettingsCloudViewProps> = ({
           <span>{toastMessage}</span>
         </div>
       )}
+
+      {/* NIKDHARA 2.0 Encrypted Account & 15 GB Vault Bar */}
+      <div className="bg-gradient-to-r from-[#0B3528] to-[#146B51] text-white rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+        <div className="flex items-center gap-2.5">
+          <ShieldCheck className="w-5 h-5 text-amber-300 shrink-0" />
+          <div>
+            <p className="text-xs font-black">
+              {v2SessionUser
+                ? `Signed in: ${v2SessionUser.name} (${v2SessionUser.email})`
+                : 'NIKDHARA 2.0 • Personal v1.0 Mode'}
+            </p>
+            <p className="text-[10px] text-emerald-100">
+              End-to-end AES-256-GCM encryption &amp; isolated multi-user accounts
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            aria-label="App Language"
+            value={appLanguage}
+            onChange={(e) => {
+              const next = e.target.value as SupportedLanguage;
+              setAppLanguage(next);
+              setSavedLanguage(next);
+              showToast(`Language switched to ${LANGUAGE_OPTIONS.find((l) => l.code === next)?.nativeName || next}`);
+            }}
+            className="px-2.5 py-1.5 rounded-xl bg-white/15 text-white text-xs font-bold border border-white/20"
+          >
+            {LANGUAGE_OPTIONS.map((l) => (
+              <option key={l.code} value={l.code} className="text-gray-900">
+                {l.nativeName} ({l.englishName})
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setShowAdminPortal((p) => !p)}
+            className="px-2.5 py-1.5 rounded-xl bg-white/15 text-white text-xs font-bold"
+          >
+            Admin
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowV2AuthModal(true)}
+            className="px-3 py-1.5 rounded-xl bg-[#FAF6ED] text-[#0B3528] text-xs font-black"
+          >
+            {v2SessionUser ? 'Switch Account' : 'Sign Up / Sign In'}
+          </button>
+          {v2SessionUser && (
+            <button
+              type="button"
+              onClick={() => {
+                signOutUser();
+                setV2SessionUser(null);
+                window.location.reload();
+              }}
+              className="px-3 py-1.5 rounded-xl bg-white/15 text-white text-xs font-bold"
+            >
+              Sign Out
+            </button>
+          )}
+        </div>
+      </div>
+
+      {showV2AuthModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 overflow-y-auto">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowV2AuthModal(false)}
+              className="fixed top-4 right-4 z-50 px-3 py-1.5 rounded-full bg-white text-[#0B3528] text-xs font-black shadow-md"
+            >
+              Close
+            </button>
+            {onboardingAccount ? (
+              <TravelQuestionnaireView
+                userId={onboardingAccount.userId}
+                userName={onboardingAccount.name}
+                onComplete={() => {
+                  setOnboardingAccount(null);
+                  setShowV2AuthModal(false);
+                  window.location.reload();
+                }}
+                onSkip={() => {
+                  setOnboardingAccount(null);
+                  setShowV2AuthModal(false);
+                  window.location.reload();
+                }}
+              />
+            ) : (
+              <AuthView
+                onAuthenticated={(acc, isNewAccount) => {
+                  setV2SessionUser(acc ? { userId: acc.userId, name: acc.name, email: acc.email } : null);
+                  if (isNewAccount && acc) {
+                    setOnboardingAccount(acc);
+                    return;
+                  }
+                  setShowV2AuthModal(false);
+                  window.location.reload();
+                }}
+                onContinuePersonalV1={() => {
+                  setV2SessionUser(null);
+                  setShowV2AuthModal(false);
+                  window.location.reload();
+                }}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {showAdminPortal && <AdminPortalView />}
 
       {/* 12-Screen Switcher Header Bar - 3D Tactile Strip */}
       <div className="glass-card card-3d card-depth-3d rounded-2xl p-1.5 sm:p-2 border border-white/90 shadow-[0_8px_20px_-4px_rgba(15,91,68,0.08)] flex items-center gap-1.5 overflow-x-auto no-scrollbar">

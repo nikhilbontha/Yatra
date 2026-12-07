@@ -5,17 +5,36 @@
  */
 
 export interface VerifiedTempleInfo {
+  templeId?: string;
+  canonicalDestinationId?: string;
   matchPatterns: string[];
   officialName: string;
   darshanTimings: string;
+  openingTime?: string;
+  closingTime?: string;
+  morningDarshan?: string;
+  eveningDarshan?: string;
   aartiTimings?: string;
+  poojaSchedules?: string[];
   estimatedWaitTime: string;
   dressCodeRules: string;
+  mandatoryDressCode?: string[];
+  recommendedClothing?: string[];
+  footwearRules?: string;
+  restrictions?: string[];
+  menGuidance?: string;
+  womenGuidance?: string;
+  childrenGuidance?: string;
   bookingRequirement: string;
+  weeklyExceptions?: string;
+  festivalExceptions?: string;
   closureNote?: string;
   specialRules: string;
+  timeZone?: string;
   sourceStatus: 'Verified Official Information';
   sourceReference: string;
+  sourceUrl?: string;
+  lastVerifiedDate?: string;
 }
 
 export const VERIFIED_TEMPLE_DATABASE: VerifiedTempleInfo[] = [
@@ -162,6 +181,203 @@ export const VERIFIED_TEMPLE_DATABASE: VerifiedTempleInfo[] = [
     sourceStatus: 'Verified Official Information',
     sourceReference: 'Nashik Devasthan Trust & Nashik Municipal Tourism',
   },
+  {
+    templeId: 'rameswaram-ramanathaswamy',
+    canonicalDestinationId: 'rameswaram',
+    matchPatterns: ['rameswaram', 'ramanathaswamy', 'agni theertham'],
+    officialName: 'Arulmigu Ramanathaswamy Temple, Rameswaram',
+    darshanTimings: 'Morning: 05:00 AM – 01:00 PM · Evening: 03:00 PM – 09:00 PM',
+    openingTime: '05:00 AM',
+    closingTime: '09:00 PM',
+    morningDarshan: '05:00 AM – 01:00 PM (Spatika Linga Darshan 05:00 AM – 06:00 AM)',
+    eveningDarshan: '03:00 PM – 09:00 PM',
+    aartiTimings: 'Thiruvananthal Pooja: 05:00 AM · Uchikalam: 12:00 PM · Sayarakshai: 06:00 PM · Arthajamam: 08:30 PM',
+    poojaSchedules: ['05:00 AM Spatika Lingam', '07:00 AM Kalasandhi', '12:00 PM Uchikalam', '06:00 PM Sayarakshai', '08:30 PM Arthajamam'],
+    estimatedWaitTime: '45–90 mins (22 Theerthams bath + Darshan)',
+    dressCodeRules: 'Modest traditional attire; dry clothes required after 22 Theerthams bath before entering inner sanctum.',
+    mandatoryDressCode: ['Dry modest clothing required inside main sanctum after Theertham bath', 'No shorts, lungis above knee, or sleeveless tops'],
+    recommendedClothing: ['Dhoti / Veshti or Kurta-Pyjama for men', 'Saree or Salwar Kameez with dupatta for women'],
+    footwearRules: 'Footwear strictly prohibited inside temple corridors; paid stands available outside East & West Gopurams.',
+    menGuidance: 'Dhoti/Veshti or formal trousers with shirt; wet dhotis not allowed inside inner sanctum.',
+    womenGuidance: 'Saree, Salwar Kameez, or long skirt with blouse; modest shoulder coverage.',
+    childrenGuidance: 'Modest comfortable cotton attire.',
+    bookingRequirement: 'General darshan is free; Spatika Linga Darshan & 22 Theerthams tickets available at temple counter.',
+    weeklyExceptions: 'Pradosham evenings (bi-monthly) attract heavier crowds.',
+    festivalExceptions: 'Maha Shivratri, Aadi Amavasai, and Thai Amavasai have extended hours.',
+    specialRules: 'Change into dry clothes after the 22 sacred Theertham baths before proceeding to main sanctum. Mobile phones & cameras restricted in inner prakaram.',
+    timeZone: 'Asia/Kolkata',
+    sourceStatus: 'Verified Official Information',
+    sourceReference: 'HR&CE Department, Govt. of Tamil Nadu',
+    sourceUrl: 'https://rameswaramtemple.tnhrce.in',
+    lastVerifiedDate: '2026-11-15',
+  },
+  {
+    templeId: 'madurai-meenakshi',
+    canonicalDestinationId: 'madurai',
+    matchPatterns: ['meenakshi', 'madurai'],
+    officialName: 'Arulmigu Meenakshi Sundareswarar Temple, Madurai',
+    darshanTimings: 'Morning: 05:00 AM – 12:30 PM · Evening: 04:00 PM – 09:30 PM',
+    openingTime: '05:00 AM',
+    closingTime: '09:30 PM',
+    morningDarshan: '05:00 AM – 12:30 PM',
+    eveningDarshan: '04:00 PM – 09:30 PM (Palliyarai Pooja ~09:30 PM)',
+    aartiTimings: 'Thiruvanandal: 05:00 AM · Uchikalam: 10:30 AM · Sayarakshai: 05:00 PM · Arthajamam: 09:30 PM',
+    estimatedWaitTime: '45–90 mins (Free Queue) · 20–30 mins (Special ₹50/₹100 Darshan)',
+    dressCodeRules: 'Traditional Indian attire strictly enforced inside inner sanctum; modest dress for outer corridors.',
+    mandatoryDressCode: ['No shorts, bermudas, mini skirts, or sleeveless tops', 'No torn jeans or nightwear'],
+    recommendedClothing: ['Dhoti / Veshti with shirt or Kurta-Pyjama', 'Saree, Chudidar, or Half-Saree'],
+    footwearRules: 'Footwear must be left at official stands outside the four Gopuram entrances.',
+    restrictions: ['Mobile phones, cameras, and large bags strictly prohibited inside; cloakrooms available at gates'],
+    menGuidance: 'Dhoti, Kurta-Pyjama, or full trousers with shirt.',
+    womenGuidance: 'Saree, Salwar Suit, or ankle-length skirt with modest top.',
+    bookingRequirement: 'Free general darshan; ₹50/₹100 special darshan tickets available at temple counters.',
+    festivalExceptions: 'Chithirai Festival (April–May) and Navaratri have special procession schedules.',
+    specialRules: 'Non-Hindus are permitted in outer Mandapams and Thousand Pillar Hall Museum, not inside innermost Garbhagriha.',
+    timeZone: 'Asia/Kolkata',
+    sourceStatus: 'Verified Official Information',
+    sourceReference: 'HR&CE Tamil Nadu (maduraimeenakshi.hrce.tn.gov.in)',
+    sourceUrl: 'https://maduraimeenakshi.hrce.tn.gov.in',
+    lastVerifiedDate: '2026-11-15',
+  },
+  {
+    templeId: 'srirangam-ranganathaswamy',
+    canonicalDestinationId: 'srirangam',
+    matchPatterns: ['srirangam', 'ranganathaswamy', 'trichy'],
+    officialName: 'Arulmigu Ranganathaswamy Temple, Srirangam (Trichy)',
+    darshanTimings: '06:00 AM – 01:00 PM and 03:00 PM – 09:00 PM',
+    openingTime: '06:00 AM',
+    closingTime: '09:00 PM',
+    morningDarshan: '06:00 AM – 01:00 PM (Viswaroopa Seva 06:00 AM)',
+    eveningDarshan: '03:00 PM – 09:00 PM',
+    aartiTimings: 'Viswaroopam: 06:00 AM · Uchikalam: 12:00 PM · Sayarakshai: 06:00 PM · Arthajamam: 08:45 PM',
+    estimatedWaitTime: '45–90 mins',
+    dressCodeRules: 'Modest traditional attire; shoulders and knees must be covered.',
+    mandatoryDressCode: ['No shorts, sleeveless tops, or revealing attire'],
+    recommendedClothing: ['Dhoti / Kurta for men', 'Saree / Salwar Kameez for women'],
+    footwearRules: 'Footwear left outside Rajagopuram entrance.',
+    bookingRequirement: 'Free darshan; ₹50 / ₹250 quick darshan passes available at counter.',
+    festivalExceptions: 'Vaikunta Ekadasi (Dec–Jan) runs special 21-day Pagal Pathu / Raa Pathu schedules.',
+    specialRules: 'World’s largest functioning Hindu temple complex across 7 concentric prakarams. Non-Hindus permitted up to the 4th prakaram.',
+    timeZone: 'Asia/Kolkata',
+    sourceStatus: 'Verified Official Information',
+    sourceReference: 'HR&CE Tamil Nadu (srirangam.org)',
+    sourceUrl: 'https://srirangam.org',
+    lastVerifiedDate: '2026-11-15',
+  },
+  {
+    templeId: 'tiruvannamalai-arunachaleswarar',
+    canonicalDestinationId: 'tiruvannamalai',
+    matchPatterns: ['tiruvannamalai', 'arunachaleswarar', 'girivalam', 'annamalaiyar'],
+    officialName: 'Arulmigu Arunachaleswarar (Annamalaiyar) Temple, Tiruvannamalai',
+    darshanTimings: '05:30 AM – 12:30 PM and 03:30 PM – 09:30 PM',
+    openingTime: '05:30 AM',
+    closingTime: '09:30 PM',
+    morningDarshan: '05:30 AM – 12:30 PM',
+    eveningDarshan: '03:30 PM – 09:30 PM',
+    aartiTimings: 'Ushakkalam: 05:30 AM · Kalasandhi: 08:00 AM · Uchikalam: 11:30 AM · Sayarakshai: 05:30 PM · Arthajamam: 09:00 PM',
+    estimatedWaitTime: '30–90 mins (Longer on Pournami / Full Moon days)',
+    dressCodeRules: 'Modest traditional Indian attire recommended.',
+    mandatoryDressCode: ['Modest shoulder and knee coverage'],
+    recommendedClothing: ['Traditional cotton wear; comfortable walking footwear for 14 km Girivalam path'],
+    footwearRules: 'Barefoot inside temple; Girivalam circumambulation traditionally done barefoot or in clean cloth socks.',
+    bookingRequirement: 'Free general darshan; ₹50 special darshan ticket available at counter.',
+    weeklyExceptions: 'Full Moon (Pournami) nights draw lakh+ Girivalam pilgrims; temple may stay open late.',
+    festivalExceptions: 'Karthigai Deepam (Nov–Dec) has special crowd & darshan traffic regulations.',
+    specialRules: 'For Girivalam (14 km hill circumambulation), carry drinking water and start early morning or after sunset.',
+    timeZone: 'Asia/Kolkata',
+    sourceStatus: 'Verified Official Information',
+    sourceReference: 'HR&CE Tamil Nadu (annamalaiyar.hrce.tn.gov.in)',
+    sourceUrl: 'https://annamalaiyar.hrce.tn.gov.in',
+    lastVerifiedDate: '2026-11-15',
+  },
+  {
+    templeId: 'chidambaram-nataraja',
+    canonicalDestinationId: 'chidambaram',
+    matchPatterns: ['chidambaram', 'nataraja', 'thillai'],
+    officialName: 'Thillai Nataraja Temple, Chidambaram',
+    darshanTimings: '06:00 AM – 12:00 PM and 05:00 PM – 10:00 PM',
+    openingTime: '06:00 AM',
+    closingTime: '10:00 PM',
+    morningDarshan: '06:00 AM – 12:00 PM',
+    eveningDarshan: '05:00 PM – 10:00 PM',
+    aartiTimings: 'Pal Abhishekam: 07:00 AM · Uchikalam: 11:30 AM · Sayarakshai: 06:00 PM · Arthajamam: 09:30 PM',
+    estimatedWaitTime: '20–45 mins',
+    dressCodeRules: 'Modest traditional Indian attire.',
+    recommendedClothing: ['Dhoti / Kurta for men; Saree / Salwar Suit for women'],
+    footwearRules: 'Footwear deposited outside Gopuram entrances.',
+    bookingRequirement: 'Free entry; managed by Podhu Dikshitars.',
+    festivalExceptions: 'Ani Thirumanjanam & Margazhi Arudra Darshanam have special Abhishekam hours.',
+    specialRules: 'Known for Chit Sabha (Akasha Lingam) and Chidambara Rahasyam darshan.',
+    timeZone: 'Asia/Kolkata',
+    sourceStatus: 'Verified Official Information',
+    sourceReference: 'Chidambaram Temple Administration & Tamil Nadu Tourism',
+    lastVerifiedDate: '2026-11-15',
+  },
+  {
+    templeId: 'thanjavur-brihadeeswarar',
+    canonicalDestinationId: 'thanjavur',
+    matchPatterns: ['thanjavur', 'brihadeeswarar', 'big temple', 'peruvudaiyar'],
+    officialName: 'Arulmigu Brihadeeswarar (Big Temple), Thanjavur — UNESCO Heritage',
+    darshanTimings: '06:00 AM – 12:30 PM and 04:00 PM – 08:30 PM',
+    openingTime: '06:00 AM',
+    closingTime: '08:30 PM',
+    morningDarshan: '06:00 AM – 12:30 PM',
+    eveningDarshan: '04:00 PM – 08:30 PM',
+    estimatedWaitTime: '15–30 mins',
+    dressCodeRules: 'Modest attire; shorts/sleeveless tops discouraged inside sanctum.',
+    recommendedClothing: ['Comfortable modest cotton attire; socks helpful for hot granite courtyard in afternoon'],
+    footwearRules: 'Footwear left at main entrance stand.',
+    bookingRequirement: 'Free entry (ASI monument & active HR&CE temple).',
+    specialRules: 'Granite courtyard absorbs heat midday — morning or late afternoon visits are most comfortable.',
+    timeZone: 'Asia/Kolkata',
+    sourceStatus: 'Verified Official Information',
+    sourceReference: 'ASI & HR&CE Tamil Nadu',
+    lastVerifiedDate: '2026-11-15',
+  },
+  {
+    templeId: 'kanchipuram-kamakshi',
+    canonicalDestinationId: 'kanchipuram',
+    matchPatterns: ['kanchipuram', 'kamakshi', 'ekambareswarar', 'varadaraja'],
+    officialName: 'Sri Kamakshi Amman & Ekambareswarar Temples, Kanchipuram',
+    darshanTimings: '05:30 AM – 12:30 PM and 04:00 PM – 08:30 PM',
+    openingTime: '05:30 AM',
+    closingTime: '08:30 PM',
+    morningDarshan: '05:30 AM – 12:30 PM',
+    eveningDarshan: '04:00 PM – 08:30 PM',
+    estimatedWaitTime: '30–60 mins',
+    dressCodeRules: 'Traditional Indian attire recommended.',
+    mandatoryDressCode: ['No shorts or sleeveless attire inside sanctum'],
+    recommendedClothing: ['Dhoti / Formal wear for men; Saree / Salwar Suit for women'],
+    footwearRules: 'Footwear stands available outside main Gopuram.',
+    bookingRequirement: 'Free general darshan; ₹50 special darshan tickets available.',
+    specialRules: 'Visit Ekambareswarar (Prithvi Lingam), Kamakshi Amman, and Varadaraja Perumal in the morning window before 12:30 PM closure.',
+    timeZone: 'Asia/Kolkata',
+    sourceStatus: 'Verified Official Information',
+    sourceReference: 'Sri Kanchi Kamakshi Amman Devasthanam & HR&CE TN',
+    lastVerifiedDate: '2026-11-15',
+  },
+  {
+    templeId: 'chennai-kapaleeshwarar',
+    canonicalDestinationId: 'chennai',
+    matchPatterns: ['kapaleeshwarar', 'mylapore', 'chennai'],
+    officialName: 'Arulmigu Kapaleeshwarar Temple, Mylapore (Chennai)',
+    darshanTimings: '05:30 AM – 12:00 PM and 04:00 PM – 09:00 PM',
+    openingTime: '05:30 AM',
+    closingTime: '09:00 PM',
+    morningDarshan: '05:30 AM – 12:00 PM',
+    eveningDarshan: '04:00 PM – 09:00 PM',
+    estimatedWaitTime: '20–40 mins',
+    dressCodeRules: 'Modest traditional attire.',
+    recommendedClothing: ['Modest Indian or casual full-length clothing'],
+    footwearRules: 'Footwear left at East/West Gopuram stands.',
+    bookingRequirement: 'Free walk-in darshan.',
+    specialRules: 'Famous Panguni Peruvizha festival in March–April.',
+    timeZone: 'Asia/Kolkata',
+    sourceStatus: 'Verified Official Information',
+    sourceReference: 'HR&CE Tamil Nadu (mylaikapaleeshwarar.hrce.tn.gov.in)',
+    sourceUrl: 'https://mylaikapaleeshwarar.hrce.tn.gov.in',
+    lastVerifiedDate: '2026-11-15',
+  },
 ];
 
 /**
@@ -170,10 +386,40 @@ export const VERIFIED_TEMPLE_DATABASE: VerifiedTempleInfo[] = [
 export function getVerifiedTempleInfo(query: string): VerifiedTempleInfo | null {
   if (!query) return null;
   const q = query.toLowerCase();
+  const overrides = getTempleVerificationOverrides();
   for (const temple of VERIFIED_TEMPLE_DATABASE) {
-    if (temple.matchPatterns.some(pattern => q.includes(pattern))) {
-      return temple;
+    if (temple.matchPatterns.some((pattern) => q.includes(pattern))) {
+      const override = temple.templeId ? overrides[temple.templeId] : undefined;
+      return override ? { ...temple, ...override } : temple;
     }
   }
   return null;
+}
+
+const TEMPLE_OVERRIDES_KEY = 'nikdhara_temple_verification_overrides';
+
+export function getTempleVerificationOverrides(): Record<string, Partial<VerifiedTempleInfo>> {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(TEMPLE_OVERRIDES_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, Partial<VerifiedTempleInfo>>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveTempleVerificationOverride(
+  templeId: string,
+  patch: Partial<VerifiedTempleInfo>
+): void {
+  if (typeof localStorage === 'undefined' || !templeId) return;
+  try {
+    const current = getTempleVerificationOverrides();
+    current[templeId] = {
+      ...(current[templeId] || {}),
+      ...patch,
+      lastVerifiedDate: new Date().toISOString().slice(0, 10),
+    };
+    localStorage.setItem(TEMPLE_OVERRIDES_KEY, JSON.stringify(current));
+  } catch {}
 }

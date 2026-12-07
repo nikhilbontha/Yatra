@@ -2,6 +2,7 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import { Trip, TripLifecycleStatus } from '@/types/trip';
+import { resolveTripCoverImage } from '@/lib/destination-image-engine';
 import {
   Archive,
   ArrowLeft,
@@ -435,23 +436,22 @@ export const TripHistoryView: React.FC<TripHistoryViewProps> = ({
         }`}
       >
         <div className="p-3.5 sm:p-4 flex flex-col sm:flex-row gap-3.5 items-stretch">
-          {/* Cover Image or Add Trip Cover Placeholder */}
+          {/* Cover Image (automatically resolved if missing, with Change/Add Trip Cover action) */}
           <div className="relative w-full sm:w-44 md:w-48 h-40 sm:h-auto sm:min-h-[140px] rounded-2xl overflow-hidden bg-emerald-950 shrink-0">
-            {t.coverImage ? (
-              <img
-                src={t.coverImage}
-                alt={t.title}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div
+            <img
+              src={resolveTripCoverImage(t)}
+              alt={t.title}
+              className="w-full h-full object-cover"
+            />
+            {!t.coverImage && (
+              <button
+                type="button"
                 onClick={() => openEditModal(t)}
-                className="w-full h-full bg-gradient-to-br from-emerald-950 via-[#0c4030] to-amber-950 flex flex-col items-center justify-center text-center p-3 cursor-pointer"
+                className="absolute bottom-2 right-2 z-10 px-2 py-1 rounded-full bg-black/65 hover:bg-black/80 text-amber-100 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
               >
-                <Camera className="w-6 h-6 text-amber-300 mb-1" />
-                <span className="text-[11px] font-black text-amber-100">Add Trip Cover</span>
-                <span className="text-[9px] text-amber-200/75 mt-0.5">Upload cover later</span>
-              </div>
+                <Camera className="w-3 h-3 text-amber-300" />
+                <span>Add Trip Cover</span>
+              </button>
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/20 pointer-events-none" />
             <div className="absolute top-2.5 left-2.5 flex items-center gap-1 flex-wrap">

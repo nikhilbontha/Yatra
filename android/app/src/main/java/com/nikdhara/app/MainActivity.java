@@ -2,6 +2,7 @@ package com.nikdhara.app;
 
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Intent;
 import android.graphics.Color;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
@@ -23,6 +24,26 @@ import java.io.OutputStream;
 
 public class MainActivity extends BridgeActivity {
     public class NativeDownloaderBridge {
+        @JavascriptInterface
+        public boolean openExternalBrowser(String url) {
+            try {
+                if (url == null || (!url.startsWith("https://") && !url.startsWith("http://"))) {
+                    return false;
+                }
+                final Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(intent);
+                    } catch (Exception ignored) {
+                    }
+                });
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
         @JavascriptInterface
         public String saveToDownloads(String base64Data, String fileName, String mimeType) {
             try {

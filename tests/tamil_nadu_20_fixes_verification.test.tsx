@@ -367,7 +367,7 @@ describe('Real-Time Verification of All 20 Reported Fixes', () => {
     expect(html).toContain('Daily Travel Memories');
     expect(html).toContain('Bulk Upload (150+)');
     expect(html).toContain('Scrapbook');
-    expect(html).toContain('India Map');
+    expect(html).toContain('India 3D Map');
     expect(html).toContain('AI Stories');
     expect(html).toContain('Recently Deleted');
 

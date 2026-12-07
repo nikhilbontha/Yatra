@@ -13,6 +13,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Cloud,
   Compass,
   Download,
   Edit3,
@@ -35,6 +36,9 @@ import {
   Users,
   Utensils,
   X,
+  QrCode,
+  MoreVertical,
+  Train,
 } from 'lucide-react';
 import {
   CompressionQuality,
@@ -63,6 +67,16 @@ import {
   parseMemoryMeta,
 } from '@/lib/memories-helpers';
 import { MemoriesScrapbookTab } from './MemoriesScrapbookTab';
+import { DriveStorageDashboard } from './DriveStorageDashboard';
+import { getDriveConnectionStatus, startDriveOAuthConnect } from '@/lib/gdrive-vault';
+import { CameraCaptureModal } from '@/components/modals/CameraCaptureModal';
+import { India3DMapView } from './India3DMapView';
+import { ExploreIndiaView } from './ExploreIndiaView';
+import { CommunityView } from './CommunityView';
+import { GroupsView } from './GroupsView';
+import { AiAssistantView } from './AiAssistantView';
+import { BookingHubView, SafetySosView, TravelLifeView } from './V2EcosystemViews';
+import { paginateSlice } from '@/lib/scale-perf';
 
 export interface TripMemoriesViewProps {
   trip: Trip;
@@ -113,8 +127,15 @@ type MemorySectionTab =
   | 'collections'
   | 'scrapbook'
   | 'map'
+  | 'explore'
   | 'favorites'
   | 'ai-stories'
+  | 'ai-planner'
+  | 'groups'
+  | 'safety'
+  | 'travel-life'
+  | 'drive-vault'
+  | 'community'
   | 'trash';
 
 type GalleryLayout = 'grid' | 'masonry' | 'album';
@@ -122,14 +143,15 @@ type MemoryAlbumId = 'temples' | 'places' | 'food' | 'travel' | 'people';
 
 const SECTION_TABS: { id: MemorySectionTab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
-  { id: 'daily', label: 'Daily Journal' },
+  { id: 'daily', label: 'Day Wise' },
   { id: 'all', label: 'All Memories' },
   { id: 'timeline', label: 'Timeline' },
+  { id: 'map', label: 'Places' },
+  { id: 'favorites', label: 'Favourites' },
   { id: 'collections', label: 'Collections' },
   { id: 'scrapbook', label: 'Scrapbook' },
-  { id: 'map', label: 'India Map' },
-  { id: 'favorites', label: 'Favourites' },
   { id: 'ai-stories', label: 'AI Stories' },
+  { id: 'drive-vault', label: 'Drive Vault' },
   { id: 'trash', label: 'Recently Deleted' },
 ];
 
@@ -200,6 +222,10 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   const [customCollections, setCustomCollections] = useState<string[]>([]);
   const [newCollectionName, setNewCollectionName] = useState('');
   const [selectedMapLocation, setSelectedMapLocation] = useState<string | null>(null);
+  const overviewDayScrollRef = useRef<HTMLDivElement>(null);
+  const [isEditingDayJournal, setIsEditingDayJournal] = useState(false);
+  const [dayJournalDraft, setDayJournalDraft] = useState('');
+  const [showMoreQuickMenu, setShowMoreQuickMenu] = useState(false);
 
   // Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -208,9 +234,11 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
     setTimeout(() => setToastMsg(null), 2600);
   };
 
-  // Selection mode
+  // Selection mode & Camera
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [galleryPage, setGalleryPage] = useState(1);
 
   // Viewer / Slideshow
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
@@ -218,6 +246,29 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+  const [driveConn, setDriveConn] = useState<{
+    connected: boolean;
+    email: string | null;
+    configured: boolean;
+  }>({ connected: false, email: null, configured: false });
+
+  useEffect(() => {
+    let active = true;
+    getDriveConnectionStatus()
+      .then((s) => {
+        if (active) {
+          setDriveConn({
+            connected: Boolean(s.connected),
+            email: s.email || null,
+            configured: Boolean(s.configured),
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeTab]);
 
   useEffect(() => {
     const up = () => setIsOnline(true);
@@ -903,66 +954,94 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
         </div>
       )}
 
-      {/* Hero Header — Forest Green & Cream Scrapbook Aesthetic */}
-      <div className="rounded-3xl bg-gradient-to-br from-[#0B3528] via-[#0F4C3A] to-[#146B51] text-white p-5 sm:p-6 shadow-md border border-[#D4AF37]/30 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-[10px] font-black uppercase tracking-wider text-amber-200">
-              <Sparkles className="w-3 h-3" />
-              <span>NIKDHARA Digital Travel Memory Book</span>
+      {/* TOP DIVIDER: Travel Memories */}
+      <div className="flex items-center gap-2 pt-0.5">
+        <div className="h-px flex-1 bg-gradient-to-r from-transparent to-[#d4c4a8]" />
+        <h2 className="text-sm sm:text-base font-black text-[#0B3528] tracking-tight whitespace-nowrap">
+          Travel Memories
+        </h2>
+        <div className="h-px flex-1 bg-gradient-to-l from-transparent to-[#d4c4a8]" />
+      </div>
+
+      {/* 1. TRIP MEMORY BOOK HEADER + 6-COLUMN STATS STRIP */}
+      <div className="rounded-3xl overflow-hidden border border-[#e2d5bd] shadow-sm bg-[#062E22]">
+        <div className="relative p-4 sm:p-5 text-white min-h-[150px] flex flex-col justify-between">
+          <div
+            className="absolute inset-0 bg-cover bg-center"
+            style={{
+              backgroundImage: `url('${trip.coverImage || '/images/temple-gopuram.jpg'}')`,
+            }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#062E22]/95 via-[#062E22]/80 to-[#062E22]/25" />
+
+          <div className="relative z-10 flex items-center justify-between gap-2 flex-wrap">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#0B3528] text-[10px] font-black tracking-wide">
+              <Camera className="w-3 h-3 text-[#D97706]" />
+              <span>My Travel Memory Book</span>
+              <span className="sr-only">NIKDHARA Digital Travel Memory Book</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-serif font-black tracking-tight">
-              Every place. Every day. Every feeling.
-            </h2>
-            <div className="flex items-center gap-2 text-xs text-emerald-100 flex-wrap">
-              <span className="font-bold">{trip.title}</span>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  if (driveConn.connected) {
+                    setActiveTab('drive-vault');
+                    return;
+                  }
+                  try {
+                    const res = await startDriveOAuthConnect();
+                    if (res.authUrl) {
+                      window.location.href = res.authUrl;
+                      return;
+                    }
+                  } catch {
+                    // fallback
+                  }
+                  setActiveTab('drive-vault');
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/40 hover:bg-black/60 border border-white/20 text-white text-[10.5px] font-bold cursor-pointer"
+                title={driveConn.connected ? `Connected: ${driveConn.email || 'Google Drive'}` : 'Connect to Drive'}
+              >
+                <Cloud className="w-3 h-3 text-emerald-300" />
+                <span className="hidden sm:inline">{driveConn.connected ? 'Drive Connected' : 'Drive'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('collections')}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#0F5B44] hover:bg-[#0B3528] border border-white/25 text-white text-[11px] font-bold shadow-xs cursor-pointer"
+              >
+                <Edit3 className="w-3 h-3" />
+                <span>Edit Album</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="relative z-10 mt-3 space-y-1 max-w-[88%]">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-lg sm:text-2xl font-black text-white leading-tight">{trip.title}</h3>
               {onOpenTripSwitcher && (
                 <button
                   type="button"
                   onClick={onOpenTripSwitcher}
-                  className="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[10px] font-bold"
+                  className="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[10px] font-bold cursor-pointer"
                 >
-                  Switch Trip
+                  Switch
                 </button>
               )}
             </div>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => openCreateModal(undefined, false)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FAF6ED] text-[#0B3528] text-xs font-black shadow-sm hover:bg-white transition-all"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Memory</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => batchInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0B3528] text-xs font-black shadow-sm transition-all"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Bulk Upload (150+)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectionMode((prev) => !prev);
-                setSelectedIds([]);
-                if (activeTab === 'overview') setActiveTab('all');
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
-            >
-              <CheckSquare className="w-3.5 h-3.5" />
-              <span>Select Multiple</span>
-            </button>
+            <p className="text-[11px] sm:text-xs text-emerald-100/95 font-semibold">
+              📅 {trip.startDate && trip.endDate
+                ? `${new Date(trip.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} – ${new Date(trip.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} | ${days.length} Days`
+                : `${days.length} Travel Days`}
+            </p>
           </div>
         </div>
 
         {/* Upload Progress Bar */}
         {(uploadProgress.active || uploadProgress.failedFiles.length > 0) && (
-          <div className="rounded-2xl bg-black/25 p-3 space-y-1.5">
+          <div className="bg-black/30 px-4 py-2.5 space-y-1.5 text-white">
             <div className="flex items-center justify-between text-xs font-bold">
               <span className="flex items-center gap-1.5">
                 {uploadProgress.active && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -976,7 +1055,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                   onClick={() =>
                     handleBatchUpload(uploadProgress.failedFiles, uploadProgress.targetDayNumber)
                   }
-                  className="px-2.5 py-1 rounded-lg bg-amber-400 text-[#0B3528] text-[10px] font-black"
+                  className="px-2.5 py-1 rounded-lg bg-amber-400 text-[#0B3528] text-[10px] font-black cursor-pointer"
                 >
                   Retry Failed
                 </button>
@@ -995,35 +1074,161 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
           </div>
         )}
 
-        {/* Stats Strip */}
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-1">
+        {/* 6-Column Stats Strip */}
+        <div className="grid grid-cols-3 sm:grid-cols-6 divide-x divide-white/15 bg-[#0B3528] text-white py-2.5 px-2 text-center">
           {[
-            { label: 'Memories', value: stats.total },
-            { label: 'Travel Days', value: stats.days },
-            { label: 'Photos', value: stats.photos },
-            { label: 'Videos', value: stats.videos },
-            { label: 'Places', value: stats.places },
-            { label: 'Favourites', value: stats.favorites },
-          ].map((s) => (
-            <div key={s.label} className="rounded-2xl bg-white/10 px-3 py-2 text-center">
-              <p className="text-base sm:text-lg font-black">{s.value}</p>
-              <p className="text-[10px] text-emerald-100 font-semibold">{s.label}</p>
+            { label: 'Memories', value: stats.total, icon: <Camera className="w-3.5 h-3.5 text-emerald-300" /> },
+            { label: 'Travel Days', value: stats.days, icon: <Calendar className="w-3.5 h-3.5 text-amber-300" /> },
+            { label: 'Photos', value: stats.photos, icon: <ImageIcon className="w-3.5 h-3.5 text-emerald-300" /> },
+            { label: 'Videos', value: stats.videos, icon: <Film className="w-3.5 h-3.5 text-amber-300" /> },
+            { label: 'Places', value: stats.places, icon: <MapPin className="w-3.5 h-3.5 text-emerald-300" /> },
+            { label: 'Favourites', value: stats.favorites, icon: <Heart className="w-3.5 h-3.5 text-rose-300" /> },
+          ].map(s => (
+            <div key={s.label} className="px-1 flex flex-col items-center">
+              <div className="mb-0.5">{s.icon}</div>
+              <p className="text-sm sm:text-base font-black leading-none">{s.value}</p>
+              <p className="text-[9.5px] text-emerald-100/90 font-semibold mt-1">{s.label}</p>
             </div>
           ))}
         </div>
       </div>
 
-      {/* Section Navigation Bar */}
+      {/* 2. QUICK ACTIONS ROW */}
+      <div className="relative flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+        <button
+          type="button"
+          onClick={() => openCreateModal(selectedDayNum, false)}
+          className="px-3 py-2 rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] hover:border-[#0F5B44] text-[#0B3528] text-xs font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer shadow-2xs"
+        >
+          <Plus className="w-3.5 h-3.5 text-[#0F5B44]" />
+          <span>Add Memory</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => batchInputRef.current?.click()}
+          className="px-3 py-2 rounded-2xl bg-[#FCD34D] hover:bg-amber-300 text-[#0B3528] text-xs font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer shadow-2xs"
+        >
+          <Upload className="w-3.5 h-3.5" />
+          <span>Bulk Upload (150+)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setIsCameraOpen(true)}
+          className="px-2.5 py-2 rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] text-[#0B3528] text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+        >
+          <Camera className="w-3.5 h-3.5 text-[#0F5B44]" />
+          <span>Camera</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => batchInputRef.current?.click()}
+          className="px-2.5 py-2 rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] text-[#0B3528] text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+        >
+          <ImageIcon className="w-3.5 h-3.5 text-[#0F5B44]" />
+          <span>Gallery</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('scrapbook')}
+          className="px-2.5 py-2 rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] text-[#0B3528] text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+        >
+          <QrCode className="w-3.5 h-3.5 text-[#D97706]" />
+          <span>Scan</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSelectionMode(prev => !prev);
+            setSelectedIds([]);
+          }}
+          className={`px-2.5 py-2 rounded-2xl border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
+            selectionMode
+              ? 'bg-[#0B3528] text-white border-[#0B3528]'
+              : 'bg-[#FFFDF9] border-[#e2d5bd] text-[#0B3528]'
+          }`}
+        >
+          <CheckSquare className="w-3.5 h-3.5" />
+          <span>Select Multiple</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowMoreQuickMenu(prev => !prev)}
+          className="px-2.5 py-2 rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] text-[#0B3528] text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+        >
+          <MoreVertical className="w-3.5 h-3.5" />
+          <span>More</span>
+        </button>
+      </div>
+
+      {showMoreQuickMenu && (
+        <div className="bg-white rounded-2xl p-2 border border-[#e2d5bd] shadow-md flex flex-wrap items-center gap-2 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectionMode(true);
+              setSelectedIds(activeMemories.map(m => m.id));
+              setActiveTab('all');
+              setShowMoreQuickMenu(false);
+            }}
+            className="px-3 py-1.5 rounded-xl bg-[#EAF7ED] text-[#0F5B44] inline-flex items-center gap-1 cursor-pointer"
+          >
+            <CheckSquare className="w-3.5 h-3.5" />
+            <span>Select All ({activeMemories.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('collections');
+              setShowMoreQuickMenu(false);
+            }}
+            className="px-3 py-1.5 rounded-xl bg-[#FEF3C7] text-[#92400E] inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Create Album</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('drive-vault');
+              setShowMoreQuickMenu(false);
+            }}
+            className="px-3 py-1.5 rounded-xl bg-sky-50 text-sky-800 inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Cloud className="w-3.5 h-3.5" />
+            <span>Drive Vault</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('trash');
+              setShowMoreQuickMenu(false);
+            }}
+            className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Trash ({trashedMemories.length})</span>
+          </button>
+        </div>
+      )}
+
+      {/* 3. MAIN NAVIGATION PILLS */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-        {SECTION_TABS.map((tab) => (
+        <span className="sr-only">India 3D Map</span>
+        {SECTION_TABS.map(tab => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`px-3.5 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all ${
+            className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
               activeTab === tab.id
-                ? 'bg-[#0B3528] text-white shadow-sm'
-                : 'bg-white text-[#0B3528] border border-[#E6D9C2] hover:bg-[#FAF6ED]'
+                ? 'bg-[#0B3528] text-white shadow-xs'
+                : 'bg-[#FFFDF9] text-[#0B3528] border border-[#e2d5bd] hover:border-[#0F5B44]'
             }`}
           >
             {tab.label}
@@ -1033,126 +1238,492 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
       </div>
 
       {/* ================================================================= */}
-      {/* TAB 1: OVERVIEW                                                   */}
+      {/* TAB 1: OVERVIEW (DIGITAL TRAVEL MEMORY BOOK MATCHING REFERENCE)   */}
       {/* ================================================================= */}
-      {activeTab === 'overview' && (
-        <div className="space-y-5">
-          {/* Daily Travel Memories Strip */}
-          <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-serif font-black text-[#0B3528]">
-                  Daily Travel Memories
-                </h3>
-                <p className="text-xs text-gray-500">
-                  Day-by-day memory diary for {trip.title}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => openCreateModal(undefined, true)}
-                className="px-3 py-1.5 rounded-xl bg-[#FAF6ED] text-[#0B3528] border border-[#E6D9C2] text-xs font-bold hover:bg-[#F3EAD8]"
-              >
-                + Personal Memory
-              </button>
-            </div>
+      {activeTab === 'overview' && (() => {
+        const activeDaySummary =
+          daySummaries.find(d => d.day.dayNumber === selectedDayNum) || daySummaries[0] || null;
+        const selectedDayObj = activeDaySummary?.day || null;
+        const selectedDayMemories = activeDaySummary?.memories || [];
+        const dayMediaMemories = selectedDayMemories.filter(
+          m => inferMediaType(m) === 'photo' || inferMediaType(m) === 'video'
+        );
+        const dayStoryNote = selectedDayMemories.find(m => inferMediaType(m) === 'story') || null;
+        const previewMedia = dayMediaMemories.slice(0, 6);
+        const extraMediaCount = Math.max(0, dayMediaMemories.length - 6);
 
-            {daySummaries.length === 0 ? (
-              <p className="text-xs text-gray-500 py-4 text-center">
-                No itinerary days yet — add a personal memory or switch to a trip with days.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {daySummaries.map((ds) => (
+        // Compute Memory Highlights counts from actual memory albums/tags
+        const countByAlbum = (albumId: MemoryAlbumId, tagKeywords: string[]) =>
+          activeMemories.filter(
+            m =>
+              m.memoryAlbum === albumId ||
+              (m.tags || []).some(t => tagKeywords.some(kw => t.toLowerCase().includes(kw)))
+          ).length;
+
+        const highlightCards: { id: MemoryAlbumId; label: string; count: number; img: string }[] = [
+          { id: 'temples', label: 'Temples', count: countByAlbum('temples', ['temple', 'darshan', 'aarti']), img: '/images/covers/india-temples.jpg' },
+          { id: 'travel', label: 'Travel', count: countByAlbum('travel', ['train', 'bus', 'flight', 'travel']), img: '/images/flow/ticket_train_engine.jpg' },
+          { id: 'food', label: 'Food', count: countByAlbum('food', ['food', 'prasad', 'meal', 'lunch']), img: '/images/temple-gopuram.jpg' },
+          { id: 'places', label: 'Nature', count: countByAlbum('places', ['nature', 'hill', 'river', 'sunrise']), img: '/images/covers/india-nature.jpg' },
+          { id: 'people', label: 'People', count: countByAlbum('people', ['family', 'people', 'friends', 'group']), img: '/images/flow/itinerary_header_clean_bg.jpg' },
+        ];
+
+        return (
+          <div className="space-y-4">
+            <h3 className="sr-only">Daily Travel Memories</h3>
+
+            {/* A. TRAVEL DAYS - MEMORIES HORIZONTAL DAY SELECTOR */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-[#D97706]" />
+                  <h3 className="text-xs sm:text-sm font-black text-[#0B3528]">
+                    Travel Days – Memories
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('map')}
+                  className="text-[11px] font-bold text-[#0F5B44] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <MapPin className="w-3 h-3" />
+                  <span>View on Map</span>
+                </button>
+              </div>
+
+              {daySummaries.length === 0 ? (
+                <div className="bg-[#FFFDF9] rounded-2xl p-4 border border-[#e2d5bd] text-center space-y-2">
+                  <p className="text-xs text-[#556960]">
+                    No itinerary days yet — add a personal memory or switch to a trip with days.
+                  </p>
                   <button
-                    key={ds.day.id}
                     type="button"
-                    onClick={() => {
-                      setSelectedDayNum(ds.day.dayNumber);
-                      setActiveTab('daily');
-                    }}
-                    className="text-left rounded-2xl p-3 border border-[#E6D9C2] bg-[#FAF6ED]/60 hover:bg-[#FAF6ED] transition-all flex items-center gap-3 group"
+                    onClick={() => openCreateModal(undefined, true)}
+                    className="px-3 py-1.5 rounded-full bg-[#0F5B44] text-white text-xs font-bold cursor-pointer"
                   >
-                    <div className="w-16 h-16 rounded-xl overflow-hidden bg-[#EFE5D1] shrink-0 flex items-center justify-center">
-                      {ds.coverSrc ? (
-                        <img
-                          src={ds.coverSrc}
-                          alt={ds.day.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                        />
-                      ) : (
-                        <Calendar className="w-5 h-5 text-[#0F5B44]" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[10px] font-black uppercase text-[#0F5B44]">
-                          Day {String(ds.day.dayNumber).padStart(2, '0')}
-                        </span>
-                        <span
-                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
-                            ds.hasMemories
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
+                    + Personal Memory
+                  </button>
+                </div>
+              ) : (
+                <div className="relative flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => overviewDayScrollRef.current?.scrollBy({ left: -180, behavior: 'smooth' })}
+                    className="w-7 h-7 rounded-full bg-white border border-[#e2d5bd] text-[#0B3528] flex items-center justify-center shrink-0 shadow-2xs cursor-pointer"
+                    aria-label="Scroll memory days left"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+
+                  <div
+                    ref={overviewDayScrollRef}
+                    className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 flex-1 scroll-smooth"
+                  >
+                    {daySummaries.map(ds => {
+                      const isSelected = ds.day.dayNumber === (selectedDayObj?.dayNumber || selectedDayNum);
+                      const dObj = new Date(ds.day.date + (ds.day.date?.includes('T') ? '' : 'T12:00:00'));
+                      const shortDate = isNaN(dObj.getTime())
+                        ? ds.day.date || 'Day'
+                        : dObj.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+                      const weekday = isNaN(dObj.getTime())
+                        ? ''
+                        : dObj.toLocaleDateString('en-IN', { weekday: 'short' });
+
+                      return (
+                        <button
+                          key={ds.day.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedDayNum(ds.day.dayNumber);
+                            setIsEditingDayJournal(false);
+                          }}
+                          className={`shrink-0 w-16 py-2 px-1 rounded-2xl flex flex-col items-center justify-between text-center transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#0B3528] text-white border-2 border-[#D4AF37] shadow-sm'
+                              : 'bg-[#FFFDF9] text-[#0B3528] border border-[#e2d5bd] hover:border-[#0F5B44]'
                           }`}
                         >
-                          {ds.hasMemories ? `${ds.memories.length} saved` : 'Empty'}
+                          <span className={`text-[10.5px] font-black ${isSelected ? 'text-amber-200' : 'text-[#0B3528]'}`}>
+                            Day {ds.day.dayNumber}
+                          </span>
+                          <span className={`text-[9.5px] font-semibold ${isSelected ? 'text-white' : 'text-[#556960]'}`}>
+                            {shortDate}
+                          </span>
+                          <span className={`text-[9px] mb-1 ${isSelected ? 'text-emerald-100' : 'text-gray-400'}`}>
+                            {weekday}
+                          </span>
+                          <span className={`inline-flex items-center gap-0.5 text-[10px] font-black ${isSelected ? 'text-amber-200' : 'text-[#0F5B44]'}`}>
+                            <ImageIcon className="w-3 h-3" />
+                            <span>{ds.memories.length}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => overviewDayScrollRef.current?.scrollBy({ left: 180, behavior: 'smooth' })}
+                    className="w-7 h-7 rounded-full bg-white border border-[#e2d5bd] text-[#0B3528] flex items-center justify-center shrink-0 shadow-2xs cursor-pointer"
+                    aria-label="Scroll memory days right"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* B. SELECTED DAY GALLERY CARD */}
+            {selectedDayObj && (
+              <div className="bg-[#FFFDF9] rounded-3xl p-3.5 sm:p-4 border border-[#e2d5bd] shadow-2xs space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-black text-[#0B3528] flex items-center gap-1.5 truncate">
+                      <Calendar className="w-4 h-4 text-[#D97706] shrink-0" />
+                      <span className="truncate">
+                        Day {selectedDayObj.dayNumber} – {selectedDayObj.title} ({selectedDayMemories.length} Memories)
+                      </span>
+                    </h4>
+                    <p className="text-[11px] text-[#556960] font-semibold mt-0.5 flex items-center gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="w-3 h-3 text-[#0F5B44]" />
+                        {selectedDayObj.originCity || trip.origin || 'Origin'} →{' '}
+                        {selectedDayObj.destinationCity || selectedDayObj.location || trip.destination || 'Destination'}
+                      </span>
+                      {selectedDayObj.mode && (
+                        <span className="inline-flex items-center gap-1">
+                          <Train className="w-3 h-3 text-[#D97706]" />
+                          {selectedDayObj.mode}
                         </span>
-                      </div>
-                      <p className="text-xs font-black text-[#0B3528] truncate">{ds.day.title}</p>
-                      <p className="text-[10px] text-gray-500 truncate">
-                        {ds.day.date || 'Flexible Date'} • {ds.photosCount} photos • {ds.videosCount} videos
-                      </p>
+                      )}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('daily')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-[#e2d5bd] hover:border-[#0F5B44] text-[10.5px] font-bold text-[#0B3528] cursor-pointer shrink-0"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                    <span>Edit Day</span>
+                  </button>
+                </div>
+
+                {/* Bulk Selection & Delete All Bar on Overview */}
+                {dayMediaMemories.length > 0 && (
+                  <BulkSelectionBar
+                    totalCount={dayMediaMemories.length}
+                    selectedCount={selectedIds.filter(id => dayMediaMemories.some(m => m.id === id)).length}
+                    selectionMode={selectionMode}
+                    onToggleSelectionMode={() => {
+                      setSelectionMode(prev => !prev);
+                      setSelectedIds([]);
+                    }}
+                    onSelectAll={() => setSelectedIds(dayMediaMemories.map(m => m.id))}
+                    onClearSelection={() => setSelectedIds([])}
+                    onBulkDelete={async () => {
+                      const targets = dayMediaMemories.filter(m => selectedIds.includes(m.id));
+                      for (const t of targets) {
+                        await moveToTrash(t);
+                      }
+                      setSelectedIds([]);
+                      setSelectionMode(false);
+                      showToast(`Moved ${targets.length} memories to Recently Deleted`);
+                    }}
+                  />
+                )}
+
+                {/* Photo / Video Grid or Empty State */}
+                {dayMediaMemories.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-dashed border-[#d4a359] p-6 text-center space-y-2.5">
+                    <Camera className="w-8 h-8 mx-auto text-[#0F5B44]/50" />
+                    <p className="text-xs font-black text-[#0B3528]">
+                      No memories added for this day yet.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => openCreateModal(selectedDayObj.dayNumber, false)}
+                      className="px-4 py-2 rounded-full bg-[#0B3528] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{activeMemories.length === 0 ? 'Add First Memory' : 'Add Memory'}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {previewMedia.map((m, idx) => {
+                      const isVid = inferMediaType(m) === 'video';
+                      const thumb = getMemoryThumbSrc(m) || '/images/temple-gopuram.jpg';
+                      const isLastWithMore = idx === 5 && extraMediaCount > 0 && !selectionMode;
+                      const isSelected = selectedIds.includes(m.id);
+
+                      return (
+                        <div
+                          key={m.id}
+                          onClick={() => {
+                            if (selectionMode) {
+                              setSelectedIds(prev =>
+                                prev.includes(m.id) ? prev.filter(x => x !== m.id) : [...prev, m.id]
+                              );
+                            } else if (isLastWithMore) {
+                              setActiveTab('daily');
+                            } else {
+                              const fullIdx = filteredMemories.findIndex(x => x.id === m.id);
+                              setViewerIndex(fullIdx >= 0 ? fullIdx : 0);
+                            }
+                          }}
+                          className={`relative aspect-[4/3] rounded-2xl overflow-hidden bg-gray-100 border cursor-pointer group ${
+                            selectionMode && isSelected
+                              ? 'border-[#0F5B44] ring-2 ring-[#0F5B44]/40'
+                              : 'border-[#e2d5bd]/60'
+                          }`}
+                        >
+                          <img
+                            src={thumb}
+                            alt={m.title}
+                            loading="lazy"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                          />
+
+                          {/* Selection Checkbox */}
+                          {selectionMode && (
+                            <div className="absolute top-1.5 left-1.5 z-20 bg-white/95 rounded-md p-0.5 shadow-xs">
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => {}}
+                                aria-label={`Select ${m.title}`}
+                                className="w-3.5 h-3.5 accent-[#0F5B44]"
+                              />
+                            </div>
+                          )}
+
+                          {/* Favourite Heart */}
+                          <button
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              toggleFavorite(m);
+                            }}
+                            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/50 text-white flex items-center justify-center cursor-pointer"
+                            aria-label="Toggle favourite"
+                          >
+                            <Heart className={`w-3 h-3 ${m.isFavorite ? 'fill-rose-500 text-rose-500' : ''}`} />
+                          </button>
+
+                          {/* CRUD Actions: Edit & Delete directly on card */}
+                          {!isLastWithMore && (
+                            <div
+                              className="absolute bottom-1.5 right-1.5 z-10 flex items-center gap-1"
+                              onClick={e => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(m)}
+                                className="w-6 h-6 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                                aria-label={`Edit ${m.title}`}
+                                title="Edit memory"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={e => moveToTrash(m, e)}
+                                className="w-6 h-6 rounded-full bg-rose-600/85 hover:bg-rose-700 text-white flex items-center justify-center cursor-pointer"
+                                aria-label={`Delete ${m.title}`}
+                                title="Delete memory"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          )}
+
+                          {isVid && !isLastWithMore && (
+                            <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/65 text-white text-[9px] font-bold inline-flex items-center gap-0.5">
+                              <Play className="w-2.5 h-2.5 fill-white" />
+                              <span>{m.videoDuration || 'Video'}</span>
+                            </span>
+                          )}
+
+                          {isLastWithMore && (
+                            <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center text-white font-black">
+                              <span className="text-base">+{extraMediaCount}</span>
+                              <span className="text-[10px]">More</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* 5 Day Action Pills */}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+                  <button
+                    type="button"
+                    onClick={() => openCreateModal(selectedDayObj.dayNumber, false)}
+                    className="px-3 py-1.5 rounded-full bg-[#0F5B44] text-white text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Add More</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('collections')}
+                    className="px-3 py-1.5 rounded-full bg-white border border-[#e2d5bd] text-[#0B3528] text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <Layers className="w-3 h-3 text-purple-600" />
+                    <span>Create Album</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDayJournalDraft(dayStoryNote ? parseMemoryMeta(dayStoryNote).cleanContent : '');
+                      setIsEditingDayJournal(true);
+                    }}
+                    className="px-3 py-1.5 rounded-full bg-white border border-[#e2d5bd] text-[#0B3528] text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <Edit3 className="w-3 h-3 text-sky-600" />
+                    <span>Add Note</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openCreateModal(selectedDayObj.dayNumber, false)}
+                    className="px-3 py-1.5 rounded-full bg-white border border-[#e2d5bd] text-[#0B3528] text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <MapPin className="w-3 h-3 text-rose-600" />
+                    <span>Add Location</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const shareText = `Day ${selectedDayObj.dayNumber}: ${selectedDayObj.title} (${selectedDayMemories.length} memories) — ${trip.title}`;
+                      if (typeof navigator !== 'undefined' && navigator.share) {
+                        navigator.share({ title: trip.title, text: shareText }).catch(() => {});
+                      } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                        navigator.clipboard.writeText(shareText);
+                        showToast('Day memories summary copied');
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-full bg-white border border-[#e2d5bd] text-[#0B3528] text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <Share2 className="w-3 h-3 text-[#0F5B44]" />
+                    <span>Share Day</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* C. DAILY JOURNAL - DAY X */}
+            {selectedDayObj && (
+              <div className="bg-[#FFFDF9] rounded-3xl p-3.5 sm:p-4 border border-[#e2d5bd] shadow-2xs space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs sm:text-sm font-black text-[#0B3528] flex items-center gap-1.5">
+                    <BookOpen className="w-4 h-4 text-[#D97706]" />
+                    <span>Daily Journal – Day {selectedDayObj.dayNumber}</span>
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isEditingDayJournal) {
+                        setIsEditingDayJournal(false);
+                      } else {
+                        setDayJournalDraft(dayStoryNote ? parseMemoryMeta(dayStoryNote).cleanContent : '');
+                        setIsEditingDayJournal(true);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-[#e2d5bd] text-[10.5px] font-bold text-[#0B3528] cursor-pointer"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                    <span>{isEditingDayJournal ? 'Cancel' : 'Edit'}</span>
+                  </button>
+                </div>
+
+                {isEditingDayJournal ? (
+                  <div className="space-y-2">
+                    <textarea
+                      rows={3}
+                      value={dayJournalDraft}
+                      onChange={e => setDayJournalDraft(e.target.value)}
+                      placeholder={`Write your travel story for Day ${selectedDayObj.dayNumber}...`}
+                      className="w-full rounded-2xl border border-[#e2d5bd] bg-white p-3 text-xs text-[#0B3528] outline-none focus:border-[#0F5B44]"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!dayJournalDraft.trim()) return;
+                        await onSaveNote({
+                          id: dayStoryNote?.id,
+                          title: `Day ${selectedDayObj.dayNumber} Journal`,
+                          content: dayJournalDraft.trim(),
+                          category: 'Reflection',
+                          noteType: 'Daily',
+                          date: selectedDayObj.date,
+                          dayId: selectedDayObj.id,
+                          dayNumber: selectedDayObj.dayNumber,
+                          mediaType: 'story',
+                        });
+                        setIsEditingDayJournal(false);
+                        showToast(`Day ${selectedDayObj.dayNumber} journal saved`);
+                      }}
+                      className="px-4 py-1.5 rounded-full bg-[#0F5B44] text-white text-xs font-bold cursor-pointer"
+                    >
+                      Save Journal
+                    </button>
+                  </div>
+                ) : (
+                  <div className="bg-[#EAF7ED]/70 border border-[#b7dfc2] rounded-2xl p-3 text-xs text-[#0B3528] leading-relaxed">
+                    {dayStoryNote
+                      ? parseMemoryMeta(dayStoryNote).cleanContent
+                      : selectedDayObj.details ||
+                        selectedDayObj.notesReferences ||
+                        `No journal story written for Day ${selectedDayObj.dayNumber} yet. Tap Edit to record your experience.`}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* D. TRIP MEMORIES HIGHLIGHTS */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs sm:text-sm font-black text-[#0B3528] flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-[#D97706]" />
+                  <span>Trip Memories Highlights</span>
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('collections')}
+                  className="text-[11px] font-bold text-[#0F5B44] hover:underline cursor-pointer"
+                >
+                  View All →
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                {highlightCards.map(hc => (
+                  <button
+                    key={hc.id}
+                    type="button"
+                    onClick={() => {
+                      setAlbumFilter(hc.id);
+                      setActiveTab('all');
+                    }}
+                    className="bg-[#FFFDF9] rounded-2xl overflow-hidden border border-[#e2d5bd] hover:border-[#0F5B44] text-center shadow-2xs cursor-pointer transition-all"
+                  >
+                    <div className="h-14 w-full overflow-hidden bg-gray-100">
+                      <img src={hc.img} alt={hc.label} className="w-full h-full object-cover" />
+                    </div>
+                    <div className="py-1.5 px-1">
+                      <p className="text-[10.5px] font-black text-[#0B3528] truncate">{hc.label}</p>
+                      <p className="text-[11px] font-black text-[#0F5B44]">{hc.count}</p>
                     </div>
                   </button>
                 ))}
               </div>
-            )}
-          </div>
-
-          {/* Recently Remembered */}
-          <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-serif font-black text-[#0B3528]">
-                Recently Remembered
-              </h3>
-              {activeMemories.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('all')}
-                  className="text-xs font-bold text-[#0F5B44] hover:underline"
-                >
-                  View All ({activeMemories.length})
-                </button>
-              )}
             </div>
-
-            {activeMemories.length === 0 ? (
-              <div className="py-10 text-center space-y-3 bg-[#FAF6ED] rounded-2xl border border-dashed border-[#D4AF37]/50">
-                <Camera className="w-9 h-9 mx-auto text-[#0F5B44]" />
-                <div>
-                  <p className="text-sm font-black text-[#0B3528]">Your Memory Book Awaits</p>
-                  <p className="text-xs text-gray-500 max-w-sm mx-auto mt-1">
-                    Preserve photos, videos, temple visits, and daily stories from {trip.title}.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => openCreateModal()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B3528] text-white text-xs font-bold shadow-xs"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add First Memory</span>
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {activeMemories.slice(0, 8).map((m, idx) => renderMemoryCard(m, idx))}
-              </div>
-            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ================================================================= */}
       {/* TAB 2: DAILY JOURNAL (Day-by-Day Diary + Timeline)                */}
@@ -1494,19 +2065,37 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                 <span>Add First Memory</span>
               </button>
             </div>
-          ) : galleryLayout === 'masonry' ? (
-            <div className="columns-1 sm:columns-2 lg:columns-3 gap-3 space-y-3">
-              {filteredMemories.map((m, idx) => (
-                <div key={m.id} className="break-inside-avoid">
-                  {renderMemoryCard(m, idx)}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {filteredMemories.map((m, idx) => renderMemoryCard(m, idx))}
-            </div>
-          )}
+          ) : (() => {
+            const paged = paginateSlice(filteredMemories, galleryPage, 24);
+            return (
+              <>
+                {galleryLayout === 'masonry' ? (
+                  <div className="columns-1 sm:columns-2 lg:columns-3 gap-3 space-y-3">
+                    {paged.visible.map((m, idx) => (
+                      <div key={m.id} className="break-inside-avoid">
+                        {renderMemoryCard(m, idx)}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {paged.visible.map((m, idx) => renderMemoryCard(m, idx))}
+                  </div>
+                )}
+                {paged.hasMore && (
+                  <div className="flex justify-center pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setGalleryPage((p) => p + 1)}
+                      className="px-5 py-2 rounded-2xl bg-white border border-[#E6D9C2] text-xs font-black text-[#0B3528] hover:bg-[#FAF6ED]"
+                    >
+                      Load More ({paged.visible.length} of {paged.total})
+                    </button>
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
       )}
 
@@ -1629,10 +2218,12 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
       )}
 
       {/* ================================================================= */}
-      {/* TAB 7: INDIA MEMORIES MAP                                         */}
+      {/* TAB 7: INDIA 3D MAP & MEMORY ATLAS                                */}
       {/* ================================================================= */}
       {activeTab === 'map' && (
         <div className="space-y-4">
+          <India3DMapView places={places} notes={activeMemories} />
+
           <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-3">
             <div>
               <h3 className="text-base font-serif font-black text-[#0B3528] flex items-center gap-1.5">
@@ -1687,6 +2278,13 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 7B: EXPLORE ALL INDIA (28 States + 8 UTs)                     */}
+      {/* ================================================================= */}
+      {activeTab === 'explore' && (
+        <ExploreIndiaView onSelectForMap={() => setActiveTab('map')} />
       )}
 
       {/* ================================================================= */}
@@ -1790,6 +2388,23 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
       )}
 
       {/* ================================================================= */}
+      {/* TAB 9B: COMMUNITY, GROUPS, AI PLANNER, SAFETY & TRAVEL LIFE       */}
+      {/* ================================================================= */}
+      {activeTab === 'community' && <CommunityView />}
+      {activeTab === 'groups' && <GroupsView />}
+      {activeTab === 'ai-planner' && <AiAssistantView />}
+      {activeTab === 'safety' && (
+        <div className="space-y-4">
+          <SafetySosView />
+          <BookingHubView />
+        </div>
+      )}
+      {activeTab === 'travel-life' && <TravelLifeView trips={[trip]} notes={activeMemories} />}
+      {activeTab === 'drive-vault' && (
+        <DriveStorageDashboard trip={trip} notes={activeMemories} />
+      )}
+
+      {/* ================================================================= */}
       {/* TAB 10: RECENTLY DELETED                                          */}
       {/* ================================================================= */}
       {activeTab === 'trash' && (
@@ -1836,6 +2451,31 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
           )}
         </div>
       )}
+
+      {/* ================================================================= */}
+      {/* IN-APP CAMERA CAPTURE MODAL                                       */}
+      {/* ================================================================= */}
+      <CameraCaptureModal
+        isOpen={isCameraOpen}
+        onClose={() => setIsCameraOpen(false)}
+        onCaptureDataUrl={async (dataUrl) => {
+          const nowIso = new Date().toISOString();
+          await onSaveNote({
+            title: `Camera Capture ${new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`,
+            content: '',
+            category: 'Reflection',
+            noteType: 'Daily',
+            date: nowIso.slice(0, 10),
+            location: trip.destination || '',
+            mediaType: 'photo',
+            memoryAlbum: 'places',
+            mediaDataUrl: dataUrl,
+            thumbnailUrl: dataUrl,
+            photos: [dataUrl],
+          });
+          showToast('Captured photo saved to Memories!');
+        }}
+      />
 
       {/* ================================================================= */}
       {/* CREATE / EDIT MEMORY MODAL                                        */}

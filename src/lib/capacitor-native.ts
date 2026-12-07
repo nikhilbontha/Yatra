@@ -68,3 +68,58 @@ export function registerCapacitorBackHandler(
     }
   };
 }
+
+export function registerCapacitorAuthDeepLink(
+  onAuthCallbackUrl: (url: string) => void
+): () => void {
+  if (!isCapacitorNative()) return () => {};
+  let listenerHandle: { remove: () => Promise<void> } | null = null;
+
+  CapApp.addListener('appUrlOpen', ({ url }) => {
+    if (url && url.startsWith('com.nikdhara.app://auth-callback')) {
+      onAuthCallbackUrl(url);
+    }
+  })
+    .then((handle) => {
+      listenerHandle = handle;
+    })
+    .catch(() => {});
+
+  return () => {
+    if (listenerHandle) {
+      listenerHandle.remove().catch(() => {});
+    }
+  };
+}
+
+export function registerCapacitorDriveDeepLink(
+  onDriveCallback: (result: { connected: boolean; email?: string; error?: string }) => void
+): () => void {
+  if (!isCapacitorNative()) return () => {};
+  let listenerHandle: { remove: () => Promise<void> } | null = null;
+
+  CapApp.addListener('appUrlOpen', ({ url }) => {
+    if (!url) return;
+    if (url.startsWith('com.nikdhara.app://gdrive-callback')) {
+      try {
+        const parsed = new URL(url);
+        const connected = parsed.searchParams.get('gdrive_connected') === '1';
+        const email = parsed.searchParams.get('gdrive_email') || undefined;
+        const error = parsed.searchParams.get('gdrive_error') || undefined;
+        onDriveCallback({ connected, email, error });
+      } catch {
+        onDriveCallback({ connected: false, error: 'Malformed Google Drive OAuth callback' });
+      }
+    }
+  })
+    .then((handle) => {
+      listenerHandle = handle;
+    })
+    .catch(() => {});
+
+  return () => {
+    if (listenerHandle) {
+      listenerHandle.remove().catch(() => {});
+    }
+  };
+}

@@ -40,6 +40,9 @@ import {
   Cloud,
   Share2,
   Radio,
+  ChevronRight,
+  Flag,
+  BarChart3,
 } from 'lucide-react';
 import { BookingDocument, TransportLeg, Trip, ItineraryDay, Booking } from '@/types/trip';
 import { DocumentsView } from '@/components/views/DocumentsView';
@@ -249,6 +252,10 @@ export interface IsolatedTicketItem {
   headerColor: string;
   imagePath: string;
   avatarPath?: string;
+  rawDate?: string;
+  dayId?: string;
+  numericFare?: number;
+  sourceType?: 'document' | 'transport';
 }
 
 // 8 Canonical Tickets for 2026 Jyotirlinga Yatra
@@ -633,6 +640,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
   onBack,
   onOpenTripSwitcher,
   onSaveOffline,
+  onSelectDayIndex,
 }) => {
   const [screen, setScreen] = useState<TicketScreen>(initialScreen);
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(initialSelectedId || null);
@@ -656,6 +664,19 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
   const [ticketSelectionMode, setTicketSelectionMode] = useState(false);
   const [selectedTicketIds, setSelectedTicketIds] = useState<string[]>([]);
   const [liveTrackTicket, setLiveTrackTicket] = useState<IsolatedTicketItem | null>(null);
+  const [selectedTravelDayIndex, setSelectedTravelDayIndex] = useState<number | 'all'>(() => {
+    if (days.length === 0) return 'all';
+    const firstWithTicket = days.findIndex(d => {
+      const df = formatDateDisplay(d.date);
+      return documents.some(doc => {
+        const dt = doc.travelDate || doc.date;
+        return (dt && d.date && dt.slice(0, 10) === d.date.slice(0, 10)) || (df && formatDateDisplay(dt) === df);
+      }) || transportLegs.some(leg => (leg.dayId && leg.dayId === d.id) || (leg.date && d.date && leg.date.slice(0, 10) === d.date.slice(0, 10)));
+    });
+    return firstWithTicket >= 0 ? firstWithTicket : (documents.length > 0 || transportLegs.length > 0 ? 'all' : 0);
+  });
+  const [showTravelReportModal, setShowTravelReportModal] = useState(false);
+  const dayCarouselRef = useRef<HTMLDivElement>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -678,7 +699,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
     return tripId === TAMIL_NADU_TRIP_ID || tripTitle.includes('tamil nadu') || tripTitle.includes('tamilnadu');
   }, [trip?.id, trip?.title]);
 
-  // Show real persisted ticket/pass documents strictly scoped by trip.id (no hardcoded fake passes)
+  // Show real persisted ticket/pass documents strictly scoped by trip.id (plus unlinked transportLegs if any)
   const isolatedTickets = useMemo(() => {
     const activeTripId = trip?.id || CONFIRMED_TRIP_ID;
     const userTripDocs = documents.filter(doc => {
@@ -689,7 +710,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
       return true;
     });
 
-    return userTripDocs.map(d => {
+    const docTickets: IsolatedTicketItem[] = userTripDocs.map(d => {
       const docTypeLower = (d.docType || d.type || d.category || '').toLowerCase();
       const isBus = docTypeLower.includes('bus');
       const isFlight = docTypeLower.includes('flight') || docTypeLower.includes('plane');
@@ -701,12 +722,13 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
 
       const resolvedFrom = resolveStation(d.fromCity);
       const resolvedTo = resolveStation(d.toCity);
+      const numFare = typeof d.totalAmount === 'number' && d.totalAmount > 0 ? d.totalAmount : 0;
 
       return {
         id: d.id,
         tripId: d.tripId || activeTripId,
         category: cat,
-        categoryLabel: d.docType || (cat === 'train' ? 'Train Ticket' : cat === 'bus' ? 'Bus Ticket' : 'Travel Ticket'),
+        categoryLabel: d.docType || (cat === 'train' ? 'Train Ticket' : cat === 'bus' ? 'Bus Ticket' : cat === 'flight' ? 'Flight Ticket' : 'Other Ticket'),
         status: ticketStatus,
         serviceType: d.trainName || d.title || 'Pilgrimage Transit',
         serviceNumber: d.trainNumber ? `${d.trainNumber}${d.trainName ? ` – ${d.trainName}` : ''}` : (d.title || 'Travel Pass'),
@@ -718,14 +740,18 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
         toCode: d.toStationCode || resolvedTo?.code || (d.toCity || 'ARR').slice(0, 3).toUpperCase(),
         toCity: d.toCity || resolvedTo?.city || 'Arrival Point',
         travelDate: formatDateDisplay(d.travelDate || d.date) || 'Scheduled',
+        rawDate: d.travelDate || d.date,
+        dayId: (d as { dayId?: string }).dayId,
         departureTime: d.departureTime || d.checkInTime || 'Scheduled',
         arrivalTime: d.arrivalTime,
         classType: d.classType || 'Reserved',
         coach: d.coachSeat ? d.coachSeat.split('-')[0] : undefined,
         seat: d.coachSeat || 'To Book',
-        fare: typeof d.totalAmount === 'number' && d.totalAmount > 0 ? `₹${d.totalAmount}` : undefined,
+        fare: numFare > 0 ? `₹${numFare}` : undefined,
+        numericFare: numFare,
         qrValue: d.pnr || d.bookingRef || d.id,
         codeType: 'qr' as const,
+        sourceType: 'document' as const,
         headerColor:
           cat === 'train'
             ? 'bg-[#1e3a8a]'
@@ -739,10 +765,70 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
             ? '/images/flow/ticket_msrtc_bus.jpg'
             : cat === 'darshan'
             ? '/images/temple-gopuram.jpg'
+            : cat === 'flight'
+            ? '/images/flow/ticket_flight_plane.jpg'
             : '/images/flow/ticket_train_engine.jpg',
-      } as IsolatedTicketItem;
+      };
     });
-  }, [documents, trip?.id]);
+
+    // Include trip-scoped transportLegs not already duplicated by a document
+    const legTickets: IsolatedTicketItem[] = (transportLegs || [])
+      .filter(leg => leg.tripId === activeTripId)
+      .filter(leg => !docTickets.some(dt => (leg.pnr && dt.pnr === leg.pnr) || (leg.serviceNumber && (dt.serviceNumber || '').includes(leg.serviceNumber))))
+      .map(leg => {
+        const modeLower = (leg.mode || '').toLowerCase();
+        const cat: 'train' | 'bus' | 'flight' | 'darshan' =
+          modeLower.includes('flight') || modeLower.includes('air')
+            ? 'flight'
+            : modeLower.includes('bus')
+            ? 'bus'
+            : modeLower.includes('train') || modeLower.includes('rail')
+            ? 'train'
+            : 'darshan';
+        const stLower = (leg.status || '').toLowerCase();
+        const ticketStatus: 'Confirmed' | 'Upcoming' | 'Completed' =
+          stLower.includes('confirm') || stLower.includes('booked')
+            ? 'Confirmed'
+            : stLower.includes('complet')
+            ? 'Completed'
+            : 'Upcoming';
+        const resolvedFrom = resolveStation(leg.fromLocation);
+        const resolvedTo = resolveStation(leg.toLocation);
+        const numFare = typeof leg.fare === 'number' && leg.fare > 0 ? leg.fare : 0;
+
+        return {
+          id: `leg-${leg.id}`,
+          tripId: leg.tripId,
+          category: cat,
+          categoryLabel: cat === 'train' ? 'Train Ticket' : cat === 'bus' ? 'Bus Ticket' : cat === 'flight' ? 'Flight Ticket' : 'Other Travel',
+          status: ticketStatus,
+          serviceType: leg.trainName || leg.busType || leg.provider || leg.mode,
+          serviceNumber: leg.serviceNumber ? `${leg.serviceNumber}${leg.trainName ? ` – ${leg.trainName}` : ''}` : `${leg.fromLocation} → ${leg.toLocation}`,
+          pnr: leg.pnr || leg.bookingRef,
+          ticketNo: leg.pnr || leg.bookingRef,
+          fromCode: resolvedFrom?.code || (leg.fromLocation || 'DEP').slice(0, 3).toUpperCase(),
+          fromCity: leg.fromLocation || 'Departure Point',
+          toCode: resolvedTo?.code || (leg.toLocation || 'ARR').slice(0, 3).toUpperCase(),
+          toCity: leg.toLocation || 'Arrival Point',
+          travelDate: formatDateDisplay(leg.date) || 'Scheduled',
+          rawDate: leg.date,
+          dayId: leg.dayId,
+          departureTime: leg.departureTime || 'Scheduled',
+          arrivalTime: leg.arrivalTime,
+          classType: leg.classType || 'Reserved',
+          seat: leg.coachSeat || 'To Book',
+          fare: numFare > 0 ? `₹${numFare}` : undefined,
+          numericFare: numFare,
+          qrValue: leg.pnr || leg.bookingRef || leg.id,
+          codeType: 'qr' as const,
+          sourceType: 'transport' as const,
+          headerColor: cat === 'train' ? 'bg-[#1e3a8a]' : cat === 'bus' ? 'bg-[#881337]' : 'bg-[#0F5B44]',
+          imagePath: cat === 'bus' ? '/images/flow/ticket_msrtc_bus.jpg' : cat === 'flight' ? '/images/flow/ticket_flight_plane.jpg' : '/images/flow/ticket_train_engine.jpg',
+        };
+      });
+
+    return [...docTickets, ...legTickets];
+  }, [documents, transportLegs, trip?.id]);
 
   // Filtered tickets based on sub-tab and search
   const displayedTickets = useMemo(() => {
@@ -769,8 +855,36 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
     const buses = isolatedTickets.filter(t => t.category === 'bus').length;
     const flights = isolatedTickets.filter(t => t.category === 'flight').length;
     const darshans = isolatedTickets.filter(t => t.category === 'darshan').length;
-    return { total, confirmed, upcoming, completed, trains, buses, flights, darshans };
+    const totalCost = isolatedTickets.reduce((sum, t) => sum + (t.numericFare || 0), 0);
+    return { total, confirmed, upcoming, completed, trains, buses, flights, darshans, totalCost };
   }, [isolatedTickets]);
+
+  // Helper: match tickets to a specific itinerary day
+  const getTicketsForDay = (day: ItineraryDay) => {
+    const dayFormatted = formatDateDisplay(day.date);
+    return isolatedTickets.filter(t => {
+      if (t.dayId && t.dayId === day.id) return true;
+      if (t.rawDate && day.date && t.rawDate.slice(0, 10) === day.date.slice(0, 10)) return true;
+      if (dayFormatted && t.travelDate === dayFormatted) return true;
+      return false;
+    });
+  };
+
+  const activeTravelDay =
+    selectedTravelDayIndex !== 'all' && days[selectedTravelDayIndex] ? days[selectedTravelDayIndex] : null;
+
+  const dayScopedTickets = useMemo(() => {
+    if (activeTravelDay) {
+      return displayedTickets.filter(t => {
+        const dayFormatted = formatDateDisplay(activeTravelDay.date);
+        if (t.dayId && t.dayId === activeTravelDay.id) return true;
+        if (t.rawDate && activeTravelDay.date && t.rawDate.slice(0, 10) === activeTravelDay.date.slice(0, 10)) return true;
+        if (dayFormatted && t.travelDate === dayFormatted) return true;
+        return false;
+      });
+    }
+    return displayedTickets;
+  }, [activeTravelDay, displayedTickets]);
 
   // Active Trip Display Subtitle
   const tripSubtitle = useMemo(() => {
@@ -885,7 +999,7 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const openAddForm = (prefill?: { from?: string; to?: string; service?: string }) => {
+  const openAddForm = (prefill?: { from?: string; to?: string; service?: string; date?: string; dayId?: string }) => {
     setFormTitle(prefill?.service ? `${prefill.service} Ticket` : '');
     setFormMode('Train Ticket');
     setFormPnr('');
@@ -897,10 +1011,10 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
     setFormClassType('Sleeper Class (SL)');
     setFormFromCity(prefill?.from || '');
     setFormToCity(prefill?.to || '');
-    setFormDate('');
+    setFormDate(prefill?.date || '');
     setFormTime('');
     setFormSeat('');
-    setFormDayId('');
+    setFormDayId(prefill?.dayId || '');
     setFormPaymentMethod('UPI');
     setFormFileName('');
     setFormFileSize('');
@@ -1674,227 +1788,429 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
       </div>
 
       {/* ===================================================================== */}
-      {/* 1. SCENIC SUNRISE TEMPLE HEADER (NO 9:41 / 5G STATUS BAR) */}
+      {/* 1. TOP DIVIDER & DARK EMERALD HEADER BANNER                           */}
       {/* ===================================================================== */}
-      <div>
-        <div className="relative w-full rounded-3xl overflow-hidden text-white min-h-[210px] sm:min-h-[235px] flex flex-col justify-between bg-stone-900 border border-amber-400/30 shadow-[0_18px_42px_-12px_rgba(12,64,48,0.38),0_6px_18px_-4px_rgba(217,119,6,0.18)] card-3d shimmer-sheen">
+      <div className="space-y-3 pt-0.5">
+        <div className="flex items-center gap-2">
+          <div className="h-px flex-1 bg-gradient-to-r from-transparent to-[#d4c4a8]" />
+          <h1 className="text-sm sm:text-base font-black text-[#0B3528] tracking-tight whitespace-nowrap">
+            Tickets &amp; Travel
+          </h1>
+          <div className="h-px flex-1 bg-gradient-to-l from-transparent to-[#d4c4a8]" />
+        </div>
+
+        <div className="relative w-full rounded-3xl overflow-hidden text-white min-h-[156px] sm:min-h-[176px] flex flex-col justify-between bg-[#062E22] border border-[#e2d5bd] shadow-sm">
           <div
             className="absolute inset-0 bg-cover bg-center"
             style={{
               backgroundImage: `url('${isTamilNaduTrip ? '/images/temple-gopuram.jpg' : '/images/flow/itinerary_header_clean_bg.jpg'}')`,
             }}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/30" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#062E22]/95 via-[#062E22]/80 to-[#062E22]/25" />
 
-        <div className="relative z-10 p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-3">
-          {/* Top Action Bar */}
-          <div className="flex items-center justify-between gap-3">
-            <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight drop-shadow-sm">
-              Tickets
-            </h1>
+          <div className="relative z-10 p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#0B3528] text-[10px] font-black tracking-wide">
+                <Ticket className="w-3 h-3 text-[#D97706]" />
+                <span>Pilgrimage Trip</span>
+                <span className="sr-only">ACTIVE TRIP</span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(prev => !prev)}
+                  className="w-7 h-7 rounded-full bg-black/40 hover:bg-black/60 text-white flex items-center justify-center border border-white/20 cursor-pointer"
+                  title="Search tickets"
+                  aria-label="Search tickets"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onSaveOffline) onSaveOffline();
+                    showToast('All pilgrimage tickets synced with cloud vault & available 100% offline');
+                  }}
+                  className="relative w-7 h-7 rounded-full bg-black/40 hover:bg-black/60 text-white flex items-center justify-center border border-white/20 cursor-pointer"
+                  title="Cloud sync"
+                  aria-label="Cloud sync"
+                >
+                  <Cloud className="w-3.5 h-3.5 text-emerald-200" />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 rounded-full border border-black flex items-center justify-center">
+                    <Check className="w-1.5 h-1.5 text-white stroke-[3]" />
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAddForm()}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#0F5B44] hover:bg-[#0B3528] border border-white/25 text-white text-[11px] font-bold shadow-xs cursor-pointer transition-all"
+                  title="Edit Travel Plan"
+                >
+                  <Edit3 className="w-3 h-3" />
+                  <span>Edit Travel Plan</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1 max-w-[88%]">
+              <button
+                type="button"
+                onClick={onOpenTripSwitcher}
+                className="flex items-center gap-1.5 text-white font-black text-lg sm:text-2xl hover:text-amber-200 transition-colors cursor-pointer text-left group leading-tight"
+              >
+                <span className="truncate">{activeTripTitle}</span>
+                <ChevronDown className="w-4 h-4 text-amber-300 group-hover:translate-y-0.5 transition-transform shrink-0" />
+              </button>
+
+              <p className="text-[11px] sm:text-xs text-emerald-100/95 font-semibold">
+                {trip?.startDate && trip?.endDate
+                  ? `📅 ${formatDateDisplay(trip.startDate)} – ${formatDateDisplay(trip.endDate)} | ${days.length || (isTamilNaduTrip ? 7 : 19)} Days`
+                  : tripSubtitle}
+              </p>
+            </div>
+
+            {searchOpen && (
+              <div className="pt-1 animate-in fade-in slide-in-from-top-1 duration-200">
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    placeholder="Search by PNR, train number, city, or ticket..."
+                    className="w-full pl-9 pr-8 py-2 rounded-xl bg-white/95 text-gray-900 placeholder-gray-500 text-xs font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden shadow-inner"
+                    autoFocus
+                  />
+                  <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2.5 top-2 text-gray-400 hover:text-gray-700"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* 2. 5 CATEGORY FILTER PILLS                                            */}
+      {/* ===================================================================== */}
+      <div className="pt-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+          {[
+            { id: 'all' as TicketCategoryFilter, label: `All Tickets (${statCounts.total})`, icon: <Ticket className="w-3.5 h-3.5" /> },
+            { id: 'train' as TicketCategoryFilter, label: `Train (${statCounts.trains})`, icon: <Train className="w-3.5 h-3.5" /> },
+            { id: 'bus' as TicketCategoryFilter, label: `Bus (${statCounts.buses})`, icon: <Bus className="w-3.5 h-3.5" /> },
+            { id: 'flight' as TicketCategoryFilter, label: `Flight (${statCounts.flights})`, icon: <Plane className="w-3.5 h-3.5" /> },
+            { id: 'darshan' as TicketCategoryFilter, label: `Other (${statCounts.darshans})`, icon: <Sparkles className="w-3.5 h-3.5" /> },
+          ].map(pill => {
+            const isActive = activeFilter === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setActiveFilter(pill.id)}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
+                  isActive
+                    ? 'bg-[#0B3528] text-white shadow-xs'
+                    : 'bg-[#FFFDF9] text-[#0B3528] border border-[#e2d5bd] hover:border-[#0F5B44]'
+                }`}
+              >
+                {pill.icon}
+                <span>{pill.label}</span>
+              </button>
+            );
+          })}
+          <span className="sr-only">Darshan ({statCounts.darshans})</span>
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* 3. TRAVEL PLAN – DAY WISE SELECTOR + SELECTED DAY SUMMARY             */}
+      {/* ===================================================================== */}
+      {days.length > 0 && (
+        <div className="pt-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Calendar className="w-4 h-4 text-[#D97706]" />
+              <h2 className="text-xs sm:text-sm font-black text-[#0B3528]">
+                Travel Plan – Day Wise
+              </h2>
+            </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSearchOpen(prev => !prev)}
-                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
-                title="Search tickets"
-              >
-                <Search className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (onSaveOffline) onSaveOffline();
-                  showToast('All pilgrimage tickets synced with cloud vault & available 100% offline');
-                }}
-                className="relative w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
-                title="Cloud sync"
-              >
-                <Cloud className="w-4 h-4 text-emerald-200" />
-                <span className="absolute bottom-1 right-1 w-2.5 h-2.5 bg-emerald-500 rounded-full border border-black flex items-center justify-center">
-                  <Check className="w-2 h-2 text-white stroke-[3]" />
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openAddForm()}
-                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
-                title="Add / Edit Ticket"
-              >
-                <Edit3 className="w-4 h-4" />
-              </button>
+              {selectedTravelDayIndex !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedTravelDayIndex('all')}
+                  className="text-[11px] font-bold text-[#0F5B44] hover:underline cursor-pointer"
+                >
+                  All Days
+                </button>
+              )}
+              {onSelectDayIndex && (
+                <button
+                  type="button"
+                  onClick={() => onSelectDayIndex(typeof selectedTravelDayIndex === 'number' ? selectedTravelDayIndex : 0)}
+                  className="text-[11px] font-bold text-[#0F5B44] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <FileText className="w-3 h-3" />
+                  <span>View Full Itinerary</span>
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Active Trip Badge & Trip Switcher Dropdown Trigger */}
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-600/90 text-amber-100 text-[10px] font-black uppercase tracking-wider border border-amber-400/40 shadow-xs">
-              <span>🏛️ ACTIVE TRIP</span>
+          {/* Horizontal Day Carousel */}
+          <div className="relative flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => dayCarouselRef.current?.scrollBy({ left: -180, behavior: 'smooth' })}
+              className="w-7 h-7 rounded-full bg-white border border-[#e2d5bd] text-[#0B3528] flex items-center justify-center shrink-0 shadow-2xs cursor-pointer"
+              aria-label="Scroll travel days left"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
+            <div
+              ref={dayCarouselRef}
+              className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 flex-1 scroll-smooth"
+            >
+              {days.map((day, idx) => {
+                const isSelected = selectedTravelDayIndex === idx;
+                const dTickets = getTicketsForDay(day);
+                const firstMode = dTickets[0]?.category || (
+                  (day.mode || '').toLowerCase().includes('bus')
+                    ? 'bus'
+                    : (day.mode || '').toLowerCase().includes('flight')
+                      ? 'flight'
+                      : (day.mode || '').toLowerCase().includes('train')
+                        ? 'train'
+                        : null
+                );
+                const dObj = new Date(day.date + (day.date?.includes('T') ? '' : 'T12:00:00'));
+                const shortDate = isNaN(dObj.getTime())
+                  ? day.date
+                  : dObj.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+                const weekday = isNaN(dObj.getTime())
+                  ? ''
+                  : dObj.toLocaleDateString('en-IN', { weekday: 'short' });
+
+                return (
+                  <button
+                    key={day.id}
+                    type="button"
+                    onClick={() => setSelectedTravelDayIndex(idx)}
+                    className={`shrink-0 w-16 py-2 px-1 rounded-2xl flex flex-col items-center justify-between text-center transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#0B3528] text-white border-2 border-[#D4AF37] shadow-sm'
+                        : 'bg-[#FFFDF9] text-[#0B3528] border border-[#e2d5bd] hover:border-[#0F5B44]'
+                    }`}
+                  >
+                    <span className={`text-[10.5px] font-black ${isSelected ? 'text-amber-200' : 'text-[#0B3528]'}`}>
+                      Day {day.dayNumber}
+                    </span>
+                    <span className={`text-[9.5px] font-semibold ${isSelected ? 'text-white' : 'text-[#556960]'}`}>
+                      {shortDate}
+                    </span>
+                    <span className={`text-[9px] mb-1 ${isSelected ? 'text-emerald-100' : 'text-gray-400'}`}>
+                      {weekday}
+                    </span>
+                    <div className="flex items-center gap-0.5">
+                      {firstMode === 'train' ? (
+                        <Train className={`w-3.5 h-3.5 ${isSelected ? 'text-amber-300' : 'text-[#D97706]'}`} />
+                      ) : firstMode === 'bus' ? (
+                        <Bus className={`w-3.5 h-3.5 ${isSelected ? 'text-amber-300' : 'text-[#167946]'}`} />
+                      ) : firstMode === 'flight' ? (
+                        <Plane className={`w-3.5 h-3.5 ${isSelected ? 'text-amber-300' : 'text-blue-600'}`} />
+                      ) : (
+                        <Flag className={`w-3.5 h-3.5 ${isSelected ? 'text-amber-300' : 'text-gray-400'}`} />
+                      )}
+                      {dTickets.length > 0 && (
+                        <span className={`text-[9px] font-black ${isSelected ? 'text-amber-200' : 'text-[#0F5B44]'}`}>
+                          {dTickets.length}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
             <button
               type="button"
-              onClick={onOpenTripSwitcher}
-              className="flex items-center gap-2 text-white font-serif font-black text-xl sm:text-2xl hover:text-amber-200 transition-colors cursor-pointer text-left group"
+              onClick={() => dayCarouselRef.current?.scrollBy({ left: 180, behavior: 'smooth' })}
+              className="w-7 h-7 rounded-full bg-white border border-[#e2d5bd] text-[#0B3528] flex items-center justify-center shrink-0 shadow-2xs cursor-pointer"
+              aria-label="Scroll travel days right"
             >
-              <span>{activeTripTitle}</span>
-              <ChevronDown className="w-5 h-5 text-amber-300 group-hover:translate-y-0.5 transition-transform shrink-0" />
+              <ChevronRight className="w-4 h-4" />
             </button>
-
-            <p className="text-xs text-white/80 font-medium">
-              {tripSubtitle}
-            </p>
           </div>
 
-          {/* Search Bar when toggled */}
-          {searchOpen && (
-            <div className="pt-1 animate-in fade-in slide-in-from-top-1 duration-200">
-              <div className="relative">
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Search by PNR, train number, city, or ticket..."
-                  className="w-full pl-9 pr-8 py-2 rounded-xl bg-white/95 text-gray-900 placeholder-gray-500 text-xs font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden shadow-inner"
-                  autoFocus
-                />
-                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
-                {searchQuery && (
-                  <button
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-2.5 top-2 text-gray-400 hover:text-gray-700"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
+          {/* Selected Day Summary Strip */}
+          {activeTravelDay && (() => {
+            const firstT = dayScopedTickets[0];
+            return (
+              <div className="bg-[#EAF7ED] border border-[#b7dfc2] rounded-2xl p-2.5 sm:p-3 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Calendar className="w-4 h-4 text-[#0F5B44] shrink-0" />
+                  <div className="min-w-0">
+                    <p className="font-black text-[#0B3528] leading-tight">
+                      Day {activeTravelDay.dayNumber} Travel
+                    </p>
+                    <p className="text-[10px] text-[#556960] font-semibold">
+                      {formatDateDisplay(activeTravelDay.date)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Train className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+                  <div className="min-w-0">
+                    <p className="font-black text-[#0B3528] leading-tight truncate">
+                      {firstT
+                        ? firstT.categoryLabel
+                        : activeTravelDay.mode
+                          ? `${activeTravelDay.mode} Journey`
+                          : 'No Ticket Linked'}
+                    </p>
+                    <p className="text-[10px] text-[#556960] truncate">
+                      {firstT
+                        ? `${firstT.fromCity} → ${firstT.toCity}`
+                        : `${activeTravelDay.originCity || trip?.origin || 'Origin'} → ${activeTravelDay.destinationCity || trip?.destination || 'Destination'}`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="hidden sm:block text-[10px] text-[#556960]">
+                  <p className="font-black text-[#0B3528]">
+                    Dep: {firstT?.departureTime || activeTravelDay.departureTime || '—'}
+                  </p>
+                  <p>Arr: {firstT?.arrivalTime || activeTravelDay.arrivalTime || '—'}</p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (firstT) {
+                      const origDoc = documents.find(d => d.id === firstT.id);
+                      if (origDoc) {
+                        setTicketViewerMode('pdf');
+                        setViewingTicket(origDoc);
+                      } else {
+                        setSelectedTicketId(firstT.id);
+                        setScreen('details');
+                      }
+                    } else {
+                      openAddForm({
+                        from: activeTravelDay.originCity || '',
+                        to: activeTravelDay.destinationCity || '',
+                        date: activeTravelDay.date,
+                        dayId: activeTravelDay.id,
+                      });
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-[#0F5B44] hover:bg-[#0B3528] text-white text-[11px] font-bold cursor-pointer shrink-0"
+                >
+                  {firstT ? 'View Ticket →' : '+ Add Ticket'}
+                </button>
               </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 4. 4 KPI STAT CARDS                                                   */}
+      {/* ===================================================================== */}
+      <div className="pt-3">
+        <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+          <div className="bg-[#FFFDF9] rounded-2xl p-2 sm:p-2.5 border border-[#e2d5bd] shadow-2xs text-center">
+            <div className="w-6 h-6 mx-auto rounded-lg bg-[#FEF3C7] text-[#D97706] flex items-center justify-center mb-1">
+              <Ticket className="w-3.5 h-3.5" />
             </div>
-          )}
-        </div>
-        </div>
-      </div>
+            <div className="text-sm font-black text-[#0B3528] leading-tight">{statCounts.total}</div>
+            <div className="text-[9px] text-[#556960] font-bold mt-0.5 truncate">Total Tickets</div>
+          </div>
 
-      {/* ===================================================================== */}
-      {/* 2. SUB-TABS (CATEGORY PILLS) */}
-      {/* ===================================================================== */}
-      <div className="px-4 pt-3.5">
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-          <button
-            type="button"
-            onClick={() => setActiveFilter('all')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-black whitespace-nowrap transition-all shadow-xs cursor-pointer ${
-              activeFilter === 'all'
-                ? 'bg-[#064e3b] text-white shadow-emerald-950/20'
-                : 'bg-white text-gray-700 border border-[#e5ddcf] hover:bg-emerald-50'
-            }`}
-          >
-            📁 All Tickets ({statCounts.total})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveFilter('train')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shadow-xs cursor-pointer ${
-              activeFilter === 'train'
-                ? 'bg-[#064e3b] text-white shadow-emerald-950/20'
-                : 'bg-white text-gray-700 border border-[#e5ddcf] hover:bg-emerald-50'
-            }`}
-          >
-            🚆 Train ({statCounts.trains})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveFilter('bus')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shadow-xs cursor-pointer ${
-              activeFilter === 'bus'
-                ? 'bg-[#064e3b] text-white shadow-emerald-950/20'
-                : 'bg-white text-gray-700 border border-[#e5ddcf] hover:bg-emerald-50'
-            }`}
-          >
-            🚌 Bus ({statCounts.buses})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveFilter('flight')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shadow-xs cursor-pointer ${
-              activeFilter === 'flight'
-                ? 'bg-[#064e3b] text-white shadow-emerald-950/20'
-                : 'bg-white text-gray-700 border border-[#e5ddcf] hover:bg-emerald-50'
-            }`}
-          >
-            ✈️ Flight ({statCounts.flights})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveFilter('darshan')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shadow-xs cursor-pointer ${
-              activeFilter === 'darshan'
-                ? 'bg-[#064e3b] text-white shadow-emerald-950/20'
-                : 'bg-white text-gray-700 border border-[#e5ddcf] hover:bg-emerald-50'
-            }`}
-          >
-            🛕 Darshan ({statCounts.darshans})
-          </button>
+          <div className="bg-[#FFFDF9] rounded-2xl p-2 sm:p-2.5 border border-[#e2d5bd] shadow-2xs text-center">
+            <div className="w-6 h-6 mx-auto rounded-lg bg-[#EAF7ED] text-[#167946] flex items-center justify-center mb-1">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            </div>
+            <div className="text-sm font-black text-[#0B3528] leading-tight">{statCounts.confirmed}</div>
+            <div className="text-[9px] text-[#556960] font-bold mt-0.5 truncate">Confirmed</div>
+          </div>
+
+          <div className="bg-[#FFFDF9] rounded-2xl p-2 sm:p-2.5 border border-[#e2d5bd] shadow-2xs text-center">
+            <div className="w-6 h-6 mx-auto rounded-lg bg-[#FEF3C7] text-[#D97706] flex items-center justify-center mb-1">
+              <Clock className="w-3.5 h-3.5" />
+            </div>
+            <div className="text-sm font-black text-[#0B3528] leading-tight">{statCounts.upcoming}</div>
+            <div className="text-[9px] text-[#556960] font-bold mt-0.5 truncate">Upcoming</div>
+          </div>
+
+          <div className="bg-[#FFFDF9] rounded-2xl p-2 sm:p-2.5 border border-[#e2d5bd] shadow-2xs text-center">
+            <div className="w-6 h-6 mx-auto rounded-lg bg-[#FEF3C7] text-[#D97706] font-black text-xs flex items-center justify-center mb-1">
+              ₹
+            </div>
+            <div className="text-xs sm:text-sm font-black text-[#0B3528] leading-tight truncate">
+              ₹{statCounts.totalCost.toLocaleString('en-IN')}
+            </div>
+            <div className="text-[9px] text-[#556960] font-bold mt-0.5 truncate">Total Travel Cost</div>
+          </div>
         </div>
       </div>
 
       {/* ===================================================================== */}
-      {/* 3. STAT COUNTERS ROW (5 CARDS / PILLS) */}
+      {/* 5. TICKETS FOR SELECTED DAY (OR ALL TICKETS)                          */}
       {/* ===================================================================== */}
-      <div className="px-4 pt-2">
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-          <div className="px-3 py-1.5 rounded-xl bg-white border border-[#e5ddcf] shadow-2xs flex items-center gap-1.5 shrink-0">
-            <Ticket className="w-3.5 h-3.5 text-amber-600" />
-            <span className="text-xs font-black text-gray-800">{statCounts.total}</span>
-            <span className="text-[11px] text-gray-600 font-bold">Total Tickets</span>
-          </div>
-
-          <div className="px-3 py-1.5 rounded-xl bg-white border border-[#e5ddcf] shadow-2xs flex items-center gap-1.5 shrink-0">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-            <span className="text-xs font-black text-gray-800">{statCounts.confirmed}</span>
-            <span className="text-[11px] text-gray-600 font-bold">Confirmed</span>
-          </div>
-
-          <div className="px-3 py-1.5 rounded-xl bg-white border border-[#e5ddcf] shadow-2xs flex items-center gap-1.5 shrink-0">
-            <Clock className="w-3.5 h-3.5 text-amber-600" />
-            <span className="text-xs font-black text-gray-800">{statCounts.upcoming}</span>
-            <span className="text-[11px] text-gray-600 font-bold">Upcoming</span>
-          </div>
-
-          <div className="px-3 py-1.5 rounded-xl bg-white border border-[#e5ddcf] shadow-2xs flex items-center gap-1.5 shrink-0">
-            <Calendar className="w-3.5 h-3.5 text-rose-600" />
-            <span className="text-xs font-black text-gray-800">{statCounts.completed}</span>
-            <span className="text-[11px] text-gray-600 font-bold">Completed</span>
+      <div className="pt-3.5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Ticket className="w-4 h-4 text-[#D97706] shrink-0" />
+            <h3 className="text-xs sm:text-sm font-black text-[#0B3528] truncate">
+              {activeTravelDay
+                ? `Tickets for Day ${activeTravelDay.dayNumber} (${dayScopedTickets.length})`
+                : `All Tickets (${dayScopedTickets.length})`}
+            </h3>
           </div>
 
           <button
             type="button"
-            onClick={() => {
-              if (onSaveOffline) onSaveOffline();
-              showToast(`All ${statCounts.total} tickets cached offline in local storage`);
-            }}
-            className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-800 shadow-2xs flex items-center gap-1.5 shrink-0 hover:bg-emerald-100 transition-colors cursor-pointer"
+            onClick={() =>
+              openAddForm(
+                activeTravelDay
+                  ? {
+                      from: activeTravelDay.originCity || '',
+                      to: activeTravelDay.destinationCity || '',
+                      date: activeTravelDay.date,
+                      dayId: activeTravelDay.id,
+                    }
+                  : undefined
+              )
+            }
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white border border-[#e2d5bd] hover:border-[#0F5B44] text-xs font-bold text-[#0B3528] cursor-pointer shrink-0"
           >
-            <Cloud className="w-3.5 h-3.5 text-emerald-700" />
-            <span className="text-[11px] font-black">Offline Access</span>
-            <span className="text-[10px] font-bold text-emerald-600">(Saved)</span>
+            <Plus className="w-3.5 h-3.5 text-[#0F5B44]" />
+            <span>Add Ticket</span>
           </button>
         </div>
-      </div>
 
-      {/* ===================================================================== */}
-      {/* 4. PHYSICAL E-TICKET BOARDING PASSES WITH PERFORATIONS */}
-      {/* ===================================================================== */}
-      <div className="px-4 pt-3 space-y-3.5">
         <BulkSelectionBar
-          totalCount={displayedTickets.length}
+          totalCount={dayScopedTickets.length}
           selectedCount={selectedTicketIds.length}
           selectionMode={ticketSelectionMode}
           onToggleSelectionMode={() => {
             setTicketSelectionMode(prev => !prev);
             setSelectedTicketIds([]);
           }}
-          onSelectAll={() => setSelectedTicketIds(displayedTickets.map(t => t.id))}
+          onSelectAll={() => setSelectedTicketIds(dayScopedTickets.map(t => t.id))}
           onClearSelection={() => setSelectedTicketIds([])}
           modifyLabel="Status"
           modifyOptions={[
@@ -1928,22 +2244,50 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
             setTicketSelectionMode(false);
           } : undefined}
         />
-        {displayedTickets.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[#e2d7c5] bg-white p-8 text-center space-y-3">
-            <Ticket className="w-10 h-10 text-gray-400 mx-auto" />
-            <p className="text-xs font-bold text-gray-600">No tickets match the selected filter.</p>
-            <button
-              onClick={() => {
-                setActiveFilter('all');
-                setSearchQuery('');
-              }}
-              className="px-3.5 py-1.5 rounded-xl bg-[#0F5B44] text-white text-xs font-bold cursor-pointer"
-            >
-              Show All Tickets
-            </button>
+
+        {dayScopedTickets.length === 0 ? (
+          <div className="rounded-3xl border border-dashed border-[#d4a359] bg-[#FFFDF9] p-6 text-center space-y-2.5">
+            <Ticket className="w-9 h-9 text-[#0F5B44]/50 mx-auto" />
+            <p className="text-xs font-black text-[#0B3528]">
+              {activeTravelDay
+                ? `No travel tickets scheduled for Day ${activeTravelDay.dayNumber} (${formatDateDisplay(activeTravelDay.date)}).`
+                : 'No tickets match the selected filter.'}
+            </p>
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() =>
+                  openAddForm(
+                    activeTravelDay
+                      ? {
+                          from: activeTravelDay.originCity || '',
+                          to: activeTravelDay.destinationCity || '',
+                          date: activeTravelDay.date,
+                          dayId: activeTravelDay.id,
+                        }
+                      : undefined
+                  )
+                }
+                className="px-4 py-2 rounded-full bg-[#0B3528] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Ticket</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTravelDayIndex('all');
+                  setActiveFilter('all');
+                  setSearchQuery('');
+                }}
+                className="px-4 py-2 rounded-full bg-[#EAF7ED] text-[#0F5B44] text-xs font-bold cursor-pointer"
+              >
+                Show All Tickets
+              </button>
+            </div>
           </div>
         ) : (
-          displayedTickets.map(ticket => {
+          dayScopedTickets.map(ticket => {
             const codeToCopy = ticket.pnr || ticket.ticketNo || ticket.passNo || ticket.bookingRef || '';
             const isCopied = copiedId === ticket.id;
 
@@ -1957,12 +2301,12 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                     );
                   }
                 }}
-                className={`relative rounded-2xl border bg-white shadow-sm hover:shadow-md transition-all overflow-hidden ${
+                className={`relative rounded-3xl border bg-[#FFFDF9] p-3 sm:p-3.5 shadow-2xs transition-all space-y-2.5 ${
                   ticketSelectionMode ? 'cursor-pointer' : ''
                 } ${
                   ticketSelectionMode && selectedTicketIds.includes(ticket.id)
                     ? 'border-[#0F5B44] ring-2 ring-[#0F5B44]/25'
-                    : 'border-[#e2d7c5]'
+                    : 'border-[#e2d5bd]'
                 }`}
               >
                 {ticketSelectionMode && (
@@ -1976,240 +2320,183 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
                     />
                   </div>
                 )}
-                <div className="flex flex-col md:flex-row">
-                  {/* Left Branding Stub */}
-                  <div className="relative w-full md:w-52 flex flex-col justify-between shrink-0 bg-gray-50 border-b md:border-b-0 md:border-r border-[#e8dfd1]">
-                    {/* Header banner with badge */}
-                    <div className={`px-3 py-1.5 text-white flex items-center gap-2 ${ticket.headerColor}`}>
-                      {ticket.category === 'train' && <IndianRailwaysSealSVG className="w-5 h-5 shrink-0" />}
-                      {ticket.category === 'bus' && <MSRTCEmblemSVG className="w-5 h-5 shrink-0" />}
-                      {ticket.category === 'flight' && <IndiGoLogoSVG className="h-4 shrink-0" />}
-                      {ticket.category === 'darshan' && <span className="text-sm font-serif">ॐ</span>}
 
-                      <span className="text-[11px] font-black uppercase tracking-wider truncate">
-                        {ticket.categoryLabel}
+                <div className="flex items-start gap-3">
+                  {/* Left Photo */}
+                  <div className="w-22 h-22 sm:w-28 sm:h-24 rounded-2xl overflow-hidden shrink-0 border border-[#e2d5bd]/70 bg-gray-100">
+                    <img
+                      src={ticket.imagePath}
+                      alt={ticket.serviceType}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                    />
+                  </div>
+
+                  {/* Right Details */}
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#D97706]">
+                        {ticket.category === 'train' ? <Train className="w-3.5 h-3.5" /> : ticket.category === 'bus' ? <Bus className="w-3.5 h-3.5" /> : <Ticket className="w-3.5 h-3.5" />}
+                        <span>{ticket.categoryLabel}</span>
+                      </span>
+
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-black uppercase ${
+                          ticket.status === 'Confirmed'
+                            ? 'bg-[#EAF7ED] text-[#166534] border border-[#b7dfc2]'
+                            : ticket.status === 'Upcoming'
+                              ? 'bg-[#FEF3C7] text-[#92400E] border border-amber-200'
+                              : 'bg-gray-100 text-gray-700 border border-gray-200'
+                        }`}
+                      >
+                        {ticket.status === 'Confirmed' && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                        <span>{ticket.status}</span>
                       </span>
                     </div>
 
-                    {/* Image illustration */}
-                    <div className="relative h-24 md:h-28 w-full overflow-hidden">
-                      <img
-                        src={ticket.imagePath}
-                        alt={ticket.serviceType}
-                        className="w-full h-full object-cover"
-                        loading="lazy"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
-                    </div>
-                  </div>
+                    <h4 className="text-xs sm:text-sm font-black text-[#0B3528] leading-snug truncate">
+                      {ticket.serviceNumber || ticket.serviceType}
+                    </h4>
+                    <p className="text-[10.5px] text-[#556960] truncate">{ticket.serviceType}</p>
 
-                  {/* Perforation line & semi-circle cutouts (Visible on desktop/tablet) */}
-                  <div className="relative hidden md:flex flex-col justify-between items-center w-0 z-10">
-                    <div className="w-5 h-5 rounded-full bg-[#fbf8f2] -mt-2.5 -ml-2.5 border border-[#e2d7c5]" />
-                    <div className="h-full border-r-2 border-dashed border-[#d8cdbc] my-2" />
-                    <div className="w-5 h-5 rounded-full bg-[#fbf8f2] -mb-2.5 -ml-2.5 border border-[#e2d7c5]" />
-                  </div>
-
-                  {/* Center Journey Details */}
-                  <div className="flex-1 p-3.5 sm:p-4 flex flex-col justify-between space-y-2.5">
-                    {/* Top Row: Service header, PNR with copy, Confirmed badge */}
-                    <div className="flex items-center justify-between gap-2">
+                    {/* Route KMT -> MAS */}
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#e2d5bd]/50">
                       <div className="min-w-0">
-                        <span className="text-[11px] font-black text-gray-800 block truncate">
-                          {ticket.serviceType}
+                        <span className="text-sm sm:text-base font-black text-[#0B3528] font-mono leading-none block">
+                          {ticket.fromCode}
+                        </span>
+                        <span className="text-[9.5px] text-[#556960] truncate block max-w-[90px] sm:max-w-[140px]">
+                          {ticket.fromCity}
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {codeToCopy && (
-                          <button
-                            type="button"
-                            onClick={() => handleCopyCode(ticket.id, codeToCopy)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-700 text-[10px] font-mono font-bold transition-colors cursor-pointer"
-                            title="Click to copy code"
-                          >
-                            <span>
-                              {ticket.pnr ? `PNR: ${ticket.pnr}` : ticket.ticketNo ? `Ticket: ${ticket.ticketNo}` : ticket.bookingRef ? `Ref: ${ticket.bookingRef}` : `Pass: ${ticket.passNo}`}
-                            </span>
-                            {isCopied ? (
-                              <Check className="w-3 h-3 text-emerald-600 stroke-[3]" />
-                            ) : (
-                              <Copy className="w-3 h-3 text-gray-500" />
-                            )}
-                          </button>
+                      <div className="flex-1 flex items-center justify-center gap-1 px-1">
+                        <div className="h-px flex-1 bg-[#d4c4a8]" />
+                        {ticket.category === 'train' ? (
+                          <Train className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+                        ) : ticket.category === 'bus' ? (
+                          <Bus className="w-3.5 h-3.5 text-rose-700 shrink-0" />
+                        ) : ticket.category === 'flight' ? (
+                          <Plane className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        ) : (
+                          <ArrowRight className="w-3.5 h-3.5 text-[#0F5B44] shrink-0" />
                         )}
+                        <div className="h-px flex-1 bg-[#d4c4a8]" />
+                      </div>
 
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                            ticket.status === 'Confirmed'
-                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                              : ticket.status === 'Upcoming'
-                              ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                              : 'bg-gray-100 text-gray-700 border border-gray-200'
-                          }`}
-                        >
-                          {ticket.status === 'Confirmed' && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                          <span>{ticket.status}</span>
+                      <div className="text-right min-w-0">
+                        <span className="text-sm sm:text-base font-black text-[#0B3528] font-mono leading-none block">
+                          {ticket.toCode}
+                        </span>
+                        <span className="text-[9.5px] text-[#556960] truncate block max-w-[90px] sm:max-w-[140px]">
+                          {ticket.toCity}
                         </span>
                       </div>
-                    </div>
-
-                    {/* Service Title / Route Headline */}
-                    {ticket.serviceNumber && (
-                      <div className="flex items-center gap-2">
-                        {ticket.avatarPath ? (
-                          <div className="w-7 h-7 rounded-full overflow-hidden border border-amber-400 shrink-0 shadow-2xs">
-                            <img src={ticket.avatarPath} alt="Avatar" className="w-full h-full object-cover" />
-                          </div>
-                        ) : null}
-                        <h3 className="text-xs sm:text-sm font-black text-gray-900 tracking-tight">
-                          {ticket.serviceNumber}
-                        </h3>
-                      </div>
-                    )}
-
-                    {/* Route Details: From -> To */}
-                    {ticket.category !== 'darshan' ? (
-                      <div className="flex items-center justify-between gap-2 py-1 border-y border-gray-100">
-                        <div>
-                          <span className="text-base sm:text-lg font-black text-gray-900 font-mono leading-none">
-                            {ticket.fromCode}
-                          </span>
-                          <span className="text-[10px] text-gray-500 block truncate max-w-[120px] sm:max-w-[160px]">
-                            {ticket.fromCity}
-                          </span>
-                        </div>
-
-                        <div className="flex-1 flex flex-col items-center px-2">
-                          <div className="w-full flex items-center justify-center gap-1">
-                            <div className="h-0.5 flex-1 bg-gray-300"></div>
-                            {ticket.category === 'train' && <Train className="w-3.5 h-3.5 text-blue-700 shrink-0" />}
-                            {ticket.category === 'bus' && <Bus className="w-3.5 h-3.5 text-rose-700 shrink-0" />}
-                            {ticket.category === 'flight' && <Plane className="w-3.5 h-3.5 text-blue-600 shrink-0" />}
-                            <div className="h-0.5 flex-1 bg-gray-300"></div>
-                            <ArrowRight className="w-3 h-3 text-gray-400 shrink-0 -ml-1" />
-                          </div>
-                        </div>
-
-                        <div className="text-right">
-                          <span className="text-base sm:text-lg font-black text-gray-900 font-mono leading-none">
-                            {ticket.toCode}
-                          </span>
-                          <span className="text-[10px] text-gray-500 block truncate max-w-[120px] sm:max-w-[160px]">
-                            {ticket.toCity}
-                          </span>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="py-1 border-y border-gray-100 text-xs text-gray-700 space-y-0.5">
-                        <div className="flex items-center gap-1.5 font-bold text-gray-800">
-                          <MapPin className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                          <span>{ticket.fromCity} ➔ {ticket.toCity}</span>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Schedule & Specs details */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[10px] text-gray-600 pt-0.5">
-                      <div>
-                        <span className="font-bold text-gray-400 block uppercase text-[9px]">Travel Date</span>
-                        <span className="font-bold text-gray-800">{ticket.travelDate}</span>
-                      </div>
-                      <div>
-                        <span className="font-bold text-gray-400 block uppercase text-[9px]">Timing</span>
-                        <span className="font-bold text-gray-800">{ticket.departureTime || ticket.duration}</span>
-                      </div>
-                      <div className="col-span-2 sm:col-span-1">
-                        <span className="font-bold text-gray-400 block uppercase text-[9px]">
-                          {ticket.classType ? 'Class / Seat' : ticket.entryType ? 'Entry Type' : 'Details'}
-                        </span>
-                        <span className="font-bold text-gray-800 truncate block">
-                          {ticket.classType && ticket.seat
-                            ? `${ticket.classType} · ${ticket.seat}`
-                            : ticket.entryType
-                            ? `${ticket.entryType} ${ticket.fare ? `(${ticket.fare})` : ''}`
-                            : ticket.fare || 'Confirmed'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Action buttons row: Edit | Offline | View | Delete | Live Track */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openEditForm(ticket)}
-                          className="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-[10px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                        >
-                          <Edit className="w-3 h-3" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (onSaveOffline) onSaveOffline(ticket.id);
-                            showToast(`Pass ${ticket.serviceNumber || ticket.id} saved offline`);
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#0F5B44] text-[10px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                        >
-                          <Download className="w-3 h-3" />
-                          <span>Offline</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const origDoc = documents.find(d => d.id === ticket.id);
-                            if (origDoc) {
-                              const hasPdf = Boolean(origDoc.pdfBlob || origDoc.pdfUrl || origDoc.fileType?.includes('pdf'));
-                              const hasImg = Boolean(origDoc.imageBlob || origDoc.imageUrl || origDoc.fileType?.includes('image'));
-                              if (hasPdf && hasImg) {
-                                setChooserTicket(origDoc);
-                              } else {
-                                setTicketViewerMode(hasImg && !hasPdf ? 'image' : 'pdf');
-                                setViewingTicket(origDoc);
-                              }
-                            } else {
-                              setSelectedTicketId(ticket.id);
-                              setScreen('details');
-                            }
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                        >
-                          <Eye className="w-3 h-3" />
-                          <span>View</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={e => {
-                            e.stopPropagation();
-                            setTicketToDelete(ticket.id);
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[10px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                          title="Delete ticket"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          <span>Delete</span>
-                        </button>
-                        {ticket.category === 'train' && (
-                          <button
-                            type="button"
-                            onClick={() => setLiveTrackTicket(ticket)}
-                            className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                            title="Live Train Tracking"
-                          >
-                            <Radio className="w-3 h-3 text-amber-600" />
-                            <span>Live Track</span>
-                          </button>
-                        )}
-                      </div>
-
-                      {ticket.pnr && (
-                        <span className="text-[10px] font-mono font-bold text-gray-500">
-                          PNR: {ticket.pnr}
-                        </span>
-                      )}
                     </div>
                   </div>
+                </div>
+
+                {/* Date, Dep, Arr, Class, PNR */}
+                <div className="grid grid-cols-3 gap-1.5 text-[10px] text-[#556960] bg-white rounded-2xl p-2 border border-[#e2d5bd]/60">
+                  <div>
+                    <span className="text-gray-400 block text-[9px]">Date</span>
+                    <span className="font-bold text-[#0B3528]">{ticket.travelDate}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 block text-[9px]">Departure</span>
+                    <span className="font-bold text-[#0B3528]">{ticket.departureTime || 'Scheduled'}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 block text-[9px]">Arrival</span>
+                    <span className="font-bold text-[#0B3528]">{ticket.arrivalTime || ticket.duration || '—'}</span>
+                  </div>
+                  <div className="col-span-2 truncate">
+                    <span className="font-bold text-[#0B3528]">
+                      {ticket.classType}{ticket.seat ? ` · ${ticket.seat}` : ''}
+                    </span>
+                  </div>
+                  {codeToCopy && (
+                    <button
+                      type="button"
+                      onClick={() => handleCopyCode(ticket.id, codeToCopy)}
+                      className="inline-flex items-center justify-end gap-1 font-mono font-bold text-[#0B3528] hover:text-[#0F5B44] cursor-pointer truncate"
+                      title="Copy PNR / Reference"
+                    >
+                      <span className="truncate">PNR: {codeToCopy}</span>
+                      {isCopied ? <Check className="w-3 h-3 text-emerald-600 shrink-0" /> : <Copy className="w-3 h-3 shrink-0" />}
+                    </button>
+                  )}
+                </div>
+
+                {/* 5 Action Buttons: Edit | Offline | View | Delete | Live Track */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openEditForm(ticket)}
+                    className="flex-1 py-1.5 px-2.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-800 text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Edit className="w-3 h-3" />
+                    <span>Edit</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onSaveOffline) onSaveOffline(ticket.id);
+                      showToast(`Pass ${ticket.serviceNumber || ticket.id} saved offline`);
+                    }}
+                    className="flex-1 py-1.5 px-2.5 rounded-full bg-[#EAF7ED] hover:bg-[#d1f0da] text-[#0F5B44] text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Offline</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const origDoc = documents.find(d => d.id === ticket.id);
+                      if (origDoc) {
+                        const hasPdf = Boolean(origDoc.pdfBlob || origDoc.pdfUrl || origDoc.fileType?.includes('pdf'));
+                        const hasImg = Boolean(origDoc.imageBlob || origDoc.imageUrl || origDoc.fileType?.includes('image'));
+                        if (hasPdf && hasImg) {
+                          setChooserTicket(origDoc);
+                        } else {
+                          setTicketViewerMode(hasImg && !hasPdf ? 'image' : 'pdf');
+                          setViewingTicket(origDoc);
+                        }
+                      } else {
+                        setSelectedTicketId(ticket.id);
+                        setScreen('details');
+                      }
+                    }}
+                    className="flex-1 py-1.5 px-2.5 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Eye className="w-3 h-3" />
+                    <span>View</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={e => {
+                      e.stopPropagation();
+                      setTicketToDelete(ticket.id);
+                    }}
+                    className="flex-1 py-1.5 px-2.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Delete</span>
+                  </button>
+
+                  {ticket.category === 'train' && (
+                    <button
+                      type="button"
+                      onClick={() => setLiveTrackTicket(ticket)}
+                      className="flex-1 py-1.5 px-2.5 rounded-full bg-[#FEF3C7] hover:bg-amber-200 text-[#92400E] text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Radio className="w-3 h-3 text-[#D97706]" />
+                      <span>Live Track</span>
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -2218,71 +2505,206 @@ const PureTicketsViewInner: React.FC<TicketsViewProps> = ({
       </div>
 
       {/* ===================================================================== */}
-      {/* 5. QUICK ACTION CARDS (4 CARDS) */}
+      {/* 6. UPCOMING TICKETS SECTION                                           */}
       {/* ===================================================================== */}
-      <div className="px-4 pt-5">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          {/* Card 1: Add Ticket */}
+      {(() => {
+        const upcomingList = isolatedTickets.filter(
+          t => t.status === 'Upcoming' && !dayScopedTickets.some(d => d.id === t.id)
+        );
+        if (upcomingList.length === 0) return null;
+        return (
+          <div className="pt-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-[#0F5B44]" />
+                <h3 className="text-xs sm:text-sm font-black text-[#0B3528]">
+                  Upcoming Tickets ({upcomingList.length})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTravelDayIndex('all');
+                  setActiveFilter('all');
+                }}
+                className="text-[11px] font-bold text-[#0F5B44] hover:underline cursor-pointer"
+              >
+                View All →
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {upcomingList.slice(0, 3).map(up => (
+                <div
+                  key={`up-${up.id}`}
+                  onClick={() => {
+                    const origDoc = documents.find(d => d.id === up.id);
+                    if (origDoc) {
+                      setTicketViewerMode('pdf');
+                      setViewingTicket(origDoc);
+                    } else {
+                      setSelectedTicketId(up.id);
+                      setScreen('details');
+                    }
+                  }}
+                  className="bg-[#FFFDF9] rounded-2xl p-2.5 border border-[#e2d5bd] hover:border-[#0F5B44] flex items-center gap-3 cursor-pointer shadow-2xs"
+                >
+                  <img
+                    src={up.imagePath}
+                    alt={up.serviceType}
+                    className="w-16 h-14 rounded-xl object-cover shrink-0 border border-[#e2d5bd]/60"
+                  />
+                  <div className="flex-1 min-w-0 space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold text-[#D97706]">{up.categoryLabel}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-[#FEF3C7] text-[#92400E]">
+                        UPCOMING
+                      </span>
+                    </div>
+                    <p className="text-xs font-black text-[#0B3528] truncate">
+                      {up.serviceNumber || up.serviceType}
+                    </p>
+                    <p className="text-[10.5px] font-bold text-[#556960] truncate">
+                      {up.fromCode} → {up.toCode} • 📅 {up.travelDate} • Dep: {up.departureTime}
+                    </p>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ===================================================================== */}
+      {/* 7. 5 QUICK ACTION CARDS                                               */}
+      {/* ===================================================================== */}
+      <div className="pt-4 space-y-2">
+        <h3 className="text-xs sm:text-sm font-black text-[#0B3528] flex items-center gap-1.5">
+          <Sparkles className="w-4 h-4 text-[#D97706]" />
+          <span>Quick Actions</span>
+        </h3>
+
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
           <button
             type="button"
             onClick={() => openAddForm()}
-            className="p-3 rounded-2xl bg-white border border-[#e2d7c5] shadow-xs hover:border-[#0F5B44] hover:shadow-md transition-all text-left flex items-start gap-2.5 cursor-pointer group"
+            className="p-2.5 rounded-2xl bg-[#EAF7ED] hover:bg-[#d1f0da] border border-[#b7dfc2] text-center flex flex-col items-center justify-center cursor-pointer"
           >
-            <div className="w-8 h-8 rounded-xl bg-emerald-100 text-[#0F5B44] flex items-center justify-center shrink-0 group-hover:bg-[#0F5B44] group-hover:text-white transition-colors">
-              <Plus className="w-4 h-4 stroke-[3]" />
-            </div>
-            <div>
-              <h4 className="text-xs font-black text-gray-900 leading-tight">Add Ticket</h4>
-              <p className="text-[10px] text-gray-500 font-medium mt-0.5">Manually / Upload</p>
-            </div>
+            <Plus className="w-4 h-4 text-[#0F5B44] mb-1 stroke-[2.5]" />
+            <span className="text-[10.5px] font-black text-[#0B3528] leading-tight">Add Ticket</span>
+            <span className="text-[9px] text-[#556960] mt-0.5">Manually / Upload</span>
           </button>
 
-          {/* Card 2: Scan Ticket */}
           <button
             type="button"
             onClick={() => setShowScanModal(true)}
-            className="p-3 rounded-2xl bg-white border border-[#e2d7c5] shadow-xs hover:border-[#0F5B44] hover:shadow-md transition-all text-left flex items-start gap-2.5 cursor-pointer group"
+            className="p-2.5 rounded-2xl bg-[#e0f2fe] hover:bg-[#bae6fd] border border-sky-200 text-center flex flex-col items-center justify-center cursor-pointer"
           >
-            <div className="w-8 h-8 rounded-xl bg-teal-100 text-teal-800 flex items-center justify-center shrink-0 group-hover:bg-teal-700 group-hover:text-white transition-colors">
-              <Camera className="w-4 h-4" />
-            </div>
-            <div>
-              <h4 className="text-xs font-black text-gray-900 leading-tight">Scan Ticket</h4>
-              <p className="text-[10px] text-gray-500 font-medium mt-0.5">QR / Barcode</p>
-            </div>
+            <Camera className="w-4 h-4 text-[#0284c7] mb-1" />
+            <span className="text-[10.5px] font-black text-[#0B3528] leading-tight">Scan Ticket</span>
+            <span className="text-[9px] text-[#556960] mt-0.5">QR / Barcode</span>
           </button>
 
-          {/* Card 3: Book Ticket */}
           <button
             type="button"
             onClick={() => setShowBookModal(true)}
-            className="p-3 rounded-2xl bg-white border border-[#e2d7c5] shadow-xs hover:border-[#0F5B44] hover:shadow-md transition-all text-left flex items-start gap-2.5 cursor-pointer group"
+            className="p-2.5 rounded-2xl bg-[#ede9fe] hover:bg-[#ddd6fe] border border-purple-200 text-center flex flex-col items-center justify-center cursor-pointer"
           >
-            <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-800 flex items-center justify-center shrink-0 group-hover:bg-blue-700 group-hover:text-white transition-colors">
-              <Calendar className="w-4 h-4" />
-            </div>
-            <div>
-              <h4 className="text-xs font-black text-gray-900 leading-tight">Book Ticket</h4>
-              <p className="text-[10px] text-gray-500 font-medium mt-0.5">Train • Bus • Flight</p>
-            </div>
+            <Calendar className="w-4 h-4 text-[#7c3aed] mb-1" />
+            <span className="text-[10.5px] font-black text-[#0B3528] leading-tight">Book Ticket</span>
+            <span className="text-[9px] text-[#556960] mt-0.5">Train • Bus • Flight</span>
           </button>
 
-          {/* Card 4: Set Reminder */}
           <button
             type="button"
             onClick={() => setShowReminderModal(true)}
-            className="p-3 rounded-2xl bg-white border border-[#e2d7c5] shadow-xs hover:border-[#0F5B44] hover:shadow-md transition-all text-left flex items-start gap-2.5 cursor-pointer group"
+            className="p-2.5 rounded-2xl bg-[#fef3c7] hover:bg-[#fde68a] border border-amber-200 text-center flex flex-col items-center justify-center cursor-pointer"
           >
-            <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 group-hover:bg-amber-700 group-hover:text-white transition-colors">
-              <Bell className="w-4 h-4" />
-            </div>
-            <div>
-              <h4 className="text-xs font-black text-gray-900 leading-tight">Set Reminder</h4>
-              <p className="text-[10px] text-gray-500 font-medium mt-0.5">Before Departure</p>
-            </div>
+            <Bell className="w-4 h-4 text-[#D97706] mb-1" />
+            <span className="text-[10.5px] font-black text-[#0B3528] leading-tight">Set Reminder</span>
+            <span className="text-[9px] text-[#556960] mt-0.5">Before Departure</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowTravelReportModal(true)}
+            className="p-2.5 rounded-2xl bg-[#EAF7ED] hover:bg-[#d1f0da] border border-[#b7dfc2] text-center flex flex-col items-center justify-center cursor-pointer col-span-2 sm:col-span-1"
+          >
+            <BarChart3 className="w-4 h-4 text-[#167946] mb-1" />
+            <span className="text-[10.5px] font-black text-[#0B3528] leading-tight">Travel Report</span>
+            <span className="text-[9px] text-[#556960] mt-0.5">Tickets &amp; Schedule</span>
           </button>
         </div>
       </div>
+
+      {/* Travel Report Modal */}
+      {showTravelReportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl bg-white border border-[#e2d5bd] p-5 shadow-2xl space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-[#0B3528] flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-[#0F5B44]" />
+                <span>Travel Report · {activeTripTitle}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowTravelReportModal(false)}
+                className="w-7 h-7 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="bg-[#FFFDF9] p-2.5 rounded-xl border border-[#e2d5bd]">
+                <span className="text-[10px] text-[#556960] block">Total Tickets</span>
+                <span className="font-black text-[#0B3528]">{statCounts.total}</span>
+              </div>
+              <div className="bg-[#EAF7ED] p-2.5 rounded-xl border border-[#b7dfc2]">
+                <span className="text-[10px] text-[#556960] block">Confirmed / Upcoming</span>
+                <span className="font-black text-[#0F5B44]">{statCounts.confirmed} / {statCounts.upcoming}</span>
+              </div>
+              <div className="bg-[#FEF3C7] p-2.5 rounded-xl border border-amber-200 col-span-2">
+                <span className="text-[10px] text-[#92400E] block">Total Travel Cost</span>
+                <span className="font-black text-[#0B3528]">₹{statCounts.totalCost.toLocaleString('en-IN')}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const csvRows = [
+                  ['Service', 'Type', 'From', 'To', 'Date', 'Departure', 'Status', 'PNR'],
+                  ...isolatedTickets.map(t => [
+                    t.serviceNumber || t.serviceType,
+                    t.categoryLabel,
+                    t.fromCity,
+                    t.toCity,
+                    t.travelDate,
+                    t.departureTime || '',
+                    t.status,
+                    t.pnr || '',
+                  ]),
+                ];
+                const csv = csvRows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'nikdhara-travel-report.csv';
+                a.click();
+                URL.revokeObjectURL(url);
+                setShowTravelReportModal(false);
+                showToast('Travel report exported');
+              }}
+              className="w-full py-2.5 rounded-full bg-[#0F5B44] text-white text-xs font-bold cursor-pointer"
+            >
+              Download Travel Report (CSV)
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ===================================================================== */}
       {/* MODALS */}

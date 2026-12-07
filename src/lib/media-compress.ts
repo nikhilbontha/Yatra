@@ -1,3 +1,5 @@
+import { safeParseJson } from './safe-json';
+
 export type CompressionQuality = 'saver' | 'balanced' | 'high';
 
 export interface CompressedMediaResult {
@@ -286,7 +288,7 @@ export async function uploadOriginalMediaToServer(
           if (timer) clearTimeout(timer);
         }
         if (!res.ok) return null;
-        const json = await res.json();
+        const json = await safeParseJson<any>(res);
         if (json?.url) {
           finalResult = { url: json.url, sizeBytes: json.sizeBytes || file.size };
         }
@@ -314,7 +316,7 @@ export async function uploadOriginalMediaToServer(
       if (timer) clearTimeout(timer);
     }
     if (!res.ok) return null;
-    const json = await res.json();
+    const json = await safeParseJson<any>(res);
     if (json?.url) {
       return { url: json.url, sizeBytes: json.sizeBytes || file.size };
     }

@@ -37,6 +37,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { CloudRowCounts } from '@/lib/sync';
+import { getActiveQuestionnaireSync } from '@/lib/auth';
+import { getPersonalizedTheme } from '@/lib/india-themes';
 
 interface HomeViewProps {
   trip: Trip;
@@ -262,9 +264,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return days.slice(0, 3);
   }, [days]);
 
+  const userQuestionnaire = getActiveQuestionnaireSync();
+  const personalizedTheme = userQuestionnaire ? getPersonalizedTheme(userQuestionnaire) : null;
+
   return (
     <div className="space-y-4 sm:space-y-6 pb-6">
-      {/* 1. HERO TEMPLE BANNER (3D Tactile Sacred Showcase with Ambient Glow & Animated Glass Accents) */}
+      {/* 1. HERO BANNER (Adapts dynamically to user's selected India region or defaults to v1.0 Sacred Temple) */}
       <div
         onClick={() => {
           onNavigateToTab('itinerary');
@@ -276,8 +281,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       >
         {/* Background Image with Smooth 3D Ken Burns Zoom */}
         <img
-          src="/images/temple-hero.jpg"
-          alt="Pilgrimage Temple at Golden Hour"
+          src={personalizedTheme ? personalizedTheme.heroCover : '/images/temple-hero.jpg'}
+          alt={personalizedTheme ? personalizedTheme.label : 'Pilgrimage Temple at Golden Hour'}
           className="w-full h-full object-cover transform scale-100 group-hover:scale-108 transition-transform duration-1000 ease-out filter brightness-[1.02]"
         />
 
@@ -293,7 +298,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
             </span>
             <span className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-amber-200">
-              Sacred Jyotirlinga Circuit
+              {personalizedTheme ? personalizedTheme.label : 'Sacred Jyotirlinga Circuit'}
             </span>
             <span className="text-[10px] sm:text-xs font-bold text-gray-200 hidden sm:inline">
               · 19 Days

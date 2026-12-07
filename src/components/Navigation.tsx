@@ -12,6 +12,7 @@ import {
   BedDouble,
   Wallet,
   Ticket,
+  MapPin,
 } from 'lucide-react';
 
 export type NavTab =
@@ -27,6 +28,7 @@ export type NavTab =
 
 export type MoreSubTab =
   | 'trips'
+  | 'map'
   | 'places'
   | 'accommodation'
   | 'transport'
@@ -216,6 +218,7 @@ export const Navigation: React.FC<NavigationProps> = ({
 
   const moreSubItems = [
     { id: 'trips' as MoreSubTab, label: 'My Sacred Trips', icon: Layers },
+    { id: 'map' as MoreSubTab, label: 'Map & Route', icon: MapPin },
     { id: 'places' as MoreSubTab, label: 'Places & Temples', icon: Compass },
     { id: 'accommodation' as MoreSubTab, label: 'Stays & Hotels', icon: BedDouble },
     { id: 'transport' as MoreSubTab, label: 'Transit & Tickets', icon: Train },

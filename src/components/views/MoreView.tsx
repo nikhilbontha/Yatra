@@ -12,6 +12,7 @@ import {
 } from '@/types/trip';
 import { MoreSubTab } from '@/components/Navigation';
 import { PlacesView, PlacesScreen } from '@/components/views/PlacesView';
+import { MapRouteView } from '@/components/views/MapRouteView';
 import { ChecklistsView } from '@/components/views/ChecklistsView';
 import { TripMemoriesView } from '@/components/views/TripMemoriesView';
 import { SettingsCloudView } from '@/components/views/SettingsCloudView';
@@ -166,6 +167,24 @@ export const MoreView: React.FC<MoreViewProps> = ({
           onCreateTrip={onCreateTrip || (() => {})}
           onEditTrip={onEditTrip || (() => {})}
           onDeleteTrip={onDeleteTrip}
+        />
+      )}
+
+      {/* SUB-VIEW 0B: MAP & ROUTE */}
+      {activeSubTab === 'map' && (
+        <MapRouteView
+          trip={trip}
+          days={days}
+          places={places}
+          transportLegs={transportLegs}
+          accommodations={accommodations}
+          onSavePlace={onSavePlace}
+          onDeletePlace={onDeletePlace}
+          onOpenTripSwitcher={onOpenTripSwitcher}
+          onViewItinerary={() => onSelectDayIndex?.(0)}
+          onOpenTicketModule={() => onSubTabChange('transport')}
+          onOpenStayModule={() => onSubTabChange('accommodation')}
+          onBack={onBack}
         />
       )}
 

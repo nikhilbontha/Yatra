@@ -15,6 +15,12 @@ import {
   YatraBackupFile,
 } from '@/types/trip';
 import {
+  DEFAULT_USER_ID,
+  getActiveUserId,
+  getTripsForUser,
+  scopeStorageKey,
+} from './user-isolation';
+import {
   INITIAL_TRIP,
   INITIAL_DAYS,
   INITIAL_CHECKLIST,
@@ -39,6 +45,7 @@ import {
   CONFIRMED_CHECKLIST_ITEMS,
   getConfirmedChecklistItems,
 } from './itinerary-data';
+import { resolveTripCoverImage } from './destination-image-engine';
 import {
   TAMIL_NADU_2026_TRIP_ID,
   TAMIL_NADU_2026_TRIP,
@@ -2204,14 +2211,35 @@ export async function ensureJune2026TripSeeded(): Promise<void> {
   await db.meta.put({ key: 'yatra_seed_june26_v1', value: 'true', updatedAt: new Date().toISOString() });
 }
 
+export function createEmptyUserTripPlaceholder(userId: string): Trip {
+  return {
+    id: '',
+    userId,
+    title: 'No Active Trip Yet',
+    origin: '',
+    destination: '',
+    startDate: '',
+    endDate: '',
+    totalBudget: 0,
+    emergencyReserve: 0,
+    openingCash: 0,
+    notes: '',
+    isActive: false,
+    createdAt: '',
+    updatedAt: '',
+  };
+}
+
 export async function initializeDatabase(): Promise<Trip> {
+  const activeUid = getActiveUserId();
   const existingTrips = await db.trips.toArray();
-  // 1. Ensure the canonical Jyotirlinga trip always exists in db.trips
+  // 1. Ensure the canonical Jyotirlinga trip exists in db.trips for DEFAULT_USER_ID (v1.0)
   let jyotirlingaTrip = existingTrips.find(t => t.id === CONFIRMED_TRIP_ID);
-  if (!jyotirlingaTrip) {
+  if (!jyotirlingaTrip && activeUid === DEFAULT_USER_ID) {
     jyotirlingaTrip = {
       id: CONFIRMED_TRIP_ID,
       ...CONFIRMED_PILGRIMAGE_TRIP,
+      userId: DEFAULT_USER_ID,
       title: '2026 Jyotirlinga Yatra',
       status: 'completed',
       coverImage: '/images/flow/card1-photo.jpg',
@@ -2220,7 +2248,7 @@ export async function initializeDatabase(): Promise<Trip> {
       placesCount: 0,
     };
     await db.trips.put(jyotirlingaTrip);
-  } else {
+  } else if (jyotirlingaTrip && activeUid === DEFAULT_USER_ID) {
     let needsSave = false;
     if (!jyotirlingaTrip.title || jyotirlingaTrip.title === 'Complete Jyotirlinga Pilgrimage' || jyotirlingaTrip.title === 'Jyotirlinga & Sacred Temples Pilgrimage' || jyotirlingaTrip.title === 'Confirmed Jyotirlinga Yatra') {
       jyotirlingaTrip.title = '2026 Jyotirlinga Yatra';
@@ -2337,37 +2365,49 @@ export async function initializeDatabase(): Promise<Trip> {
     await db.meta.put({ key: 'yatra_clean_jyotirlinga_dup_v1', value: 'true', updatedAt: new Date().toISOString() });
   }
 
-  // Preserve ONLY the 2026 Jyotirlinga Yatra Itinerary
-  await ensureConfirmedItinerary(CONFIRMED_TRIP_ID);
+  // Preserve v1.0 seed trips ONLY for DEFAULT_USER_ID so authenticated v2 users never inherit them
+  if (activeUid === DEFAULT_USER_ID) {
+    await ensureConfirmedItinerary(CONFIRMED_TRIP_ID);
+    await ensureTamilNadu2026TripSeeded();
+    await ensureJune2026TripSeeded();
+    await cleanPersistedPrototypeRecords(CONFIRMED_TRIP_ID);
+  }
 
-  // Seed Tamil Nadu Temple Yatra 2026 (idempotent, non-destructive)
-  await ensureTamilNadu2026TripSeeded();
+  // 2. Resolve which trip is active for the current user
+  const userTrips = getTripsForUser(await db.trips.toArray(), activeUid);
+  if (activeUid !== DEFAULT_USER_ID) {
+    const userActiveId = await getActiveTripId();
+    const userActive =
+      (userActiveId ? userTrips.find(t => t.id === userActiveId) : undefined) ||
+      userTrips.find(t => t.isActive) ||
+      userTrips[0];
+    if (userActive) {
+      await setActiveTripId(userActive.id);
+      return userActive;
+    }
+    return createEmptyUserTripPlaceholder(activeUid);
+  }
 
-  // Seed June 2026 North & East India Pilgrimage (idempotent, non-destructive)
-  await ensureJune2026TripSeeded();
-
-  // Perform non-destructive surgical cleanup of prototype records for Jyotirlinga
-  await cleanPersistedPrototypeRecords(CONFIRMED_TRIP_ID);
-
-  // 2. Resolve which trip is active
   let targetActiveId: string | null = null;
   if (typeof window !== 'undefined') {
     try {
-      targetActiveId = localStorage.getItem('yatra_active_trip_id');
+      targetActiveId = localStorage.getItem(scopeStorageKey('yatra_active_trip_id', activeUid));
     } catch { }
   }
   if (!targetActiveId) {
-    const metaActive = await db.meta.get('activeTripId');
+    const metaActive = await db.meta.get(scopeStorageKey('activeTripId', activeUid));
     targetActiveId = metaActive?.value || null;
   }
 
-  let activeTrip = targetActiveId ? await db.trips.get(targetActiveId) : null;
+  let activeTrip = targetActiveId ? userTrips.find(t => t.id === targetActiveId) || null : null;
   if (!activeTrip) {
-    activeTrip = existingTrips.find(t => t.isActive) || jyotirlingaTrip;
+    activeTrip = userTrips.find(t => t.isActive) || jyotirlingaTrip || userTrips[0];
   }
 
-  await setActiveTripId(activeTrip.id);
-  return activeTrip;
+  if (activeTrip?.id) {
+    await setActiveTripId(activeTrip.id);
+  }
+  return activeTrip || createEmptyUserTripPlaceholder(activeUid);
 }
 
 /**
@@ -2375,12 +2415,15 @@ export async function initializeDatabase(): Promise<Trip> {
  */
 
 export async function getAllTrips(): Promise<Trip[]> {
-  const trips = await db.trips.toArray();
-  // Ensure Jyotirlinga trip is always included if database was just created
-  if (trips.length === 0) {
+  const uid = getActiveUserId();
+  const allTrips = await db.trips.toArray();
+  const trips = getTripsForUser(allTrips, uid);
+  // Ensure Jyotirlinga trip is always included if database was just created for default personal user
+  if (trips.length === 0 && uid === DEFAULT_USER_ID && allTrips.length === 0) {
     const jTrip: Trip = {
       id: CONFIRMED_TRIP_ID,
       ...CONFIRMED_PILGRIMAGE_TRIP,
+      userId: DEFAULT_USER_ID,
       status: 'active',
     };
     await db.trips.put(jTrip);
@@ -2395,31 +2438,38 @@ export async function getAllTrips(): Promise<Trip[]> {
 }
 
 export async function getActiveTripId(): Promise<string> {
+  const uid = getActiveUserId();
+  const lsKey = scopeStorageKey('yatra_active_trip_id', uid);
+  const metaKey = scopeStorageKey('activeTripId', uid);
   if (typeof window !== 'undefined') {
     try {
-      const saved = localStorage.getItem('yatra_active_trip_id');
+      const saved = localStorage.getItem(lsKey);
       if (saved) return saved;
     } catch { }
   }
-  const meta = await db.meta.get('activeTripId');
+  const meta = await db.meta.get(metaKey);
   if (meta?.value) return meta.value;
-  const allTrips = await db.trips.toArray();
-  const active = allTrips.find(t => t.isActive) || allTrips[0];
-  return active?.id || CONFIRMED_TRIP_ID;
+  const userTrips = getTripsForUser(await db.trips.toArray(), uid);
+  const active = userTrips.find(t => t.isActive) || userTrips[0];
+  return active?.id || (uid === DEFAULT_USER_ID ? CONFIRMED_TRIP_ID : '');
 }
 
 export async function setActiveTripId(tripId: string): Promise<void> {
+  const uid = getActiveUserId();
+  const lsKey = scopeStorageKey('yatra_active_trip_id', uid);
+  const persistedKey = scopeStorageKey('yatra_persisted_trip', uid);
+  const metaKey = scopeStorageKey('activeTripId', uid);
   const now = new Date().toISOString();
   await db.transaction('rw', [db.trips, db.meta], async () => {
-    const trips = await db.trips.toArray();
-    for (const t of trips) {
+    const userTrips = getTripsForUser(await db.trips.toArray(), uid);
+    for (const t of userTrips) {
       const shouldBeActive = t.id === tripId;
       if (t.isActive !== shouldBeActive) {
         await db.trips.update(t.id, { isActive: shouldBeActive, updatedAt: now });
       }
     }
     await db.meta.put({
-      key: 'activeTripId',
+      key: metaKey,
       value: tripId,
       updatedAt: now,
     });
@@ -2427,10 +2477,10 @@ export async function setActiveTripId(tripId: string): Promise<void> {
 
   if (typeof window !== 'undefined') {
     try {
-      localStorage.setItem('yatra_active_trip_id', tripId);
+      localStorage.setItem(lsKey, tripId);
       const tripObj = await db.trips.get(tripId);
       if (tripObj) {
-        localStorage.setItem('yatra_persisted_trip', JSON.stringify(tripObj));
+        localStorage.setItem(persistedKey, JSON.stringify(tripObj));
       }
     } catch { }
   }
@@ -2472,6 +2522,16 @@ export interface CreateCustomTripParams {
   tripType?: string;
   tags?: string[];
   status?: TripLifecycleStatus;
+  selectedDestinations?: Array<{
+    id: string;
+    name: string;
+    state: string;
+    district: string;
+    category: string;
+    coordinates: { lat: number; lng: number };
+  }>;
+  wizardMeta?: Record<string, unknown>;
+  generateAiItinerary?: boolean;
 }
 
 export async function createCustomTrip(params: CreateCustomTripParams): Promise<Trip> {
@@ -2493,7 +2553,13 @@ export async function createCustomTrip(params: CreateCustomTripParams): Promise<
     travelStyle: params.travelStyle || 'Solo, budget-friendly pilgrimage',
     notes: params.notes || '',
     description: params.description || '',
-    coverImage: params.coverImage || '/images/places/tn-srirangam-ranganathaswamy.jpg',
+    coverImage:
+      params.coverImage ||
+      resolveTripCoverImage({
+        title: params.title,
+        destination: params.destination,
+        origin: params.origin,
+      }),
     tripSource: params.tripSource || 'yatra',
     tripType: params.tripType || 'Pilgrimage',
     tags: params.tags || ['Pilgrimage', 'Sacred Yatra'],
@@ -2503,20 +2569,31 @@ export async function createCustomTrip(params: CreateCustomTripParams): Promise<
     updatedAt: now,
   };
 
-  // Generate blank itinerary days for the trip
+  // Generate itinerary days for the trip (using selected destinations if provided)
   const days: ItineraryDay[] = [];
+  const destList = params.selectedDestinations || [];
   for (let i = 1; i <= numDays; i++) {
     const dayDate = addDaysToDateString(params.startDate, i - 1);
+    const assignedDest =
+      destList.length > 0
+        ? destList[Math.min(destList.length - 1, Math.floor(((i - 1) / Math.max(1, numDays)) * destList.length))]
+        : null;
     let dayTitle = `Day ${i}`;
     let location = params.origin;
-    if (i === 1) {
+    if (assignedDest && params.generateAiItinerary !== false) {
+      dayTitle =
+        i === 1
+          ? `Day 1 · ${params.origin} → ${assignedDest.name}`
+          : `Day ${i} · Explore ${assignedDest.name}`;
+      location = assignedDest.name;
+    } else if (i === 1) {
       dayTitle = `Day 1 · ${params.origin} Departure`;
       location = params.origin;
     } else if (i === numDays) {
       dayTitle = `Day ${i} · ${params.destination} Arrival`;
       location = params.destination;
     } else {
-      dayTitle = `Day ${i} · Transit & Darshan`;
+      dayTitle = `Day ${i} · Transit & Exploration`;
       location = `${params.origin} → ${params.destination}`;
     }
 
@@ -2527,7 +2604,7 @@ export async function createCustomTrip(params: CreateCustomTripParams): Promise<
       date: dayDate,
       title: dayTitle,
       location,
-      themeType: 'Temple',
+      themeType: (params.tripType || '').toLowerCase() === 'pilgrimage' ? 'Temple' : 'Sightseeing',
       status: 'Planned',
       planningStatus: 'Estimated',
       tasks: [],
@@ -2536,7 +2613,23 @@ export async function createCustomTrip(params: CreateCustomTripParams): Promise<
     });
   }
 
-  await db.transaction('rw', [db.trips, db.itineraryDays, db.meta, db.syncQueue], async () => {
+  const placeRecords: Place[] = destList.map((d, idx) => ({
+    id: generateUUID(),
+    tripId: newTripId,
+    name: d.name,
+    placeType: (d.category || '').toLowerCase().includes('temple') ? 'Temple' : 'Other',
+    city: d.district || d.state,
+    state: d.state,
+    notes: `Canonical ID: ${d.id} • Order #${idx + 1} • ${d.category}`,
+    visitedStatus: 'Planned',
+    needsVerification: false,
+    lat: d.coordinates?.lat,
+    lng: d.coordinates?.lng,
+    createdAt: now,
+    updatedAt: now,
+  }));
+
+  await db.transaction('rw', [db.trips, db.itineraryDays, db.places, db.meta, db.syncQueue], async () => {
     // Deactivate previous active trips
     const existing = await db.trips.toArray();
     for (const t of existing) {
@@ -2546,6 +2639,16 @@ export async function createCustomTrip(params: CreateCustomTripParams): Promise<
     }
     await db.trips.put(newTrip);
     await db.itineraryDays.bulkPut(days);
+    if (placeRecords.length > 0) {
+      await db.places.bulkPut(placeRecords);
+    }
+    if (params.wizardMeta) {
+      await db.meta.put({
+        key: `trip_wizard_meta:${newTripId}`,
+        value: params.wizardMeta,
+        updatedAt: now,
+      });
+    }
     await db.meta.put({
       key: 'activeTripId',
       value: newTripId,
@@ -2937,11 +3040,32 @@ export async function deleteSyncQueueItem(id: string): Promise<void> {
  * Fetch all data for the active trip with robust fallback to prevent empty views
  */
 export async function getFullTripData(tripId: string) {
-  let trip = await db.trips.get(tripId);
-  const allTrips = await db.trips.toArray();
+  const activeUid = getActiveUserId();
+  const allTrips = getTripsForUser(await db.trips.toArray(), activeUid);
+  let trip = tripId ? allTrips.find(t => t.id === tripId) : undefined;
   if (!trip) {
-    trip = allTrips.find(t => t.isActive) || allTrips.find(t => t.id === CONFIRMED_TRIP_ID) || allTrips[0] || INITIAL_TRIP;
-    tripId = trip.id;
+    if (activeUid !== DEFAULT_USER_ID) {
+      trip = allTrips.find(t => t.isActive) || allTrips[0];
+      if (!trip) {
+        return {
+          trip: createEmptyUserTripPlaceholder(activeUid),
+          days: [],
+          items: [],
+          expenses: [],
+          bookings: [],
+          documents: [],
+          transportLegs: [],
+          accommodations: [],
+          places: [],
+          checklists: [],
+          notes: [],
+        };
+      }
+      tripId = trip.id;
+    } else {
+      trip = allTrips.find(t => t.isActive) || allTrips.find(t => t.id === CONFIRMED_TRIP_ID) || allTrips[0] || INITIAL_TRIP;
+      tripId = trip.id;
+    }
   }
 
   const isConfirmedTrip = tripId === CONFIRMED_TRIP_ID;

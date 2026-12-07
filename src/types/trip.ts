@@ -144,6 +144,7 @@ export interface Trip {
   tripSource?: 'yatra' | 'manual';
   tripType?: string;
   isArchived?: boolean;
+  isSaved?: boolean;
   isActive: boolean;
   status?: TripLifecycleStatus;
   coverImage?: string;

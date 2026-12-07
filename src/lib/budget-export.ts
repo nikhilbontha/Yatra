@@ -208,3 +208,5 @@ export async function downloadOrShareFile(
 
   return 'downloaded';
 }
+
+export const downloadBlobCrossPlatform = downloadOrShareFile;

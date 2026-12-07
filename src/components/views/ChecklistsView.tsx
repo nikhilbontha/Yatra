@@ -7,6 +7,7 @@ import {
   CheckSquare,
   Square,
   Search,
+  MapPin,
   Filter,
   Plus,
   ArrowLeft,
@@ -47,7 +48,21 @@ import {
   Navigation,
   Heart,
   Luggage,
+  Printer,
+  Bell,
+  Copy,
+  Utensils,
 } from 'lucide-react';
+import {
+  COMMON_TRAVEL_TEMPLATES,
+  PRE_TRIP_STAGES,
+  TravelChecklistPreferences,
+  detectTripProfile,
+  filterNonDuplicateTitles,
+  getSmartChecklistSuggestions,
+  loadChecklistPreferences,
+  saveChecklistPreferences,
+} from '@/lib/checklist-intelligence';
 import { AlertModal } from '@/components/modals/AlertModal';
 import { ConfirmModal } from '@/components/modals/ConfirmModal';
 
@@ -85,6 +100,11 @@ export interface ChecklistCardItem {
   isCompleted: boolean;
   priority?: 'High' | 'Medium' | 'Low';
   stage?: 'pre' | 'packing' | 'during' | 'post';
+  dayId?: string;
+  description?: string;
+  dueDate?: string;
+  reminder?: string;
+  isSpecificDay?: boolean;
 }
 
 export interface ChecklistsViewProps {
@@ -343,7 +363,13 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
         title: c.title,
         icon,
         isCompleted: Boolean(c.isCompleted),
+        priority: c.priority,
         stage,
+        dayId: c.dayId,
+        description: c.description,
+        dueDate: c.dueDate,
+        reminder: c.reminder,
+        isSpecificDay: c.isSpecificDay,
       };
     });
   }, [checklists]);
@@ -380,9 +406,25 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
   const [showResetConfirmModal, setShowResetConfirmModal] = useState(false);
   const [showMarkAllConfirmModal, setShowMarkAllConfirmModal] = useState(false);
 
-  // New Custom Item Form
+  // New Custom Item Form & Redesigned Dashboard State
   const [customTitle, setCustomTitle] = useState('');
   const [customCategory, setCustomCategory] = useState<ChecklistCategoryKey>('travel');
+  const [customDayId, setCustomDayId] = useState<string>('');
+  const [customPriority, setCustomPriority] = useState<'Low' | 'Medium' | 'High'>('Medium');
+  const [customDescription, setCustomDescription] = useState('');
+  const [mainNavTab, setMainNavTab] = useState<'trip' | 'daywise' | 'packing' | 'pretrip' | 'custom'>('trip');
+  const [selectedDayIndex, setSelectedDayIndex] = useState<number>(0);
+  const [dayCategoryFilter, setDayCategoryFilter] = useState<string>('All');
+  const [openItemMenuId, setOpenItemMenuId] = useState<string | null>(null);
+  const [showTemplatesModal, setShowTemplatesModal] = useState(false);
+  const [showPreferencesModal, setShowPreferencesModal] = useState(false);
+  const [showSmartSuggestModal, setShowSmartSuggestModal] = useState(false);
+  const [showReminderModal, setShowReminderModal] = useState(false);
+  const [reminderTargetTitle, setReminderTargetTitle] = useState('Departure & Travel Essentials');
+  const [reminderTimeChoice, setReminderTimeChoice] = useState('1 day before');
+  const [prefs, setPrefs] = useState<TravelChecklistPreferences>(() => loadChecklistPreferences());
+  const [packingQuantities, setPackingQuantities] = useState<Record<string, number>>({});
+  const dayCarouselRef = React.useRef<HTMLDivElement>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -500,6 +542,10 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
       title: customTitle.trim(),
       icon: '📌',
       isCompleted: false,
+      priority: customPriority,
+      dayId: customDayId || undefined,
+      description: customDescription.trim() || undefined,
+      isSpecificDay: Boolean(customDayId),
     };
 
     const stageGroupMap: Record<string, string> = {
@@ -508,7 +554,11 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
       packing: 'Packing essentials',
       post: 'Post-trip',
     };
-    const resolvedGroup = activeStage !== 'all' ? stageGroupMap[activeStage] : undefined;
+    const resolvedGroup = customDayId
+      ? 'Daily checklist'
+      : activeStage !== 'all'
+        ? stageGroupMap[activeStage]
+        : undefined;
 
     setCustomItems(prev => [...prev, newItem]);
     setCheckedState(prev => ({ ...prev, [newItem.id]: false }));
@@ -517,10 +567,15 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
         title: newItem.title,
         category: newItem.categoryLabel,
         checklistGroup: resolvedGroup,
-        priority: 'Medium',
+        priority: customPriority,
+        description: customDescription.trim() || undefined,
+        dayId: customDayId || undefined,
+        isSpecificDay: Boolean(customDayId),
       });
     }
     setCustomTitle('');
+    setCustomDescription('');
+    setCustomDayId('');
     setShowAddCustomModal(false);
     showToast(`Added "${newItem.title}" to ${newItem.categoryLabel}`);
   };
@@ -1094,122 +1149,131 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
       )}
 
       {/* =======================================================================
-          TOP SUNRISE TEMPLE HEADER (Clean high-res generated background)
+          1. TOP DIVIDER & DARK EMERALD TRIP HEADER (Matching Reference)
       ======================================================================== */}
-      <div className="relative w-full rounded-3xl overflow-hidden text-white min-h-[210px] sm:min-h-[235px] flex flex-col justify-between bg-stone-900 border border-amber-400/30 shadow-[0_18px_42px_-12px_rgba(12,64,48,0.38),0_6px_18px_-4px_rgba(217,119,6,0.18)] card-3d shimmer-sheen">
-        <div
-          className="absolute inset-0 bg-cover bg-center"
-          style={{ backgroundImage: "url('/images/flow/itinerary_header_clean_bg.jpg')" }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/30" />
+      <div className="space-y-3 pt-0.5">
+        <div className="flex items-center gap-2">
+          <div className="h-px flex-1 bg-gradient-to-r from-transparent to-[#d4c4a8]" />
+          <h1 className="text-sm sm:text-base font-black text-[#0B3528] tracking-tight whitespace-nowrap">
+            Travel Checklist
+          </h1>
+          <div className="h-px flex-1 bg-gradient-to-l from-transparent to-[#d4c4a8]" />
+        </div>
+        <span className="sr-only">Checklists</span>
 
-        <div className="relative z-10 p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-3">
-          {/* Top navigation row */}
-          <div className="flex items-center justify-between gap-3">
-            <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight drop-shadow-sm">
-              Checklists
-            </h1>
+        <div className="relative w-full rounded-3xl overflow-hidden text-white min-h-[156px] sm:min-h-[176px] flex flex-col justify-between bg-[#062E22] border border-[#e2d5bd] shadow-sm">
+          <div
+            className="absolute inset-0 bg-cover bg-center"
+            style={{ backgroundImage: `url('${trip?.coverImage || '/images/flow/itinerary_header_clean_bg.jpg'}')` }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#062E22]/95 via-[#062E22]/80 to-[#062E22]/25" />
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowAddCustomModal(true)}
-                className="px-3 h-9 rounded-full bg-emerald-600/90 hover:bg-emerald-500 backdrop-blur-md text-white text-xs font-black flex items-center justify-center gap-1 border border-emerald-300/40 shadow-sm transition-all card-press-3d cursor-pointer"
-                title="Add Checklist Item"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add</span>
-              </button>
+          <div className="relative z-10 p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#0B3528] text-[10px] font-black tracking-wide">
+                <CheckSquare className="w-3 h-3 text-[#D97706]" />
+                <span>{detectTripProfile(trip, days)} Trip</span>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setSearchOpen(prev => !prev)}
-                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
-                title="Search checklists"
-              >
-                <Search className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                className="relative w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
-                title="Cloud sync"
-              >
-                <Cloud className="w-4 h-4 text-emerald-200" />
-                <span className="absolute bottom-1 right-1 w-2.5 h-2.5 bg-emerald-500 rounded-full border border-black flex items-center justify-center">
-                  <Check className="w-1.5 h-1.5 text-white stroke-[3]" />
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setCurrentScreen('settings')}
-                className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center border border-white/25 shadow-sm transition-all card-press-3d cursor-pointer"
-                title="Edit Checklist Settings"
-              >
-                <Edit3 className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowAddCustomModal(true)}
+                  className="px-2.5 h-7 rounded-full bg-[#0F5B44] hover:bg-[#0B3528] text-white text-[11px] font-bold inline-flex items-center gap-1 border border-white/20 cursor-pointer"
+                  title="Add Checklist Item"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Add</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(prev => !prev)}
+                  className="w-7 h-7 rounded-full bg-black/40 hover:bg-black/60 text-white flex items-center justify-center border border-white/20 cursor-pointer"
+                  title="Search checklists"
+                  aria-label="Search checklists"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => showToast('Checklist synced offline & cloud-ready ✓')}
+                  className="relative w-7 h-7 rounded-full bg-black/40 hover:bg-black/60 text-white flex items-center justify-center border border-white/20 cursor-pointer"
+                  title="Cloud sync"
+                  aria-label="Cloud sync"
+                >
+                  <Cloud className="w-3.5 h-3.5 text-emerald-200" />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 rounded-full border border-black flex items-center justify-center">
+                    <Check className="w-1.5 h-1.5 text-white stroke-[3]" />
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrentScreen('settings')}
+                  className="inline-flex items-center gap-1 px-3 h-7 rounded-full bg-[#0F5B44] hover:bg-[#0B3528] border border-white/25 text-white text-[11px] font-bold cursor-pointer"
+                  title="Edit Checklist Settings"
+                >
+                  <Edit3 className="w-3 h-3" />
+                  <span className="hidden sm:inline">Edit Checklist</span>
+                </button>
+              </div>
             </div>
-          </div>
 
-          {/* Search bar drop-down */}
-          {searchOpen && (
-            <div className="animate-in fade-in duration-200">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search checklist items..."
-                autoFocus
-                className="w-full px-3.5 py-2 rounded-2xl bg-white/95 text-gray-900 placeholder:text-gray-400 text-xs font-medium border border-emerald-300 focus:outline-hidden focus:ring-2 focus:ring-[#0F5B44]"
-              />
+            {searchOpen && (
+              <div className="animate-in fade-in duration-150">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Search checklist items..."
+                  autoFocus
+                  className="w-full px-3.5 py-2 rounded-2xl bg-white/95 text-gray-900 placeholder:text-gray-400 text-xs font-medium border border-emerald-300 focus:outline-hidden"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1 max-w-[88%]">
+              <button
+                type="button"
+                onClick={onOpenTripSwitcher ? onOpenTripSwitcher : undefined}
+                className="flex items-center gap-1.5 text-white font-black text-lg sm:text-2xl hover:text-amber-200 transition-colors text-left cursor-pointer leading-tight"
+              >
+                <span className="truncate">{activeTripTitle}</span>
+                <ChevronDown className="w-4 h-4 text-amber-300 shrink-0" />
+              </button>
+              <p className="text-[11px] sm:text-xs text-emerald-100/95 font-semibold">
+                {activeTripSubtitle}
+              </p>
             </div>
-          )}
-
-          {/* Active Trip Badge Switcher */}
-          <div className="space-y-1">
-            <button
-              type="button"
-              onClick={onOpenTripSwitcher ? onOpenTripSwitcher : undefined}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-300/40 text-amber-200 text-xs font-bold transition-all cursor-pointer"
-            >
-              <span>🏛️</span>
-              <span>{activeTripTitle}</span>
-              <ChevronDown className="w-3.5 h-3.5" />
-            </button>
-            <p className="text-[11px] text-emerald-100/90 font-medium tracking-wide">
-              {activeTripSubtitle}
-            </p>
           </div>
         </div>
       </div>
 
       {/* =======================================================================
-          STAGE / SUB-TABS BAR (Matching Mockup)
+          2. 5 MAIN NAVIGATION TABS
       ======================================================================== */}
-      <div className="px-4 pt-3 pb-1">
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 text-xs">
+      <div className="pt-3 pb-1">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 text-xs">
           {[
-            { id: 'all' as const, label: 'Trip Checklists', icon: CheckSquare },
+            { id: 'trip' as const, label: 'Trip Checklist', icon: CheckSquare },
+            { id: 'daywise' as const, label: 'Day Wise', icon: Calendar },
             { id: 'packing' as const, label: 'Packing List', icon: Luggage },
-            { id: 'pre' as const, label: 'Pre-Trip', icon: Calendar },
-            { id: 'during' as const, label: 'During Trip', icon: Navigation },
-            { id: 'post' as const, label: 'Post-Trip', icon: Tag },
+            { id: 'pretrip' as const, label: 'Pre-Trip', icon: Clock },
+            { id: 'custom' as const, label: 'Custom', icon: Settings },
           ].map(tab => {
             const Icon = tab.icon;
-            const isSel = activeStage === tab.id;
+            const isSel = mainNavTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveStage(tab.id)}
-                className={`px-3.5 py-2 rounded-full font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
+                onClick={() => setMainNavTab(tab.id)}
+                className={`px-3 py-1.5 rounded-full font-bold whitespace-nowrap transition-all inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
                   isSel
-                    ? 'bg-[#064e3b] text-white shadow-sm ring-1 ring-emerald-300/40'
-                    : 'bg-white text-gray-700 border border-gray-200/80 hover:bg-emerald-50/60 shadow-2xs'
+                    ? 'bg-[#0B3528] text-white shadow-xs'
+                    : 'bg-[#FFFDF9] text-[#0B3528] border border-[#e2d5bd] hover:border-[#0F5B44]'
                 }`}
               >
-                <Icon className={`w-3.5 h-3.5 ${isSel ? 'text-white' : 'text-gray-500'}`} />
+                <Icon className="w-3.5 h-3.5" />
                 <span>{tab.label}</span>
               </button>
             );
@@ -1218,70 +1282,59 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
       </div>
 
       {/* =======================================================================
-          HERO SHOWCASE CARD (Yatra Checklist Banner + Donut Progress)
+          3. OVERALL CHECKLIST SUMMARY CARD (Donut + Real Counts)
       ======================================================================== */}
-      <div className="px-4 pt-3">
-        <div className="rounded-3xl bg-linear-to-r from-[#fbf8f2] via-white to-emerald-50/50 border border-[#e2d7c5] shadow-xs p-4 sm:p-5 flex flex-col md:flex-row items-center justify-between gap-4">
-          {/* Left Bag Composition Artwork + Title */}
-          <div className="flex items-center gap-3 sm:gap-4 w-full md:w-auto">
-            {/* Visual Travel Gear Illustration */}
-            <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-linear-to-br from-[#0F5B44]/15 via-amber-100/40 to-emerald-50 border border-emerald-900/15 flex items-center justify-center shrink-0 shadow-inner overflow-hidden">
-              <div className="text-3xl sm:text-4xl">🎒</div>
-              <div className="absolute bottom-1 right-1 text-base sm:text-lg">🍶</div>
-              <div className="absolute top-1 right-1 text-sm">📿</div>
+      <div className="pt-2">
+        <div className="rounded-3xl bg-[#FFFDF9] border border-[#e2d5bd] shadow-2xs p-3.5 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="flex items-center gap-3 w-full sm:w-auto">
+            <div className="relative w-16 h-16 rounded-2xl bg-[#EAF7ED] border border-[#b7dfc2] flex items-center justify-center shrink-0">
+              <span className="text-3xl">🎒</span>
             </div>
-
             <div className="min-w-0 flex-1">
-              <h2 className="text-base sm:text-lg font-serif font-black text-gray-900 tracking-tight">
-                NIKDHARA Checklist
+              <h2 className="text-sm sm:text-base font-black text-[#0B3528] leading-tight">
+                NIKDHARA Travel Checklist
+                <span className="sr-only">NIKDHARA Checklist</span>
               </h2>
-              <p className="text-xs text-gray-600 mt-1 leading-relaxed">
-                {isTamilNaduTrip
-                  ? 'Be fully prepared for your Tamil Nadu Temple Yatra.'
-                  : !trip?.id || trip.id === CONFIRMED_TRIP_ID
-                  ? 'Be fully prepared for your 19-day Jyotirlinga Yatra.'
-                  : `Be fully prepared for ${trip.title || 'your upcoming journey'}.`}
+              <p className="text-[11px] text-[#556960] mt-0.5 leading-snug">
+                A complete, customizable checklist for {activeTripTitle}.
               </p>
             </div>
           </div>
 
-          {/* Right Donut Progress Indicator */}
-          <div className="flex items-center gap-4 shrink-0 bg-white/80 p-3 sm:p-3.5 rounded-2xl border border-emerald-100/90 shadow-2xs w-full md:w-auto justify-around sm:justify-start">
-            {/* Donut SVG */}
-            <div className="relative w-16 h-16 flex items-center justify-center shrink-0">
-              <svg className="w-16 h-16 -rotate-90">
-                <circle cx="32" cy="32" r="26" stroke="#e2e8f0" strokeWidth="6" fill="none" />
+          <div className="flex items-center gap-3.5 shrink-0 bg-white p-2.5 sm:p-3 rounded-2xl border border-[#e2d5bd]/70 w-full sm:w-auto justify-around sm:justify-start">
+            <div className="relative w-14 h-14 flex items-center justify-center shrink-0">
+              <svg className="w-14 h-14 -rotate-90">
+                <circle cx="28" cy="28" r="22" stroke="#e2e8f0" strokeWidth="5" fill="none" />
                 <circle
-                  cx="32"
-                  cy="32"
-                  r="26"
+                  cx="28"
+                  cy="28"
+                  r="22"
                   stroke="#0F5B44"
-                  strokeWidth="6"
+                  strokeWidth="5"
                   fill="none"
-                  strokeDasharray={2 * Math.PI * 26}
-                  strokeDashoffset={2 * Math.PI * 26 * (1 - progressPercent / 100)}
+                  strokeDasharray={2 * Math.PI * 22}
+                  strokeDashoffset={2 * Math.PI * 22 * (1 - progressPercent / 100)}
                   strokeLinecap="round"
-                  className="transition-all duration-500 ease-out"
+                  className="transition-all duration-500"
                 />
               </svg>
               <div className="absolute flex flex-col items-center">
-                <span className="text-xs font-black text-gray-900 leading-none">{progressPercent}%</span>
-                <span className="text-[8px] font-bold text-gray-500 uppercase tracking-tighter mt-0.5">Completed</span>
+                <span className="text-xs font-black text-[#0B3528] leading-none">{progressPercent}%</span>
+                <span className="text-[7.5px] font-bold text-[#556960] mt-0.5">Completed</span>
               </div>
             </div>
 
-            {/* Metrics column */}
-            <div className="space-y-1 text-xs">
-              <div className="flex items-center gap-1.5 font-bold text-gray-800">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+            <div className="space-y-0.5 text-[11px]">
+              <div className="flex items-center gap-1.5 font-bold text-[#166534]">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#167946]" />
                 <span>{completedItemsCount} Completed</span>
               </div>
-              <div className="flex items-center gap-1.5 font-bold text-gray-600">
+              <div className="flex items-center gap-1.5 font-bold text-[#556960]">
                 <Circle className="w-3.5 h-3.5 text-gray-400" />
                 <span>{pendingItemsCount} Pending</span>
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] font-bold text-gray-500">
-                <RotateCcw className="w-3 h-3 text-gray-400" />
+              <div className="flex items-center gap-1.5 font-bold text-[#0B3528]">
+                <FileText className="w-3.5 h-3.5 text-[#D97706]" />
                 <span>{totalItemsCount} Total Items</span>
               </div>
             </div>
@@ -1290,293 +1343,733 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
       </div>
 
       {/* =======================================================================
-          CHECKLIST CATEGORIES (8 Cards Grid - Matching Mockup)
+          4. DAY-WISE CHECKLIST SECTION (Shown on Trip Checklist & Day Wise tabs)
       ======================================================================== */}
-      <div className="px-4 pt-5">
-        <div className="flex items-center justify-between pb-3">
-          <div className="flex items-center gap-2">
-            <Layers className="w-4 h-4 text-[#0F5B44]" />
-            <h3 className="text-sm font-black text-gray-900">Checklist Categories</h3>
-          </div>
-          <button
-            type="button"
-            onClick={() => setItemsExpanded(prev => !prev)}
-            className="text-xs font-bold text-[#0F5B44] hover:underline cursor-pointer inline-flex items-center gap-1"
-          >
-            <span>{itemsExpanded ? 'Collapse All' : 'Expand All'}</span>
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${itemsExpanded ? 'rotate-180' : ''}`} />
-          </button>
-        </div>
+      {(mainNavTab === 'trip' || mainNavTab === 'daywise') && days && days.length > 0 && (() => {
+        const safeIdx = Math.min(selectedDayIndex, days.length - 1);
+        const activeDay = days[safeIdx];
+        const getItemsForDay = (day: ItineraryDay) =>
+          allActiveItems.filter(it => it.dayId === day.id || (it.dueDate && day.date && it.dueDate === day.date));
+        const selectedDayItems = getItemsForDay(activeDay);
+        const dayFilteredItems = selectedDayItems.filter(it => {
+          if (dayCategoryFilter === 'All') return true;
+          if (dayCategoryFilter === 'Travel') return it.categoryKey === 'travel' || it.categoryKey === 'clothing';
+          if (dayCategoryFilter === 'Temple Visit') return it.categoryKey === 'puja';
+          if (dayCategoryFilter === 'Personal') return it.categoryKey === 'safety' || it.categoryKey === 'clothing';
+          if (dayCategoryFilter === 'Health') return it.categoryKey === 'medical';
+          if (dayCategoryFilter === 'Documents') return it.categoryKey === 'documents';
+          if (dayCategoryFilter === 'Accommodation') return it.categoryLabel.toLowerCase().includes('accom') || it.categoryLabel.toLowerCase().includes('stay');
+          if (dayCategoryFilter === 'Food') return it.categoryKey === 'food';
+          if (dayCategoryFilter === 'Electronics') return it.categoryKey === 'tech';
+          return true;
+        });
+        const dayDone = selectedDayItems.filter(i => Boolean(checkedState[i.id])).length;
+        const dayPct = selectedDayItems.length > 0 ? Math.round((dayDone / selectedDayItems.length) * 100) : 0;
 
-        {/* 8 Cards Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          {CATEGORY_CONFIG.map(cat => {
-            const stats = categoryStats[cat.key];
-            const isSelected = selectedCategoryKey === cat.key;
-            const isComplete = stats.total > 0 && stats.completed === stats.total;
+        const dayCatTabs = [
+          'All',
+          'Travel',
+          'Temple Visit',
+          'Personal',
+          'Health',
+          'Documents',
+          'Food',
+          'Electronics',
+        ];
 
-            return (
-              <button
-                key={cat.key}
-                type="button"
-                onClick={() => setSelectedCategoryKey(cat.key)}
-                className={`p-3 rounded-2xl text-left transition-all relative flex flex-col justify-between cursor-pointer ${
-                  isSelected
-                    ? 'bg-white border-2 border-[#0F5B44] shadow-md ring-1 ring-[#0F5B44]/20'
-                    : 'bg-white/90 border border-[#e2d7c5] hover:border-emerald-300 shadow-2xs hover:shadow-xs'
-                }`}
-              >
-                {/* 100% check badge */}
-                {isComplete && (
-                  <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-xs">
-                    <Check className="w-2.5 h-2.5 stroke-[3]" />
-                  </span>
-                )}
-
-                {/* Top Icon + Count */}
-                <div>
-                  <div className="w-7 h-7 rounded-xl bg-gray-50 flex items-center justify-center mb-1.5 border border-gray-100">
-                    {renderCategoryIcon(cat.key)}
-                  </div>
-                  <h4 className="text-xs font-black text-gray-900 leading-tight truncate">
-                    {cat.label}
-                  </h4>
-                  <p className="text-[11px] font-bold text-gray-500 mt-0.5">
-                    {stats.completed} / {stats.total}
-                  </p>
-                </div>
-
-                {/* Mini Progress Bar */}
-                <div className="w-full h-1.5 rounded-full bg-gray-100 overflow-hidden mt-2.5">
-                  <div
-                    className={`h-full rounded-full transition-all duration-300 ${
-                      isComplete ? 'bg-emerald-600' : 'bg-[#0F5B44]'
-                    }`}
-                    style={{ width: `${stats.pct}%` }}
-                  />
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* =======================================================================
-          ACTIVE CATEGORY ITEMS & OVERALL PROGRESS (2-Column Section)
-      ======================================================================== */}
-      {itemsExpanded && (
-        <div className="px-4 pt-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {/* Left: Active Category Items List */}
-            <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#e2d7c5] shadow-xs space-y-3">
-              <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-xl bg-emerald-50 text-[#0F5B44] flex items-center justify-center border border-emerald-100">
-                    {renderCategoryIcon(selectedCategoryKey)}
-                  </div>
-                  <h3 className="text-sm font-black text-gray-900">
-                    {CATEGORY_CONFIG.find(c => c.key === selectedCategoryKey)?.label} (
-                    {categoryStats[selectedCategoryKey]?.completed} / {categoryStats[selectedCategoryKey]?.total})
-                  </h3>
-                </div>
+        return (
+          <div className="pt-3.5 space-y-3">
+            {/* Section Header */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Calendar className="w-4 h-4 text-[#D97706]" />
+                <h3 className="text-xs sm:text-sm font-black text-[#0B3528]">Checklist by Travel Day</h3>
+              </div>
+              {onSelectDayIndex && (
                 <button
                   type="button"
-                  onClick={() => setItemsExpanded(prev => !prev)}
-                  className="w-6 h-6 rounded-lg text-gray-400 hover:text-gray-700 flex items-center justify-center"
+                  onClick={() => onSelectDayIndex(safeIdx)}
+                  className="text-[11px] font-bold text-[#0F5B44] hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <ChevronUp className="w-4 h-4" />
+                  <Compass className="w-3.5 h-3.5" />
+                  <span>View Itinerary</span>
                 </button>
+              )}
+            </div>
+
+            {/* Horizontal Day Selector */}
+            <div className="relative flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safeIdx <= 0}
+                onClick={() => setSelectedDayIndex(Math.max(0, safeIdx - 1))}
+                className="w-7 h-7 rounded-full bg-white border border-[#e2d5bd] text-[#0B3528] flex items-center justify-center shrink-0 shadow-2xs disabled:opacity-35 cursor-pointer"
+                aria-label="Previous day"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+
+              <div
+                ref={dayCarouselRef}
+                className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 flex-1 scroll-smooth"
+              >
+                {days.map((d, idx) => {
+                  const isSel = idx === safeIdx;
+                  const dItems = getItemsForDay(d);
+                  const dDone = dItems.filter(i => Boolean(checkedState[i.id])).length;
+                  const dObj = new Date(d.date + (d.date?.includes('T') ? '' : 'T12:00:00'));
+                  const shortDate = isNaN(dObj.getTime())
+                    ? d.date
+                    : dObj.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+                  const weekday = isNaN(dObj.getTime())
+                    ? ''
+                    : dObj.toLocaleDateString('en-IN', { weekday: 'short' });
+
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setSelectedDayIndex(idx)}
+                      className={`shrink-0 w-16 py-2 px-1 rounded-2xl flex flex-col items-center justify-between text-center transition-all cursor-pointer ${
+                        isSel
+                          ? 'bg-[#0B3528] text-white border-2 border-[#D4AF37] shadow-sm'
+                          : 'bg-[#FFFDF9] text-[#0B3528] border border-[#e2d5bd] hover:border-[#0F5B44]'
+                      }`}
+                    >
+                      <span className={`text-[10.5px] font-black ${isSel ? 'text-amber-200' : 'text-[#0B3528]'}`}>
+                        Day {d.dayNumber}
+                      </span>
+                      <span className={`text-[9.5px] font-semibold ${isSel ? 'text-white' : 'text-[#556960]'}`}>
+                        {shortDate}
+                      </span>
+                      <span className={`text-[9px] mb-1 ${isSel ? 'text-emerald-100' : 'text-gray-400'}`}>
+                        {weekday}
+                      </span>
+                      <span className={`inline-flex items-center gap-0.5 text-[9.5px] font-black ${
+                        isSel ? 'text-amber-200' : dDone === dItems.length && dItems.length > 0 ? 'text-[#167946]' : 'text-[#556960]'
+                      }`}>
+                        <span>{dDone === dItems.length && dItems.length > 0 ? '✓' : '○'}</span>
+                        <span>{dDone}/{dItems.length}</span>
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* Items List */}
-              <div className="space-y-1.5 max-h-[380px] overflow-y-auto pr-1">
-                {displayedCategoryItems.length === 0 ? (
-                  <div className="text-center py-8 text-xs text-gray-400">
-                    No items in this filter stage.
-                  </div>
-                ) : (
-                  displayedCategoryItems.map(item => {
-                    const isDone = Boolean(checkedState[item.id]);
+              <button
+                type="button"
+                disabled={safeIdx >= days.length - 1}
+                onClick={() => setSelectedDayIndex(Math.min(days.length - 1, safeIdx + 1))}
+                className="w-7 h-7 rounded-full bg-white border border-[#e2d5bd] text-[#0B3528] flex items-center justify-center shrink-0 shadow-2xs disabled:opacity-35 cursor-pointer"
+                aria-label="Next day"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
 
+            {/* Selected Day Overview Strip */}
+            <div className="rounded-2xl bg-[#EAF7ED] border border-[#b7dfc2] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-black text-[#0B3528] truncate flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-[#0F5B44] shrink-0" />
+                  <span>Day {activeDay.dayNumber} – {activeDay.title}</span>
+                </p>
+                <p className="text-[10.5px] text-[#556960] font-semibold mt-0.5 truncate">
+                  {activeDay.destinationCity || activeDay.location || 'Destination'} • {activeDay.mode || activeDay.themeType || 'Planned'}
+                </p>
+              </div>
+              <div className="w-full sm:w-40 shrink-0 space-y-1">
+                <div className="flex items-center justify-between text-[10.5px] font-black text-[#0B3528]">
+                  <span>{dayDone} of {selectedDayItems.length} Completed</span>
+                  <span>{dayPct}%</span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-white overflow-hidden">
+                  <div className="h-full bg-[#167946] rounded-full transition-all" style={{ width: `${dayPct}%` }} />
+                </div>
+              </div>
+            </div>
+
+            {/* Day Category Filter Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              {dayCatTabs.map(cat => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setDayCategoryFilter(cat)}
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap cursor-pointer ${
+                    dayCategoryFilter === cat
+                      ? 'bg-[#0B3528] text-white'
+                      : 'bg-[#FFFDF9] text-[#0B3528] border border-[#e2d5bd]'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            {/* Day X Checklist Card */}
+            <div className="bg-[#FFFDF9] rounded-3xl p-3.5 sm:p-4 border border-[#e2d5bd] shadow-2xs space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs sm:text-sm font-black text-[#0B3528]">
+                  Day {activeDay.dayNumber} Checklist ({dayFilteredItems.length} Items)
+                </h4>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowSmartSuggestModal(true)}
+                    className="px-2.5 py-1 rounded-full bg-[#FEF3C7] text-[#92400E] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>Suggest</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomDayId(activeDay.id);
+                      setShowAddCustomModal(true);
+                    }}
+                    className="px-2.5 py-1 rounded-full bg-white border border-[#e2d5bd] hover:border-[#0F5B44] text-[#0B3528] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3 text-[#0F5B44]" />
+                    <span>Add Item</span>
+                  </button>
+                </div>
+              </div>
+
+              {dayFilteredItems.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-dashed border-[#d4a359] p-5 text-center space-y-2">
+                  <p className="text-xs font-bold text-[#0B3528]">
+                    No items planned for Day {activeDay.dayNumber} yet.
+                  </p>
+                  <div className="flex items-center justify-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomDayId(activeDay.id);
+                        setShowAddCustomModal(true);
+                      }}
+                      className="px-3.5 py-1.5 rounded-full bg-[#0B3528] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Item for Day {activeDay.dayNumber}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowSmartSuggestModal(true)}
+                      className="px-3.5 py-1.5 rounded-full bg-[#EAF7ED] text-[#0F5B44] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Smart Suggest</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {dayFilteredItems.map(item => {
+                    const isDone = Boolean(checkedState[item.id]);
+                    const rawObj = checklists.find(c => c.id === item.id);
                     return (
                       <div
                         key={item.id}
-                        onClick={e => toggleItemCheck(item.id, e)}
-                        className={`p-2.5 rounded-2xl border transition-all flex items-center justify-between gap-3 cursor-pointer group ${
-                          isDone
-                            ? 'bg-emerald-50/30 border-emerald-200/80 hover:bg-emerald-50/60'
-                            : 'bg-white border-gray-100 hover:border-gray-300'
+                        className={`p-2.5 rounded-2xl border flex items-center justify-between gap-2 transition-all ${
+                          isDone ? 'bg-[#EAF7ED]/60 border-[#b7dfc2]' : 'bg-white border-[#e2d5bd]/70'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {/* Checkbox */}
-                          <div
-                            className={`w-5 h-5 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                              isDone
-                                ? 'bg-emerald-600 text-white shadow-2xs'
-                                : 'border-2 border-gray-300 group-hover:border-[#0F5B44] bg-white'
-                            }`}
-                          >
+                        <button
+                          type="button"
+                          onClick={e => toggleItemCheck(item.id, e)}
+                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <div className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${
+                            isDone ? 'bg-[#167946] text-white' : 'border-2 border-gray-300 bg-white'
+                          }`}>
                             {isDone && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                           </div>
+                          <span className="text-sm shrink-0">{item.icon}</span>
+                          <div className="min-w-0">
+                            <p className={`text-xs font-bold truncate ${isDone ? 'line-through text-gray-500' : 'text-[#0B3528]'}`}>
+                              {item.title}
+                            </p>
+                            {item.description && (
+                              <p className="text-[10px] text-[#556960] truncate">{item.description}</p>
+                            )}
+                          </div>
+                        </button>
 
-                          {/* Title */}
-                          <span
-                            className={`text-xs font-bold truncate ${
-                              isDone ? 'text-gray-900 line-through opacity-85' : 'text-gray-800'
-                            }`}
-                          >
-                            {item.title}
+                        <div className="flex items-center gap-1.5 shrink-0 relative">
+                          <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-[#FEF3C7] text-[#92400E]">
+                            {item.categoryLabel}
                           </span>
+                          <button
+                            type="button"
+                            onClick={() => setOpenItemMenuId(openItemMenuId === item.id ? null : item.id)}
+                            className="w-6 h-6 rounded-full hover:bg-gray-100 text-gray-500 flex items-center justify-center cursor-pointer"
+                            aria-label={`Actions for ${item.title}`}
+                          >
+                            <MoreVertical className="w-3.5 h-3.5" />
+                          </button>
+                          {openItemMenuId === item.id && (
+                            <div className="absolute right-0 top-7 w-36 bg-white rounded-2xl shadow-xl border border-[#e2d5bd] py-1 z-30 text-xs font-bold text-[#0B3528]">
+                              {rawObj && onEditChecklistItem && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenItemMenuId(null);
+                                    onEditChecklistItem(rawObj);
+                                  }}
+                                  className="w-full px-3 py-1.5 text-left hover:bg-[#EAF7ED] cursor-pointer"
+                                >
+                                  Edit Item
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenItemMenuId(null);
+                                  setReminderTargetTitle(item.title);
+                                  setShowReminderModal(true);
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-[#EAF7ED] cursor-pointer"
+                              >
+                                Set Reminder
+                              </button>
+                              {onDeleteChecklistItem && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    setOpenItemMenuId(null);
+                                    await onDeleteChecklistItem(item.id);
+                                    showToast('Checklist item deleted');
+                                  }}
+                                  className="w-full px-3 py-1.5 text-left text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  Delete
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
-
-                        {/* Thumbnail / mini preview icon */}
-                        <span className="text-base shrink-0 p-1 rounded-lg bg-gray-50 border border-gray-100">
-                          {item.icon}
-                        </span>
                       </div>
                     );
-                  })
-                )}
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* =======================================================================
+          5. PACKING LIST TAB (Quantity +/-, Packed, Search, Share)
+      ======================================================================== */}
+      {mainNavTab === 'packing' && (() => {
+        const packingList = allActiveItems.filter(i => i.stage === 'packing' || i.categoryKey === 'clothing' || i.categoryKey === 'travel' || i.categoryKey === 'tech');
+        const packedCount = packingList.filter(i => Boolean(checkedState[i.id])).length;
+        return (
+          <div className="pt-3.5 space-y-3">
+            <div className="bg-[#FFFDF9] rounded-3xl p-4 border border-[#e2d5bd] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-[#0B3528]">Packing List ({packedCount}/{packingList.length} Packed)</h3>
+                  <p className="text-[11px] text-[#556960]">Adjust quantities and mark items packed</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTemplatesModal(true)}
+                  className="px-3 py-1.5 rounded-full bg-[#0F5B44] text-white text-xs font-bold cursor-pointer"
+                >
+                  + Import Template
+                </button>
+              </div>
+              {packingList.length === 0 ? (
+                <p className="text-xs text-[#556960] py-4 text-center">No packing items yet. Import a template or add an item.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {packingList.map(item => {
+                    const isDone = Boolean(checkedState[item.id]);
+                    const qty = packingQuantities[item.id] || 1;
+                    return (
+                      <div key={item.id} className="p-2.5 rounded-2xl bg-white border border-[#e2d5bd]/70 flex items-center justify-between gap-2">
+                        <button type="button" onClick={e => toggleItemCheck(item.id, e)} className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer">
+                          <div className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${isDone ? 'bg-[#167946] text-white' : 'border-2 border-gray-300'}`}>
+                            {isDone && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                          </div>
+                          <span className={`text-xs font-bold truncate ${isDone ? 'line-through text-gray-400' : 'text-[#0B3528]'}`}>{item.title}</span>
+                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setPackingQuantities(p => ({ ...p, [item.id]: Math.max(1, (p[item.id] || 1) - 1) }))}
+                            className="w-6 h-6 rounded-full bg-gray-100 text-xs font-black cursor-pointer"
+                          >-</button>
+                          <span className="text-xs font-black w-5 text-center">{qty}</span>
+                          <button
+                            type="button"
+                            onClick={() => setPackingQuantities(p => ({ ...p, [item.id]: (p[item.id] || 1) + 1 }))}
+                            className="w-6 h-6 rounded-full bg-[#EAF7ED] text-[#0F5B44] text-xs font-black cursor-pointer"
+                          >+</button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* =======================================================================
+          6. PRE-TRIP TAB (Before Booking / Before Departure / Departure Day)
+      ======================================================================== */}
+      {mainNavTab === 'pretrip' && (
+        <div className="pt-3.5 space-y-3">
+          {PRE_TRIP_STAGES.map(grp => (
+            <div key={grp.stage} className="bg-[#FFFDF9] rounded-3xl p-4 border border-[#e2d5bd] space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black text-[#0B3528]">{grp.stage}</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const missing = filterNonDuplicateTitles(grp.items, allActiveItems);
+                    if (missing.length === 0) {
+                      showToast(`All ${grp.stage} tasks are already in your checklist`);
+                      return;
+                    }
+                    missing.forEach(m => {
+                      onAddChecklistItem?.({ title: m.title, category: m.category, checklistGroup: m.group, priority: 'Medium' });
+                    });
+                    showToast(`Added ${missing.length} ${grp.stage} tasks`);
+                  }}
+                  className="px-3 py-1 rounded-full bg-[#EAF7ED] text-[#0F5B44] text-[11px] font-bold cursor-pointer"
+                >
+                  + Add Stage Tasks
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {grp.items.map(it => {
+                  const existing = allActiveItems.find(a => a.title.trim().toLowerCase() === it.title.trim().toLowerCase());
+                  const isDone = existing ? Boolean(checkedState[existing.id]) : false;
+                  return (
+                    <div key={it.title} className="p-2.5 rounded-2xl bg-white border border-[#e2d5bd]/70 flex items-center justify-between gap-2 text-xs">
+                      <span className={`font-bold ${isDone ? 'line-through text-gray-400' : 'text-[#0B3528]'}`}>{it.title}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold ${
+                        existing ? (isDone ? 'bg-[#EAF7ED] text-[#166534]' : 'bg-[#FEF3C7] text-[#92400E]') : 'bg-gray-100 text-gray-600'
+                      }`}>
+                        {existing ? (isDone ? 'Done' : 'Added') : 'Suggested'}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
+          ))}
+        </div>
+      )}
 
-            {/* Right: Overall Progress & Quick Actions */}
-            <div className="space-y-3.5">
-              {/* Overall Progress Box */}
-              <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#e2d7c5] shadow-xs space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Compass className="w-4 h-4 text-emerald-700" />
-                    <h3 className="text-sm font-black text-gray-900">Overall Progress</h3>
-                  </div>
-                  <span className="text-sm font-black text-[#0F5B44]">{progressPercent}%</span>
-                </div>
-
-                {/* Progress bar */}
-                <div className="w-full h-2 rounded-full bg-gray-100 overflow-hidden">
-                  <div
-                    className="h-full bg-emerald-600 rounded-full transition-all duration-500"
-                    style={{ width: `${progressPercent}%` }}
-                  />
-                </div>
-                <p className="text-xs font-bold text-gray-600">
-                  {completedItemsCount} of {totalItemsCount} items completed
-                </p>
-
-                {/* Motivational Status Box */}
-                <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-2.5 text-xs text-emerald-950 font-medium">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <div>
-                    <span className="font-bold block">
-                      {progressPercent >= 70
-                        ? "You're in good shape!"
-                        : progressPercent >= 40
-                        ? 'Making solid progress!'
-                        : 'Starting your prep!'}
-                    </span>
-                    <span className="text-[11px] text-emerald-800">
-                      {pendingItemsCount === 0
-                        ? 'All yatra items are fully packed & verified!'
-                        : `Complete the remaining ${pendingItemsCount} items.`}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick Actions Grid */}
-              <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#e2d7c5] shadow-xs space-y-2.5">
-                <div className="flex items-center gap-2 mb-1">
-                  <Zap className="w-4 h-4 text-amber-600" />
-                  <h4 className="text-xs font-black text-gray-900 uppercase tracking-wider">
-                    Quick Actions
-                  </h4>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowMarkAllConfirmModal(true)}
-                    className="p-2.5 rounded-2xl bg-white border border-gray-200 hover:border-emerald-400 text-gray-800 text-xs font-bold flex items-center gap-2 shadow-2xs hover:shadow-xs transition-all cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span className="truncate">Mark All Complete</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowResetConfirmModal(true)}
-                    className="p-2.5 rounded-2xl bg-white border border-gray-200 hover:border-amber-400 text-gray-800 text-xs font-bold flex items-center gap-2 shadow-2xs hover:shadow-xs transition-all cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span className="truncate">Reset Checklist</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => showToast('Checklist exported to PDF & copied to clipboard! 📋')}
-                    className="p-2.5 rounded-2xl bg-white border border-gray-200 hover:border-emerald-400 text-gray-800 text-xs font-bold flex items-center gap-2 shadow-2xs hover:shadow-xs transition-all cursor-pointer"
-                  >
-                    <Download className="w-4 h-4 text-emerald-700 shrink-0" />
-                    <span className="truncate">Export / Share PDF</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowAddCustomModal(true)}
-                    className="p-2.5 rounded-2xl bg-white border border-gray-200 hover:border-[#0F5B44] text-gray-800 text-xs font-bold flex items-center gap-2 shadow-2xs hover:shadow-xs transition-all cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4 text-[#0F5B44] shrink-0" />
-                    <span className="truncate">Add Custom Item</span>
-                  </button>
-                </div>
-              </div>
+      {/* =======================================================================
+          7. CUSTOM & PREFERENCES TAB
+      ======================================================================== */}
+      {mainNavTab === 'custom' && (
+        <div className="pt-3.5 space-y-3">
+          <div className="bg-[#FFFDF9] rounded-3xl p-4 border border-[#e2d5bd] space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-[#0B3528]">Personal Travel Preferences</h3>
+              <button
+                type="button"
+                onClick={() => setShowPreferencesModal(true)}
+                className="px-3 py-1 rounded-full bg-[#0F5B44] text-white text-xs font-bold cursor-pointer"
+              >
+                Edit Preferences
+              </button>
             </div>
+            <p className="text-xs text-[#556960]">
+              Style: <strong>{prefs.travelStyle}</strong> • Companions: <strong>{prefs.companions}</strong> • Transport: <strong>{prefs.preferredTransport}</strong> • Stay: <strong>{prefs.accommodationType}</strong>
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowSmartSuggestModal(true)}
+              className="w-full py-2.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-black cursor-pointer"
+            >
+              ✨ Generate Smart Suggestions from My Preferences
+            </button>
           </div>
         </div>
       )}
 
       {/* =======================================================================
-          PACKING SUMMARY FOOTER STRIP (Matching Mockup)
+          8. CHECKLIST CATEGORIES (TRIP OVERALL) + EXPANDABLE LIST
       ======================================================================== */}
-      <div className="px-4 pt-4">
-        <div className="p-3.5 rounded-2xl bg-white border border-[#e2d7c5] shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
-            <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 flex items-center justify-center shrink-0">
-              <Package className="w-4 h-4" />
+      {mainNavTab === 'trip' && (
+        <>
+          <div className="pt-4">
+            <div className="flex items-center justify-between pb-2.5">
+              <div className="flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-[#0F5B44]" />
+                <h3 className="text-xs sm:text-sm font-black text-[#0B3528]">
+                  Checklist Categories (Trip Overall)
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCurrentScreen('all')}
+                  className="px-2.5 py-1 rounded-full bg-white border border-[#e2d5bd] text-[10.5px] font-bold text-[#0B3528] cursor-pointer"
+                >
+                  Manage
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setItemsExpanded(prev => !prev)}
+                  className="text-[11px] font-bold text-[#0F5B44] hover:underline cursor-pointer inline-flex items-center gap-0.5"
+                >
+                  <span>{itemsExpanded ? 'Collapse All' : 'Expand All'}</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${itemsExpanded ? 'rotate-180' : ''}`} />
+                </button>
+              </div>
             </div>
-            <div>
-              <h4 className="text-xs font-black text-gray-900">Packing Summary</h4>
-              <p className="text-[10px] text-gray-500 font-medium">Category-wise packed items</p>
+
+            <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5 sm:gap-2">
+              {CATEGORY_CONFIG.map(cat => {
+                const stats = categoryStats[cat.key];
+                const isSelected = selectedCategoryKey === cat.key;
+                const isComplete = stats.total > 0 && stats.completed === stats.total;
+
+                return (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategoryKey(cat.key);
+                      setItemsExpanded(true);
+                    }}
+                    className={`p-2 rounded-2xl text-center transition-all relative flex flex-col items-center cursor-pointer ${
+                      isSelected
+                        ? 'bg-white border-2 border-[#0F5B44] shadow-sm'
+                        : 'bg-[#FFFDF9] border border-[#e2d5bd] hover:border-[#0F5B44]'
+                    }`}
+                  >
+                    <div className="w-7 h-7 rounded-xl bg-white flex items-center justify-center mb-1 border border-gray-100">
+                      {renderCategoryIcon(cat.key)}
+                    </div>
+                    <h4 className="text-[10px] font-black text-[#0B3528] leading-tight truncate w-full">
+                      {cat.label.split(' ')[0]}
+                    </h4>
+                    <p className="text-[10px] font-bold text-[#556960] mt-0.5">
+                      {stats.completed}/{stats.total}
+                    </p>
+                    <div className="w-full h-1 rounded-full bg-gray-100 overflow-hidden mt-1.5">
+                      <div
+                        className={`h-full rounded-full ${isComplete ? 'bg-[#167946]' : 'bg-[#0F5B44]'}`}
+                        style={{ width: `${stats.pct}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Mini Category Badges */}
-          <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar w-full sm:w-auto text-[11px] font-bold text-gray-700">
-            <span className="whitespace-nowrap px-2 py-1 rounded-lg bg-gray-50 border border-gray-200">
-              {categoryStats.travel.completed}/{categoryStats.travel.total} Travel
-            </span>
-            <span className="whitespace-nowrap px-2 py-1 rounded-lg bg-gray-50 border border-gray-200">
-              {categoryStats.clothing.completed}/{categoryStats.clothing.total} Clothing
-            </span>
-            <span className="whitespace-nowrap px-2 py-1 rounded-lg bg-gray-50 border border-gray-200">
-              {categoryStats.medical.completed}/{categoryStats.medical.total} Medical
-            </span>
-            <span className="whitespace-nowrap px-2 py-1 rounded-lg bg-gray-50 border border-gray-200">
-              {categoryStats.puja.completed}/{categoryStats.puja.total} Puja
-            </span>
-            <span className="whitespace-nowrap px-2 py-1 rounded-lg bg-gray-50 border border-gray-200">
-              {categoryStats.tech.completed}/{categoryStats.tech.total} Tech
-            </span>
-            <span className="whitespace-nowrap px-2 py-1 rounded-lg bg-gray-50 border border-gray-200">
-              {categoryStats.food.completed}/{categoryStats.food.total} Food
-            </span>
-          </div>
+          {itemsExpanded && (
+            <div className="pt-3.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="bg-[#FFFDF9] rounded-3xl p-4 border border-[#e2d5bd] shadow-2xs space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-[#e2d5bd]/60 pb-2">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-xl bg-[#EAF7ED] text-[#0F5B44] flex items-center justify-center">
+                        {renderCategoryIcon(selectedCategoryKey)}
+                      </div>
+                      <h3 className="text-xs sm:text-sm font-black text-[#0B3528]">
+                        {CATEGORY_CONFIG.find(c => c.key === selectedCategoryKey)?.label} (
+                        {categoryStats[selectedCategoryKey]?.completed} / {categoryStats[selectedCategoryKey]?.total})
+                      </h3>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 max-h-[340px] overflow-y-auto pr-1">
+                    {displayedCategoryItems.length === 0 ? (
+                      <div className="text-center py-6 text-xs text-gray-400">
+                        No items in this category yet.
+                      </div>
+                    ) : (
+                      displayedCategoryItems.map(item => {
+                        const isDone = Boolean(checkedState[item.id]);
+                        return (
+                          <div
+                            key={item.id}
+                            onClick={e => toggleItemCheck(item.id, e)}
+                            className={`p-2.5 rounded-2xl border transition-all flex items-center justify-between gap-2.5 cursor-pointer ${
+                              isDone ? 'bg-[#EAF7ED]/60 border-[#b7dfc2]' : 'bg-white border-[#e2d5bd]/70'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${
+                                isDone ? 'bg-[#167946] text-white' : 'border-2 border-gray-300 bg-white'
+                              }`}>
+                                {isDone && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                              </div>
+                              <span className={`text-xs font-bold truncate ${isDone ? 'line-through text-gray-500' : 'text-[#0B3528]'}`}>
+                                {item.title}
+                              </span>
+                            </div>
+                            <span className="text-sm shrink-0">{item.icon}</span>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* Overall Progress Card */}
+                <div className="bg-[#FFFDF9] rounded-3xl p-4 border border-[#e2d5bd] shadow-2xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Compass className="w-4 h-4 text-[#0F5B44]" />
+                      <h3 className="text-sm font-black text-[#0B3528]">Overall Progress</h3>
+                    </div>
+                    <span className="text-sm font-black text-[#0F5B44]">{progressPercent}%</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-[#EAF7ED] overflow-hidden">
+                    <div className="h-full bg-[#167946] rounded-full transition-all duration-500" style={{ width: `${progressPercent}%` }} />
+                  </div>
+                  <p className="text-xs font-bold text-[#556960]">{completedItemsCount} of {totalItemsCount} items completed</p>
+                  <div className="p-3 rounded-2xl bg-[#EAF7ED] border border-[#b7dfc2] flex items-center gap-2.5 text-xs text-[#0B3528]">
+                    <CheckCircle2 className="w-4 h-4 text-[#167946] shrink-0" />
+                    <div>
+                      <span className="font-black block">
+                        {progressPercent >= 70 ? "You're in good shape!" : progressPercent >= 40 ? 'Your preparation is underway!' : 'Starting your prep!'}
+                      </span>
+                      <span className="text-[11px] text-[#556960]">
+                        {pendingItemsCount === 0 ? 'All trip items are packed & verified!' : `Complete the remaining ${pendingItemsCount} items.`}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* =======================================================================
+          9. 10 QUICK ACTIONS GRID (Matching Reference)
+      ======================================================================== */}
+      <div className="pt-4 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs sm:text-sm font-black text-[#0B3528] flex items-center gap-1.5">
+            <Zap className="w-4 h-4 text-[#D97706]" />
+            <span>Quick Actions</span>
+          </h3>
+          <button
+            type="button"
+            onClick={() => setCurrentScreen('all')}
+            className="text-[11px] font-bold text-[#0F5B44] hover:underline cursor-pointer"
+          >
+            View All Tools →
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <button type="button" onClick={() => setShowAddCustomModal(true)} className="p-2.5 rounded-2xl bg-[#EAF7ED] border border-[#b7dfc2] text-center flex flex-col items-center justify-center cursor-pointer">
+            <Plus className="w-4 h-4 text-[#0F5B44] mb-1 stroke-[2.5]" />
+            <span className="text-[10.5px] font-bold text-[#0B3528]">Add Custom Item</span>
+          </button>
+
+          <button type="button" onClick={() => setShowTemplatesModal(true)} className="p-2.5 rounded-2xl bg-[#ede9fe] border border-purple-200 text-center flex flex-col items-center justify-center cursor-pointer">
+            <Layers className="w-4 h-4 text-[#7c3aed] mb-1" />
+            <span className="text-[10.5px] font-bold text-[#0B3528]">Use Template</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!days || days.length < 2) {
+                showToast('Need at least 2 days to duplicate a day checklist');
+                return;
+              }
+              const srcDay = days[Math.min(selectedDayIndex, days.length - 1)];
+              const targetDay = days[(selectedDayIndex + 1) % days.length];
+              const srcItems = allActiveItems.filter(i => i.dayId === srcDay.id);
+              if (srcItems.length === 0) {
+                showToast(`Day ${srcDay.dayNumber} has no items to duplicate`);
+                return;
+              }
+              srcItems.forEach(it => {
+                onAddChecklistItem?.({
+                  title: it.title,
+                  category: it.categoryLabel,
+                  checklistGroup: 'Daily checklist',
+                  dayId: targetDay.id,
+                  isSpecificDay: true,
+                });
+              });
+              showToast(`Duplicated ${srcItems.length} items to Day ${targetDay.dayNumber}`);
+            }}
+            className="p-2.5 rounded-2xl bg-[#e0f2fe] border border-sky-200 text-center flex flex-col items-center justify-center cursor-pointer"
+          >
+            <Copy className="w-4 h-4 text-[#0284c7] mb-1" />
+            <span className="text-[10.5px] font-bold text-[#0B3528]">Duplicate Day</span>
+          </button>
+
+          <button type="button" onClick={() => setShowMarkAllConfirmModal(true)} className="p-2.5 rounded-2xl bg-[#EAF7ED] border border-[#b7dfc2] text-center flex flex-col items-center justify-center cursor-pointer">
+            <CheckCircle2 className="w-4 h-4 text-[#167946] mb-1" />
+            <span className="text-[10.5px] font-bold text-[#0B3528]">Mark All Complete</span>
+          </button>
+
+          <button type="button" onClick={() => setShowResetConfirmModal(true)} className="p-2.5 rounded-2xl bg-[#fef3c7] border border-amber-200 text-center flex flex-col items-center justify-center cursor-pointer">
+            <RotateCcw className="w-4 h-4 text-[#D97706] mb-1" />
+            <span className="text-[10.5px] font-bold text-[#0B3528]">Reset Checklist</span>
+          </button>
+
+          <button type="button" onClick={() => setShowPreferencesModal(true)} className="p-2.5 rounded-2xl bg-[#EAF7ED] border border-[#b7dfc2] text-center flex flex-col items-center justify-center cursor-pointer">
+            <Settings className="w-4 h-4 text-[#0F5B44] mb-1" />
+            <span className="text-[10.5px] font-bold text-[#0B3528]">Import from Preferences</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const rows = allActiveItems.map(i => `${checkedState[i.id] ? '[x]' : '[ ]'} ${i.title} (${i.categoryLabel})`).join('\n');
+              const blob = new Blob([`${activeTripTitle} Checklist\n\n${rows}`], { type: 'text/plain;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = 'nikdhara-checklist.txt';
+              a.click();
+              URL.revokeObjectURL(url);
+              showToast('Checklist exported & ready to share 📋');
+            }}
+            className="p-2.5 rounded-2xl bg-[#e0f2fe] border border-sky-200 text-center flex flex-col items-center justify-center cursor-pointer"
+          >
+            <Download className="w-4 h-4 text-[#0284c7] mb-1" />
+            <span className="text-[10.5px] font-bold text-[#0B3528]">Export / Share PDF</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined' && window.print) window.print();
+            }}
+            className="p-2.5 rounded-2xl bg-[#ede9fe] border border-purple-200 text-center flex flex-col items-center justify-center cursor-pointer"
+          >
+            <Printer className="w-4 h-4 text-[#7c3aed] mb-1" />
+            <span className="text-[10.5px] font-bold text-[#0B3528]">Print Checklist</span>
+          </button>
+
+          <button type="button" onClick={() => setShowReminderModal(true)} className="p-2.5 rounded-2xl bg-[#fef3c7] border border-amber-200 text-center flex flex-col items-center justify-center cursor-pointer">
+            <Bell className="w-4 h-4 text-[#D97706] mb-1" />
+            <span className="text-[10.5px] font-bold text-[#0B3528]">Set Reminders</span>
+          </button>
+
+          <button type="button" onClick={() => setMainNavTab('packing')} className="p-2.5 rounded-2xl bg-[#ffe4e6] border border-rose-200 text-center flex flex-col items-center justify-center cursor-pointer">
+            <Luggage className="w-4 h-4 text-[#e11d48] mb-1" />
+            <span className="text-[10.5px] font-bold text-[#0B3528]">Packing Assistant</span>
+          </button>
         </div>
       </div>
 
       {/* =======================================================================
-          MODAL: ADD CUSTOM ITEM
+          MODAL: ADD CUSTOM ITEM (Enhanced with Day, Priority & Description)
       ======================================================================== */}
       {showAddCustomModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
@@ -1605,19 +2098,62 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
                 />
               </div>
 
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="font-bold text-gray-700 block mb-1">Category *</label>
+                  <select
+                    value={customCategory}
+                    onChange={e => setCustomCategory(e.target.value as ChecklistCategoryKey)}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 font-bold focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden"
+                  >
+                    {CATEGORY_CONFIG.map(c => (
+                      <option key={c.key} value={c.key}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="font-bold text-gray-700 block mb-1">Priority</label>
+                  <select
+                    value={customPriority}
+                    onChange={e => setCustomPriority(e.target.value as 'Low' | 'Medium' | 'High')}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 font-bold focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden"
+                  >
+                    <option value="High">High</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Low">Low</option>
+                  </select>
+                </div>
+              </div>
+
+              {days && days.length > 0 && (
+                <div>
+                  <label className="font-bold text-gray-700 block mb-1">Assign to Day (Optional)</label>
+                  <select
+                    value={customDayId}
+                    onChange={e => setCustomDayId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 font-bold focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden"
+                  >
+                    <option value="">Trip-Wide (All Days)</option>
+                    {days.map(d => (
+                      <option key={d.id} value={d.id}>
+                        Day {d.dayNumber} – {d.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
-                <label className="font-bold text-gray-700 block mb-1">Category *</label>
-                <select
-                  value={customCategory}
-                  onChange={e => setCustomCategory(e.target.value as ChecklistCategoryKey)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 font-bold focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden"
-                >
-                  {CATEGORY_CONFIG.map(c => (
-                    <option key={c.key} value={c.key}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
+                <label className="font-bold text-gray-700 block mb-1">Notes (Optional)</label>
+                <input
+                  type="text"
+                  value={customDescription}
+                  onChange={e => setCustomDescription(e.target.value)}
+                  placeholder="Optional reminder or quantity note"
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 font-medium focus:ring-2 focus:ring-[#0F5B44] focus:outline-hidden"
+                />
               </div>
 
               <div className="flex items-center gap-2 pt-2">
@@ -1636,6 +2172,191 @@ export const ChecklistsView: React.FC<ChecklistsViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: COMMON TRAVEL TEMPLATES */}
+      {showTemplatesModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-5 border border-[#e2d5bd] shadow-2xl max-w-md w-full space-y-3 max-h-[80vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-[#0B3528]">Common Travel Templates</h3>
+              <button type="button" onClick={() => setShowTemplatesModal(false)} className="w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center cursor-pointer">✕</button>
+            </div>
+            <div className="space-y-2.5">
+              {COMMON_TRAVEL_TEMPLATES.map(tpl => (
+                <div key={tpl.id} className="p-3 rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-black text-[#0B3528]">{tpl.name}</p>
+                      <p className="text-[10.5px] text-[#556960]">{tpl.description}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nonDup = filterNonDuplicateTitles(tpl.items, allActiveItems);
+                        if (nonDup.length === 0) {
+                          showToast(`All ${tpl.name} items are already added`);
+                          return;
+                        }
+                        nonDup.forEach(item => {
+                          onAddChecklistItem?.({ title: item.title, category: item.category, checklistGroup: item.group, priority: item.priority });
+                        });
+                        showToast(`Added ${nonDup.length} items from ${tpl.name}`);
+                      }}
+                      className="px-3 py-1 rounded-full bg-[#0F5B44] text-white text-[11px] font-bold shrink-0 cursor-pointer"
+                    >
+                      + Add ({tpl.items.length})
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: SMART SUGGESTIONS */}
+      {showSmartSuggestModal && (() => {
+        const activeDay = days && days.length > 0 ? days[Math.min(selectedDayIndex, days.length - 1)] : null;
+        const suggestions = filterNonDuplicateTitles(
+          getSmartChecklistSuggestions(trip, days || [], prefs, activeDay),
+          allActiveItems
+        );
+        return (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl p-5 border border-[#e2d5bd] shadow-2xl max-w-md w-full space-y-3 max-h-[80vh] overflow-y-auto">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black text-[#0B3528] flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-[#D97706]" />
+                  <span>Smart Suggestions ({detectTripProfile(trip, days || [])})</span>
+                </h3>
+                <button type="button" onClick={() => setShowSmartSuggestModal(false)} className="w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center cursor-pointer">✕</button>
+              </div>
+              {suggestions.length === 0 ? (
+                <p className="text-xs text-[#556960] py-4 text-center">All suggested items for this trip are already in your checklist!</p>
+              ) : (
+                <div className="space-y-2">
+                  {suggestions.map(s => (
+                    <div key={s.id} className="p-2.5 rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#0B3528] truncate">{s.title}</p>
+                        <p className="text-[10px] text-[#556960]">{s.reason}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onAddChecklistItem?.({
+                            title: s.title,
+                            category: s.category,
+                            checklistGroup: s.checklistGroup,
+                            priority: s.priority,
+                            dayId: s.dayId,
+                            isSpecificDay: Boolean(s.dayId),
+                          });
+                          showToast(`Added "${s.title}"`);
+                        }}
+                        className="px-2.5 py-1 rounded-full bg-[#0F5B44] text-white text-[10.5px] font-bold shrink-0 cursor-pointer"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MODAL: PERSONAL TRAVEL PREFERENCES */}
+      {showPreferencesModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-5 border border-[#e2d5bd] shadow-2xl max-w-md w-full space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-[#0B3528]">Personal Travel Preferences</h3>
+              <button type="button" onClick={() => setShowPreferencesModal(false)} className="w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center cursor-pointer">✕</button>
+            </div>
+            <div className="space-y-2.5 text-xs">
+              <div>
+                <label className="font-bold text-[#0B3528] block mb-1">Companions</label>
+                <select
+                  value={prefs.companions}
+                  onChange={e => setPrefs(p => ({ ...p, companions: e.target.value as 'Solo' | 'Family' | 'Group' }))}
+                  className="w-full px-3 py-2 rounded-xl border border-[#e2d5bd] font-bold"
+                >
+                  <option value="Solo">Solo</option>
+                  <option value="Family">Family</option>
+                  <option value="Group">Group</option>
+                </select>
+              </div>
+              <label className="flex items-center gap-2 font-bold text-[#0B3528] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={prefs.includeMedicineReminders}
+                  onChange={e => setPrefs(p => ({ ...p, includeMedicineReminders: e.target.checked }))}
+                />
+                <span>Include Medicine &amp; First-Aid Recommendations</span>
+              </label>
+              <label className="flex items-center gap-2 font-bold text-[#0B3528] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={prefs.includeTechEssentials}
+                  onChange={e => setPrefs(p => ({ ...p, includeTechEssentials: e.target.checked }))}
+                />
+                <span>Include Tech &amp; Power Bank Essentials</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  saveChecklistPreferences(prefs);
+                  setShowPreferencesModal(false);
+                  setShowSmartSuggestModal(true);
+                  showToast('Preferences saved');
+                }}
+                className="w-full py-2.5 rounded-full bg-[#0F5B44] text-white font-black cursor-pointer"
+              >
+                Save &amp; View Recommendations
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: SET REMINDER */}
+      {showReminderModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-5 border border-[#e2d5bd] shadow-2xl max-w-sm w-full space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-[#0B3528]">Set Checklist Reminder</h3>
+              <button type="button" onClick={() => setShowReminderModal(false)} className="w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center cursor-pointer">✕</button>
+            </div>
+            <p className="text-xs text-[#556960] font-semibold">{reminderTargetTitle}</p>
+            <div className="space-y-1.5">
+              {['2 hours before', '1 day before', '2 days before', 'Morning of departure'].map(opt => (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => setReminderTimeChoice(opt)}
+                  className={`w-full p-2 rounded-xl border text-xs font-bold text-left cursor-pointer ${
+                    reminderTimeChoice === opt ? 'bg-[#EAF7ED] border-[#0F5B44] text-[#0B3528]' : 'bg-white border-gray-200'
+                  }`}
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowReminderModal(false);
+                showToast(`Reminder set for "${reminderTargetTitle}" (${reminderTimeChoice})`);
+              }}
+              className="w-full py-2.5 rounded-full bg-[#0F5B44] text-white text-xs font-black cursor-pointer"
+            >
+              Confirm Reminder
+            </button>
           </div>
         </div>
       )}

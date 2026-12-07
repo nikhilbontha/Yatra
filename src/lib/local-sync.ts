@@ -7,6 +7,7 @@ import {
   getFullTripData,
 } from './db';
 import { isCapacitorNative } from './capacitor-native';
+import { safeParseJson } from './safe-json';
 
 export const DEFAULT_PC_SYNC_ORIGIN = 'http://192.168.31.76:3000';
 export const FALLBACK_PC_SYNC_ORIGINS = ['http://10.218.136.167:3000', 'http://10.64.80.167:3000', 'http://10.0.2.2:3000'];
@@ -182,8 +183,10 @@ export async function pushFullLocalStateToServer(tripId: string): Promise<string
       body: JSON.stringify(payload),
     });
     if (res.ok) {
-      const json = await res.json();
-      return json.serverTime || json.lastUpdated || new Date().toISOString();
+      const json = await safeParseJson<any>(res);
+      if (json) {
+        return json.serverTime || json.lastUpdated || new Date().toISOString();
+      }
     }
   } catch (err) {
     console.debug('[LocalSync] Could not push full state to local server:', err);
@@ -233,8 +236,8 @@ export async function pullLocalServerUpdates(
     }
     if (!res || !res.ok) return { updated: false };
 
-    const json = await res.json();
-    if (!json.updated || (!json.data && !json.profile && !Array.isArray(json.allTrips))) {
+    const json = await safeParseJson<any>(res);
+    if (!json || !json.updated || (!json.data && !json.profile && !Array.isArray(json.allTrips))) {
       return {
         updated: false,
         hasServerData: Boolean(json.hasServerData),
