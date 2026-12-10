@@ -80,6 +80,7 @@ import {
   registerCapacitorBackHandler,
 } from '@/lib/capacitor-native';
 import { signOutUser, syncSessionFromSupabaseUser } from '@/lib/auth';
+import { clearScrollPosition, useWindowScrollRestoration } from '@/lib/scroll-restoration';
 import { downloadBlobCrossPlatform } from '@/lib/budget-export';
 import { Header } from '@/components/Header';
 import { YatraTopBar } from '@/components/YatraTopBar';
@@ -199,41 +200,8 @@ export default function YatraApp() {
   const [places, setPlaces] = useState<Place[]>([]);
   const [checklists, setChecklists] = useState<ChecklistItem[]>([]);
   const [notes, setNotes] = useState<TripNote[]>([]);
-  const [allTrips, setAllTrips] = useState<Trip[]>([
-    {
-      id: CONFIRMED_TRIP_ID,
-      ...CONFIRMED_PILGRIMAGE_TRIP,
-      title: '2026 Jyotirlinga Yatra',
-      status: 'completed',
-      coverImage: '/images/flow/page02-my-trips.jpg',
-      memoriesCount: 0,
-      placesCount: 19,
-      tags: ['Jyotirlingas', 'Temples', 'Heritage', 'Nature'],
-    },
-    {
-      id: TAMIL_NADU_TRIP_ID,
-      title: '2026 Tamil Nadu Temple Yatra',
-      origin: 'Chennai / Rameswaram',
-      destination: 'Kanyakumari, Tamil Nadu',
-      startDate: '2026-12-10',
-      endDate: '2026-12-18',
-      status: 'planning',
-      coverImage: '/images/flow/page04-trip-overview.jpg',
-      description: 'Sacred Tamil Nadu Temple Yatra across Rameswaram, Madurai Meenakshi, Thanjavur Brihadisvara, and Kanyakumari.',
-      tags: ['Temples', 'Heritage', 'Coast', 'Culture'],
-      totalBudget: 0,
-      emergencyReserve: 0,
-      openingCash: 0,
-      totalUpiAmount: 0,
-      memoriesCount: 0,
-      placesCount: 0,
-      isActive: false,
-      createdAt: '2026-11-20T00:00:00.000Z',
-      updatedAt: '2026-11-20T00:00:00.000Z',
-    },
-    TAMIL_NADU_2026_TRIP,
-    JUNE_2026_TRIP,
-  ]);
+  const [allTrips, setAllTrips] = useState<Trip[]>([]);
+  const [isInitialHydrated, setIsInitialHydrated] = useState(false);
   const [isCreateTripModalOpen, setIsCreateTripModalOpen] = useState(false);
   const [isTripSwitcherModalOpen, setIsTripSwitcherModalOpen] = useState(false);
 
@@ -267,9 +235,49 @@ export default function YatraApp() {
   const [placesScreen, setPlacesScreen] = useState<PlacesScreen | undefined>();
   const [selectedDayIndex, setSelectedDayIndex] = useState<number>(0);
   const [itineraryViewMode, setItineraryViewMode] = useState<'list' | 'details'>('list');
+  const [myTripsSubKey, setMyTripsSubKey] = useState<string>('home');
+  const [itinerarySubKey, setItinerarySubKey] = useState<string>('itinerary');
+  const [moreSubRouteKey, setMoreSubRouteKey] = useState<string>('');
   const [navHistory, setNavHistory] = useState<HistoryEntry[]>([
     { tab: 'home' },
   ]);
+
+  const activeScrollRouteKey = React.useMemo(() => {
+    if (isPasswordRecoveryOpen) return 'app:recovery';
+    if (appScreen === 'splash') return 'app:splash';
+    if (appScreen === 'my-trips') return `app:my-trips:${myTripsSubKey || 'home'}`;
+    if (appScreen === 'create-trip') return 'app:create-trip';
+    if (appScreen === 'trip-overview') return `app:trip-overview:${trip?.id || 'default'}`;
+    if (appScreen === 'trip-switcher') return 'app:trip-switcher';
+    if (appScreen === 'trip-history') return 'app:trip-history';
+    const tripKey = trip?.id || 'default';
+    if (activeTab === 'itinerary') {
+      if (itineraryViewMode === 'details') {
+        return `app:workspace:${tripKey}:itinerary:details:day-${selectedDayIndex}`;
+      }
+      return `app:workspace:${tripKey}:itinerary:list:${itinerarySubKey || 'itinerary'}`;
+    }
+    if (activeTab === 'more') {
+      const hasSubRoute = activeMoreSubTab === 'places' || activeMoreSubTab === 'notes';
+      return `app:workspace:${tripKey}:more:${activeMoreSubTab}${hasSubRoute && moreSubRouteKey ? `:${moreSubRouteKey}` : ''}`;
+    }
+    return `app:workspace:${tripKey}:${activeTab}`;
+  }, [
+    isPasswordRecoveryOpen,
+    appScreen,
+    myTripsSubKey,
+    trip?.id,
+    activeTab,
+    itineraryViewMode,
+    selectedDayIndex,
+    itinerarySubKey,
+    activeMoreSubTab,
+    moreSubRouteKey,
+  ]);
+
+  useWindowScrollRestoration(activeScrollRouteKey, {
+    enabled: !isPasswordRecoveryOpen && appScreen !== 'splash',
+  });
 
   const navigateToTabWithHistory = (
     tab: NavTab,
@@ -318,6 +326,7 @@ export default function YatraApp() {
   };
 
   const handleSelectItineraryDay = (dayIdx: number) => {
+    clearScrollPosition(`app:workspace:${trip?.id || 'default'}:itinerary:details:day-${dayIdx}`);
     setSelectedDayIndex(dayIdx);
     setItineraryViewMode('details');
     setActiveTab('itinerary');
@@ -513,6 +522,12 @@ export default function YatraApp() {
 
     const tripsList = await getAllTrips();
     setAllTrips(tripsList);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(scopeStorageKey('yatra_persisted_all_trips'), JSON.stringify(tripsList));
+      } catch { }
+    }
+    setIsInitialHydrated(true);
 
     const pendingCount = await db.syncQueue.where('status').equals('pending').count();
     setPendingSyncCount(pendingCount);
@@ -824,17 +839,6 @@ export default function YatraApp() {
     }
   }, []);
 
-  // Guarantee that switching tabs on mobile or desktop scrolls viewport to top safely
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        window.scrollTo({ top: 0, behavior: 'auto' });
-      } catch {
-        window.scrollTo(0, 0);
-      }
-    }
-  }, [activeTab]);
-
   useEffect(() => {
     let authUnsubscribe: (() => void) | null = null;
 
@@ -858,6 +862,13 @@ export default function YatraApp() {
             const parsed = JSON.parse(saved);
             if (parsed && (parsed.id || parsed.title)) {
               setTrip(prev => ({ ...prev, ...parsed }));
+            }
+          }
+          const savedTrips = localStorage.getItem(scopeStorageKey('yatra_persisted_all_trips'));
+          if (savedTrips) {
+            const parsedTrips = JSON.parse(savedTrips);
+            if (Array.isArray(parsedTrips) && parsedTrips.length > 0) {
+              setAllTrips(parsedTrips);
             }
           }
         } catch { }
@@ -916,15 +927,6 @@ export default function YatraApp() {
         const viewParam = params.get('view');
         if (viewParam === 'details' || viewParam === 'list') {
           setItineraryViewMode(viewParam);
-        }
-      }
-
-      // Scroll to top safely when active tab initializes
-      if (typeof window !== 'undefined') {
-        try {
-          window.scrollTo({ top: 0, behavior: 'auto' });
-        } catch {
-          window.scrollTo(0, 0);
         }
       }
 
@@ -2614,13 +2616,26 @@ export default function YatraApp() {
   }
 
   if (appScreen === 'my-trips') {
+    if (!isInitialHydrated && allTrips.length === 0) {
+      return (
+        <div className="min-h-screen bg-[#FAF6ED] p-4 sm:p-6 space-y-4">
+          <div className="h-12 rounded-2xl bg-[#EFE5D1] animate-pulse" />
+          <div className="h-44 rounded-3xl bg-[#EFE5D1] animate-pulse" />
+          <div className="h-36 rounded-3xl bg-[#EFE5D1] animate-pulse" />
+        </div>
+      );
+    }
     return (
       <>
         <MyTripsLandingView
           trips={allTrips}
           activeTripId={trip.id}
           onSelectTrip={handleSwitchTrip}
-          onOpenCreateTrip={() => setAppScreen('create-trip')}
+          onOpenCreateTrip={() => {
+            clearScrollPosition('app:create-trip');
+            setAppScreen('create-trip');
+          }}
+          onScrollKeyChange={setMyTripsSubKey}
           onOpenTripHistory={() => setAppScreen('trip-history')}
           onOpenProfile={() => setIsProfileOpen(true)}
           onTripsChanged={async () => {
@@ -3080,6 +3095,7 @@ export default function YatraApp() {
                   onReloadSample={handleResetToSampleData}
                   initialView={itineraryViewMode}
                   onBackToList={handleBackToItineraryList}
+                  onScrollKeyChange={setItinerarySubKey}
                   defaultSubTab="plan"
                   transportLegs={transportLegs}
                   accommodations={accommodations}
@@ -3226,7 +3242,11 @@ export default function YatraApp() {
                   activeSubTab={activeMoreSubTab}
                   initialSelectedPlaceId={selectedPlaceId}
                   initialPlacesScreen={placesScreen}
-                  onSubTabChange={setActiveMoreSubTab}
+                  onSubTabChange={(tab) => {
+                    setMoreSubRouteKey('');
+                    setActiveMoreSubTab(tab);
+                  }}
+                  onScrollKeyChange={setMoreSubRouteKey}
                   onSelectDayIndex={handleSelectItineraryDay}
                   onAddStay={handleAddStay}
                   onEditStay={handleEditStay}

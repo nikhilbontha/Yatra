@@ -10,7 +10,17 @@ import {
 import type { ImageProviderName, ProviderImageCandidate } from './image-providers';
 import { scopeStorageKey } from './user-isolation';
 import { safeParseJson } from './safe-json';
+import { isCapacitorNative } from './capacitor-native';
 import discoveredImagesJson from '../data/discovered-destination-images.json';
+
+function resolveDestinationImageApiUrl(queryString: string): string {
+  const path = `/api/destination-images?${queryString}`;
+  if (isCapacitorNative()) {
+    const base = (process.env.NEXT_PUBLIC_API_BASE_URL || '').trim().replace(/\/+$/, '');
+    return base ? `${base}${path}` : path;
+  }
+  return path;
+}
 
 const DISCOVERED_STATIC_IMAGES = discoveredImagesJson as Record<
   string,
@@ -78,7 +88,7 @@ export interface DestinationImageRecord {
   lastVerifiedAt: string;
 }
 
-const PUBLIC_AUTO_CACHE_KEY = 'nikdhara_dest_auto_images_v1';
+const PUBLIC_AUTO_CACHE_KEY = 'nikdhara_dest_auto_images_v2';
 const PERSONAL_OVERRIDE_BASE_KEY = 'nikdhara_personal_image_overrides_v1';
 
 const inflightDiscoveries = new Map<string, Promise<DestinationImageRecord | null>>();
@@ -384,7 +394,7 @@ export async function searchDestinationImagesOnline(
     category: dest?.category || '',
     destinationId: dest?.id || '',
   });
-  const res = await fetch(`/api/destination-images?${params.toString()}`);
+  const res = await fetch(resolveDestinationImageApiUrl(params.toString()));
   if (!res.ok) return [];
   const data = await safeParseJson<any>(res);
   return Array.isArray(data?.candidates) ? data.candidates : [];
@@ -438,7 +448,7 @@ export async function discoverDestinationImage(
         destinationId: canonicalId,
       });
       if (forceRefresh) params.set('refresh', '1');
-      const res = await fetch(`/api/destination-images?${params.toString()}`);
+      const res = await fetch(resolveDestinationImageApiUrl(params.toString()));
       if (!res.ok) return null;
       const data = await safeParseJson<any>(res);
       if (!data) return null;

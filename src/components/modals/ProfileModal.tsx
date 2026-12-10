@@ -1,6 +1,10 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import {
+  clearScrollPosition,
+  useContainerScrollRestoration,
+} from '@/lib/scroll-restoration';
 import { Trip } from '@/types/trip';
 import {
   ArrowLeft,
@@ -164,6 +168,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  useContainerScrollRestoration(scrollContainerRef, `profile:${activeScreen}`, {
+    enabled: isOpen,
+    clearPrefixOnClose: 'profile:',
+  });
+
+  const openSubScreen = (sub: ActiveSubScreen) => {
+    if (sub !== 'home') {
+      clearScrollPosition(`profile:${sub}`);
+    }
+    setActiveScreen(sub);
+  };
 
   useEffect(() => {
     const loadProfileFromStorage = () => {
@@ -476,7 +493,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-3.5 pb-4 space-y-3">
+        <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-3.5 pb-4 space-y-3">
           {activeScreen === 'home' ? (
             <>
               {/* Active Trip Summary Pill */}
@@ -521,7 +538,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 <div className="rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] divide-y divide-[#e2d5bd]/60 overflow-hidden shadow-2xs">
                   <button
                     type="button"
-                    onClick={() => setActiveScreen('personal')}
+                    onClick={() => openSubScreen('personal')}
                     className={rowCls}
                   >
                     <span className="flex items-center gap-2.5 text-xs font-bold text-[#0B3528]">
@@ -550,7 +567,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveScreen('preferences')}
+                    onClick={() => openSubScreen('preferences')}
                     className={rowCls}
                   >
                     <span className="flex items-center gap-2.5 text-xs font-bold text-[#0B3528]">
@@ -573,7 +590,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 <div className="rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] divide-y divide-[#e2d5bd]/60 overflow-hidden shadow-2xs">
                   <button
                     type="button"
-                    onClick={() => setActiveScreen('account')}
+                    onClick={() => openSubScreen('account')}
                     className={rowCls}
                   >
                     <span className="flex items-center gap-2.5 text-xs font-bold text-[#0B3528]">
@@ -584,7 +601,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveScreen('privacy')}
+                    onClick={() => openSubScreen('privacy')}
                     className={rowCls}
                   >
                     <span className="flex items-center gap-2.5 text-xs font-bold text-[#0B3528]">
@@ -595,7 +612,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveScreen('devices')}
+                    onClick={() => openSubScreen('devices')}
                     className={rowCls}
                   >
                     <span className="flex items-center gap-2.5 text-xs font-bold text-[#0B3528]">
@@ -618,7 +635,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 <div className="rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] divide-y divide-[#e2d5bd]/60 overflow-hidden shadow-2xs">
                   <button
                     type="button"
-                    onClick={() => setActiveScreen('cloud')}
+                    onClick={() => openSubScreen('cloud')}
                     className={rowCls}
                   >
                     <span className="flex items-center gap-2.5 text-xs font-bold text-[#0B3528]">
@@ -629,7 +646,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveScreen('backups')}
+                    onClick={() => openSubScreen('backups')}
                     className={rowCls}
                   >
                     <span className="flex items-center gap-2.5 text-xs font-bold text-[#0B3528]">
@@ -641,7 +658,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveScreen('export')}
+                    onClick={() => openSubScreen('export')}
                     className={rowCls}
                   >
                     <span className="flex items-center gap-2.5 text-xs font-bold text-[#0B3528]">
@@ -652,7 +669,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveScreen('sync')}
+                    onClick={() => openSubScreen('sync')}
                     className={rowCls}
                   >
                     <span className="flex items-center gap-2.5 text-xs font-bold text-[#0B3528]">
@@ -701,7 +718,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 <div className="rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] divide-y divide-[#e2d5bd]/60 overflow-hidden shadow-2xs">
                   <button
                     type="button"
-                    onClick={() => setActiveScreen('settings')}
+                    onClick={() => openSubScreen('settings')}
                     className={rowCls}
                   >
                     <span className="flex items-center gap-2.5 text-xs font-bold text-[#0B3528]">
@@ -712,7 +729,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveScreen('notifications')}
+                    onClick={() => openSubScreen('notifications')}
                     className={rowCls}
                   >
                     <span className="flex items-center gap-2.5 text-xs font-bold text-[#0B3528]">
@@ -808,14 +825,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
               {/* HELP & SUPPORT + ABOUT NIKDHARA */}
               <div className="rounded-2xl bg-[#FFFDF9] border border-[#e2d5bd] divide-y divide-[#e2d5bd]/60 overflow-hidden shadow-2xs">
-                <button type="button" onClick={() => setActiveScreen('help')} className={rowCls}>
+                <button type="button" onClick={() => openSubScreen('help')} className={rowCls}>
                   <span className="flex items-center gap-2.5 text-xs font-bold text-[#0B3528]">
                     <HelpCircle className="w-4 h-4 text-[#0F5B44]" />
                     <span>{t('helpSupport')}</span>
                   </span>
                   <ChevronRight className="w-4 h-4 text-gray-400" />
                 </button>
-                <button type="button" onClick={() => setActiveScreen('about')} className={rowCls}>
+                <button type="button" onClick={() => openSubScreen('about')} className={rowCls}>
                   <span className="flex items-center gap-2.5 text-xs font-bold text-[#0B3528]">
                     <Info className="w-4 h-4 text-[#0F5B44]" />
                     <span>{t('aboutNikdhara')}</span>
@@ -876,7 +893,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             <ConnectedDevicesSubScreen
               userId={activeUserId}
               cloudUser={cloudUser}
-              onManageAccount={() => setActiveScreen('account')}
+              onManageAccount={() => openSubScreen('account')}
               onRevokedCurrentSession={async () => {
                 if (onSignOut) await onSignOut();
                 else await signOutUser().catch(() => {});

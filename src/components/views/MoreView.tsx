@@ -83,6 +83,7 @@ interface MoreViewProps {
   onCleanDataReset?: () => void;
   onBack?: () => void;
   onOpenTripSwitcher?: () => void;
+  onScrollKeyChange?: (subKey: string) => void;
 }
 
 export const MoreView: React.FC<MoreViewProps> = ({
@@ -95,6 +96,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
   onDeleteTrip,
   onBack,
   onOpenTripSwitcher,
+  onScrollKeyChange,
   days,
   places,
   accommodations,
@@ -202,6 +204,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
           onSelectDayIndex={onSelectDayIndex}
           onBack={onBack}
           onOpenTripSwitcher={onOpenTripSwitcher}
+          onScrollKeyChange={onScrollKeyChange}
         />
       )}
 
@@ -245,6 +248,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
           }}
           onOpenTripSwitcher={onOpenTripSwitcher}
           onSync={onSync}
+          onScrollKeyChange={onScrollKeyChange}
         />
       )}
       <span className="sr-only">Notes &amp; Journal</span>

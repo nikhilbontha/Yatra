@@ -90,11 +90,12 @@ export const India3DMapView: React.FC<India3DMapViewProps> = ({
   const [basemap, setBasemap] = useState<BasemapStyle>('satellite');
   const [is3D, setIs3D] = useState(true);
   const [filterState, setFilterState] = useState<MapFilterState>(() => {
-    const matched = initialSelectedDestId
-      ? canonicalDestinations.find((d) => d.id === initialSelectedDestId)
+    const resolvedId = initialSelectedDestId ? resolveCanonicalDestinationId(initialSelectedDestId) : '';
+    const matched = resolvedId
+      ? canonicalDestinations.find((d) => d.id === resolvedId)
       : undefined;
     const base = createInitialMapFilterState(initialRegion || matched?.state);
-    return matched ? { ...base, selectedDestId: matched.id } : base;
+    return matched ? { ...base, mode: 'selected', selectedDestId: matched.id } : base;
   });
   const [marks, setMarks] = useState(() => loadUserDestinationMarks());
   const [detailModalOpen, setDetailModalOpen] = useState(false);
@@ -118,8 +119,20 @@ export const India3DMapView: React.FC<India3DMapViewProps> = ({
 
   const selectedDest = useMemo(() => {
     if (!filterState.selectedDestId) return null;
-    return canonicalDestinations.find((d) => d.id === filterState.selectedDestId) || null;
+    const resolvedId = resolveCanonicalDestinationId(filterState.selectedDestId);
+    return canonicalDestinations.find((d) => d.id === resolvedId) || null;
   }, [canonicalDestinations, filterState.selectedDestId]);
+
+  // Sync incoming initialSelectedDestId / initialRegion when switching places without page refresh
+  useEffect(() => {
+    if (!initialSelectedDestId && !initialRegion) return;
+    const resolvedId = initialSelectedDestId ? resolveCanonicalDestinationId(initialSelectedDestId) : '';
+    const matched = resolvedId
+      ? canonicalDestinations.find((d) => d.id === resolvedId)
+      : undefined;
+    const base = createInitialMapFilterState(initialRegion || matched?.state);
+    setFilterState(matched ? { ...base, mode: 'selected', selectedDestId: matched.id } : base);
+  }, [initialSelectedDestId, initialRegion, canonicalDestinations]);
 
   useEffect(() => {
     if (!selectedDest) return;
@@ -201,11 +214,17 @@ export const India3DMapView: React.FC<India3DMapViewProps> = ({
         const maplibregl = (maplibreglModule as any).default || maplibreglModule;
         configureMapLibreWorker(maplibreglModule);
 
+        const initialMatch = initialSelectedDestId
+          ? canonicalDestinations.find((d) => d.id === resolveCanonicalDestinationId(initialSelectedDestId))
+          : null;
+
         const map = new maplibregl.Map({
           container: mapContainerRef.current,
-          center: INDIA_DEFAULT_CENTER,
-          zoom: INDIA_DEFAULT_ZOOM,
-          pitch: is3D ? 40 : 0,
+          center: initialMatch
+            ? [initialMatch.coordinates.lng, initialMatch.coordinates.lat]
+            : INDIA_DEFAULT_CENTER,
+          zoom: initialMatch ? 10.5 : INDIA_DEFAULT_ZOOM,
+          pitch: is3D ? 45 : 0,
           bearing: 0,
           attributionControl: false,
           style: {
@@ -349,6 +368,52 @@ export const India3DMapView: React.FC<India3DMapViewProps> = ({
             },
           });
 
+          // Dedicated highlighted pin for the currently selected destination
+          map.addSource('selected-destination', {
+            type: 'geojson',
+            data: { type: 'FeatureCollection', features: [] },
+          });
+          map.addLayer({
+            id: 'selected-pin-halo',
+            type: 'circle',
+            source: 'selected-destination',
+            paint: {
+              'circle-radius': 20,
+              'circle-color': '#D4AF37',
+              'circle-opacity': 0.28,
+              'circle-stroke-width': 2,
+              'circle-stroke-color': '#D4AF37',
+            },
+          });
+          map.addLayer({
+            id: 'selected-pin-core',
+            type: 'circle',
+            source: 'selected-destination',
+            paint: {
+              'circle-radius': 10,
+              'circle-color': '#10B981',
+              'circle-stroke-width': 3,
+              'circle-stroke-color': '#FFFFFF',
+            },
+          });
+          map.addLayer({
+            id: 'selected-pin-label',
+            type: 'symbol',
+            source: 'selected-destination',
+            layout: {
+              'text-field': ['get', 'name'],
+              'text-size': 12.5,
+              'text-offset': [0, 1.5],
+              'text-anchor': 'top',
+              'text-max-width': 16,
+            },
+            paint: {
+              'text-color': '#FFFFFF',
+              'text-halo-color': '#0B3528',
+              'text-halo-width': 2,
+            },
+          });
+
           // Single unified click handler in strict priority order: Pin -> Cluster -> New State
           map.on('click', (e: any) => {
             const bbox: [[number, number], [number, number]] = [
@@ -474,7 +539,43 @@ export const India3DMapView: React.FC<India3DMapViewProps> = ({
       clusteredSrc?.setData?.(empty);
       rawSrc?.setData?.(data);
     }
-  }, [visibleDestinations, filterState.selectedDestId, shouldCluster, mapReady]);
+
+    const selectedSrc = map.getSource('selected-destination');
+    if (selectedSrc?.setData) {
+      selectedSrc.setData(
+        selectedDest
+          ? {
+              type: 'FeatureCollection',
+              features: [
+                {
+                  type: 'Feature',
+                  properties: {
+                    id: selectedDest.id,
+                    name: selectedDest.shortName || selectedDest.name,
+                  },
+                  geometry: {
+                    type: 'Point',
+                    coordinates: [selectedDest.coordinates.lng, selectedDest.coordinates.lat],
+                  },
+                },
+              ],
+            }
+          : empty
+      );
+    }
+  }, [visibleDestinations, filterState.selectedDestId, selectedDest, shouldCluster, mapReady]);
+
+  // Fly to the selected destination whenever map becomes ready or selection changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !selectedDest) return;
+    map.flyTo?.({
+      center: [selectedDest.coordinates.lng, selectedDest.coordinates.lat],
+      zoom: 10.5,
+      pitch: is3D ? 45 : 0,
+      duration: 650,
+    });
+  }, [selectedDest?.id, mapReady, is3D]);
 
   const toggleMark = (id: string, kind: 'visited' | 'wishlist') => {
     setMarks((prev) => {

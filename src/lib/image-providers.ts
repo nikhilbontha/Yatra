@@ -30,7 +30,20 @@ export interface DestinationSearchContext {
 }
 
 const BLOCKED_EXTENSIONS = /\.(svg|pdf|ogg|ogv|webm|djvu|tif|tiff)$/i;
-const BLOCKED_TITLE_TERMS = /\b(map|locator|flag|coat of arms|emblem|logo|diagram|chart|signature|coin|stamp)\b/i;
+const BLOCKED_TITLE_TERMS = /\b(map|locator|flag|coat of arms|emblem|logo|diagram|chart|signature|coin|stamp|minister|politician|mla|mp|lok sabha|rajya sabha|governor|president|chief minister|prime minister|portrait|profile|headshot|official photo|inauguration|oath|ceremony|press conference|swearing|collector|ias|ips|actor|actress|singer|cricketer|dhoni|virat|kohli|airport|white tiger|electric bus|bus of|railway station|rigi|painting|drawing|sketch|with axe|paparayudu|iss0\d+|view of earth)\b/i;
+const GENERIC_PLACE_WORDS = new Set([
+  'india', 'temple', 'mandir', 'dham', 'baba', 'shri', 'mata', 'devi', 'nath', 'sri',
+  'mahadev', 'shiva', 'hanuman', 'kali', 'durga', 'hill', 'hills', 'fort', 'lake',
+  'falls', 'waterfall', 'waterfalls', 'national', 'park', 'wildlife', 'sanctuary',
+  'beach', 'ghat', 'ghats', 'ashram', 'ancient', 'sacred', 'complex', 'road', 'town',
+  'city', 'valley', 'river', 'bridge', 'island', 'islands', 'point', 'peak', 'cave',
+  'caves', 'palace', 'museum', 'garden', 'gardens', 'reserve',
+]);
+
+export function isBlockedNonPlaceCandidate(title: string, description = ''): boolean {
+  const normalized = `${title} ${description}`.replace(/[_-]+/g, ' ');
+  return BLOCKED_TITLE_TERMS.test(normalized);
+}
 
 function stripHtml(raw: string): string {
   return raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -45,17 +58,24 @@ export function scoreImageCandidate(
   const cleanName = ctx.name.replace(/\(.*?\)/g, '').replace(/—/g, ' ').trim().toLowerCase();
   const shortName = (ctx.shortName || '').trim().toLowerCase();
 
-  // 1. Exact destination name match
+  if (isBlockedNonPlaceCandidate(candidate.title, candidate.description)) {
+    return 0;
+  }
+
+  // 1. Exact destination name or distinctive token match (REQUIRED)
   if (cleanName && hay.includes(cleanName)) {
     score += 45;
   } else {
-    // Partial token overlap for multi-word landmark names
     const tokens = cleanName
-      .split(/[\s,&/-]+/)
-      .filter((t) => t.length >= 4 && !['india', 'temple', 'fort', 'lake', 'falls', 'national', 'park'].includes(t));
+      .split(/[^a-z0-9]+/)
+      .filter((t) => t.length >= 4 && !GENERIC_PLACE_WORDS.has(t));
     const hits = tokens.filter((t) => hay.includes(t)).length;
+    if (tokens.length > 0 && hits === 0) {
+      // Never return an unrelated image just because state/category matched
+      return 0;
+    }
     if (tokens.length > 0) {
-      score += Math.round((hits / tokens.length) * 35);
+      score += Math.round((hits / tokens.length) * 38);
     }
   }
 
@@ -72,17 +92,24 @@ export function scoreImageCandidate(
     score += 8;
   }
 
-  // 4. Resolution & landscape suitability
-  if (candidate.imageWidth >= 1000 && candidate.imageHeight >= 600) score += 12;
-  else if (candidate.imageWidth >= 600) score += 6;
-  else if (candidate.imageWidth > 0 && candidate.imageWidth < 400) score -= 25;
+  // 4. Resolution & landscape suitability (avoid vertical headshots)
+  if (candidate.imageWidth >= 1000 && candidate.imageHeight >= 600 && candidate.imageWidth >= candidate.imageHeight) {
+    score += 14;
+  } else if (candidate.imageWidth >= 600 && candidate.imageWidth >= candidate.imageHeight) {
+    score += 8;
+  } else if (candidate.imageWidth > 0 && candidate.imageWidth < 400) {
+    score -= 25;
+  }
+  if (candidate.imageHeight > 0 && candidate.imageWidth > 0 && candidate.imageHeight > candidate.imageWidth * 1.15) {
+    score -= 20;
+  }
 
   // 5. License & provider reliability
   if (candidate.licenseName && !candidate.licenseName.toLowerCase().includes('unknown')) {
     score += 10;
   }
-  if (BLOCKED_TITLE_TERMS.test(candidate.title)) {
-    score -= 45;
+  if (isBlockedNonPlaceCandidate(candidate.title, candidate.description)) {
+    score -= 80;
   }
 
   return Math.max(0, Math.min(100, score));
@@ -117,6 +144,77 @@ async function fetchWithTimeoutAndRetry(
     }
   }
   throw lastErr;
+}
+
+export async function searchWikipediaPlaceImages(
+  query: string,
+  ctx: DestinationSearchContext,
+  limit = 6
+): Promise<ProviderImageCandidate[]> {
+  const params = new URLSearchParams({
+    action: 'query',
+    format: 'json',
+    origin: '*',
+    generator: 'search',
+    gsrsearch: query,
+    gsrlimit: String(limit),
+    prop: 'pageimages|extracts|info',
+    piprop: 'thumbnail|original',
+    pithumbsize: '1200',
+    exintro: '1',
+    explaintext: '1',
+    exchars: '350',
+    inprop: 'url',
+  });
+
+  const res = await fetchWithTimeoutAndRetry(
+    `https://en.wikipedia.org/w/api.php?${params.toString()}`,
+    { headers: { 'User-Agent': 'NIKDHARA/2.0 (https://nikdhara.in; bharatoneyatra@gmail.com)' } }
+  );
+  if (!res.ok) return [];
+  const data = await res.json();
+  const pages = Object.values(data?.query?.pages || {}) as any[];
+  const PERSON_BIO_RE =
+    /\b(is an indian politician|was an indian politician|member of parliament|member of the legislative|chief minister of|cricketer|indian actor|actress|singer|born \d{1,2}\s+[a-z]+\s+\d{4})\b/i;
+
+  const candidates: ProviderImageCandidate[] = [];
+  for (const page of pages) {
+    const title = String(page.title || '');
+    const extract = String(page.extract || '');
+    if (PERSON_BIO_RE.test(extract)) continue;
+    const thumb = page?.thumbnail?.source;
+    const orig = page?.original?.source || thumb;
+    if (!thumb) continue;
+    if (BLOCKED_EXTENSIONS.test(thumb) || isBlockedNonPlaceCandidate(title, `${extract} ${thumb}`)) {
+      continue;
+    }
+    const width = Number(page?.thumbnail?.width || 0);
+    const height = Number(page?.thumbnail?.height || 0);
+    if (width > 0 && width < 250) continue;
+
+    const base: ProviderImageCandidate = {
+      provider: 'wikimedia',
+      providerImageId: `wp-${page.pageid}`,
+      originalImageUrl: String(orig),
+      displayImageUrl: String(thumb),
+      thumbnailUrl: String(thumb).replace(/\/\d+px-/, '/400px-'),
+      title,
+      description: extract,
+      photographerName: 'Wikipedia Contributor',
+      sourcePageUrl: String(page.fullurl || ''),
+      licenseName: 'Wikipedia / CC',
+      attributionText: `Wikipedia — ${title}`,
+      imageWidth: width,
+      imageHeight: height,
+      imageFormat: 'jpeg',
+      matchConfidence: 0,
+    };
+    base.matchConfidence = scoreImageCandidate(base, ctx);
+    if (base.matchConfidence > 0) {
+      candidates.push(base);
+    }
+  }
+  return candidates.sort((a, b) => b.matchConfidence - a.matchConfidence).slice(0, limit);
 }
 
 export async function searchWikimediaCommons(
@@ -161,6 +259,7 @@ export async function searchWikimediaCommons(
     const licenseName = stripHtml(String(meta.LicenseShortName?.value || 'CC / Wikimedia'));
     const licenseUrl = meta.LicenseUrl?.value ? String(meta.LicenseUrl.value) : undefined;
     const description = stripHtml(String(meta.ImageDescription?.value || meta.ObjectName?.value || title));
+    if (isBlockedNonPlaceCandidate(title, description)) continue;
     const displayImageUrl = String(info.thumburl || info.url);
     const thumbnailUrl = displayImageUrl.replace(/\/\d+px-/, '/400px-');
 

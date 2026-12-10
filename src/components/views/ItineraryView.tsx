@@ -135,6 +135,7 @@ interface ItineraryViewProps {
   onEditTransportLeg?: (leg: TransportLeg) => void;
   onEditStay?: (stay: AccommodationStay) => void;
   onNavigateToSection?: (tab: 'stay' | 'tickets' | 'documents' | 'memories') => void;
+  onScrollKeyChange?: (subKey: string) => void;
 }
 
 export type DetailSubTab =
@@ -493,10 +494,15 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   onEditTransportLeg,
   onEditStay,
   onNavigateToSection,
+  onScrollKeyChange,
 }) => {
   // Navigation & View mode: 'list' (Screen 1) or 'details' (Screens 2, 3, 4)
   const [currentView, setCurrentView] = useState<'list' | 'details'>(initialView);
   const [itinerarySubTab, setItinerarySubTab] = useState<'itinerary' | 'map' | 'timeline' | 'daywise'>('itinerary');
+
+  useEffect(() => {
+    onScrollKeyChange?.(itinerarySubTab);
+  }, [itinerarySubTab, onScrollKeyChange]);
   const [timelineFilter, setTimelineFilter] = useState<'all' | 'completed' | 'current' | 'upcoming'>('all');
   const [showAddDayModal, setShowAddDayModal] = useState(false);
   const [showQuickFabMenu, setShowQuickFabMenu] = useState(false);

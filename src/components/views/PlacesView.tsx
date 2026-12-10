@@ -75,6 +75,7 @@ export interface PlacesViewProps {
   initialSelectedPlaceId?: string;
   onBack?: () => void;
   onOpenTripSwitcher?: () => void;
+  onScrollKeyChange?: (subKey: string) => void;
 }
 
 export function getPlaceStatusBadge(status?: string, needsVerification?: boolean) {
@@ -661,6 +662,7 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
   initialSelectedPlaceId,
   onBack,
   onOpenTripSwitcher,
+  onScrollKeyChange,
 }) => {
   const handleAdd = onAddPlace || onSavePlace;
   const handleEdit = onEditPlace || onSavePlace;
@@ -669,6 +671,14 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
   const [selectedPlaceId, setSelectedPlaceId] = useState<string>(
     initialSelectedPlaceId || places[0]?.id || ''
   );
+
+  useEffect(() => {
+    onScrollKeyChange?.(
+      currentScreen === 'details' && selectedPlaceId
+        ? `${currentScreen}:${selectedPlaceId}`
+        : currentScreen
+    );
+  }, [currentScreen, selectedPlaceId, onScrollKeyChange]);
 
   // Synchronize when parent updates target place or screen
   useEffect(() => {

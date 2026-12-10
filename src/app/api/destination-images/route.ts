@@ -3,6 +3,7 @@ import {
   searchPexels,
   searchUnsplash,
   searchWikimediaCommons,
+  searchWikipediaPlaceImages,
   type DestinationSearchContext,
   type ProviderImageCandidate,
 } from '@/lib/image-providers';
@@ -18,7 +19,7 @@ interface CachedSearchResult {
 
 const SERVER_CACHE = new Map<string, CachedSearchResult>();
 const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 hours
-const AUTO_CONFIDENCE_THRESHOLD = 35;
+const AUTO_CONFIDENCE_THRESHOLD = 45;
 
 export async function GET(req: NextRequest) {
   try {
@@ -59,8 +60,9 @@ export async function GET(req: NextRequest) {
       category,
     };
 
-    const providersChecked = ['wikimedia'];
-    const [wmResults, unResults, pxResults] = await Promise.all([
+    const providersChecked = ['wikimedia', 'wikipedia'];
+    const [wpResults, wmResults, unResults, pxResults] = await Promise.all([
+      searchWikipediaPlaceImages(searchQuery, ctx, 6).catch(() => []),
       searchWikimediaCommons(searchQuery, ctx, 10).catch(() => []),
       searchUnsplash(searchQuery, ctx, 6).catch(() => []),
       searchPexels(searchQuery, ctx, 6).catch(() => []),
@@ -69,7 +71,7 @@ export async function GET(req: NextRequest) {
     if (process.env.UNSPLASH_ACCESS_KEY) providersChecked.push('unsplash');
     if (process.env.PEXELS_API_KEY) providersChecked.push('pexels');
 
-    const merged = [...wmResults, ...unResults, ...pxResults].sort(
+    const merged = [...wpResults, ...wmResults, ...unResults, ...pxResults].sort(
       (a, b) => b.matchConfidence - a.matchConfidence
     );
 

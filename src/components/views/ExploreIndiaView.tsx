@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bookmark, Camera, CheckCircle2, Compass, MapPin, Plus, Search, Sparkles, X } from 'lucide-react';
 import { AtlasDestination, INDIAN_STATES } from '@/lib/atlas-data';
 import {
@@ -8,6 +8,7 @@ import {
   getCategoryFallbackImage,
   getExploreBharatDestinations,
   getPilgrimageDestinations,
+  getRepresentativeCategoryPhoto,
   resolveCanonicalDestinationId,
 } from '@/lib/destination-classification';
 import {
@@ -92,6 +93,7 @@ export const ExploreIndiaView: React.FC<ExploreIndiaViewProps> = ({
   const [detailDest, setDetailDest] = useState<AtlasDestination | null>(initialDestination);
   const [imagePickerOpen, setImagePickerOpen] = useState(false);
   const [imageVersion, setImageVersion] = useState(0);
+  const attemptedDiscoveryIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!detailDest) return;
@@ -176,49 +178,110 @@ export const ExploreIndiaView: React.FC<ExploreIndiaViewProps> = ({
   }, [search, selectedState, selectedCategory, questionnaire, pilgrimageMode, pilgrimageCircuit]);
 
   const paged = paginateSlice(filtered, page, 18);
+  const visibleIdsKey = paged.visible.map((d) => d.id).join('|');
+
+  // Discover real original place images for visible cards that only have a category SVG fallback
+  useEffect(() => {
+    let cancelled = false;
+    const pending = paged.visible.filter(
+      (d) =>
+        !attemptedDiscoveryIdsRef.current.has(d.id) &&
+        getEffectiveDestinationImageRecord(d).verificationStatus === 'fallback'
+    );
+    if (pending.length === 0) return;
+
+    for (const d of pending) {
+      attemptedDiscoveryIdsRef.current.add(d.id);
+    }
+
+    const runBatch = async () => {
+      let foundAny = false;
+      const BATCH_SIZE = 4;
+      for (let i = 0; i < pending.length; i += BATCH_SIZE) {
+        if (cancelled) return;
+        const slice = pending.slice(i, i + BATCH_SIZE);
+        const results = await Promise.allSettled(
+          slice.map((dest) => discoverDestinationImage(dest))
+        );
+        if (cancelled) return;
+        if (results.some((r) => r.status === 'fulfilled' && r.value !== null)) {
+          foundAny = true;
+        }
+      }
+      if (!cancelled && foundAny) {
+        setImageVersion((v) => v + 1);
+      }
+    };
+
+    runBatch();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleIdsKey]);
+
+  void imageVersion;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {pilgrimageMode ? (
-        <div className="rounded-3xl bg-gradient-to-br from-[#0B3528] via-[#0F4C3A] to-[#146B51] text-white p-5 border border-[#D4AF37]/40 space-y-2.5">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-[10px] font-black uppercase text-amber-200">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Sacred Bharat • {filtered.length} Pilgrimage Destinations</span>
-          </div>
-          <h3 className="text-xl font-serif font-black">Pilgrimage &amp; Spiritual Journeys</h3>
-          <p className="text-xs text-emerald-100">
-            Showing only verified temples, Jyotirlingas, Char Dham shrines, sacred ghats, and spiritual circuits across Bharat.
-          </p>
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {PILGRIMAGE_CIRCUIT_PILLS.map((pill) => (
-              <button
-                key={pill.id}
-                type="button"
-                onClick={() => {
-                  setPilgrimageCircuit(pill.id);
-                  setPage(1);
-                }}
-                className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold border transition-all cursor-pointer ${
-                  pilgrimageCircuit === pill.id
-                    ? 'bg-[#D4AF37] text-[#0B3528] border-[#D4AF37]'
-                    : 'bg-white/10 text-white border-white/25 hover:bg-white/20'
-                }`}
-              >
-                {pill.label}
-              </button>
-            ))}
+        <div className="relative rounded-3xl overflow-hidden bg-[#0B3528] text-white border border-[#D4AF37]/40 shadow-sm">
+          <img
+            src="/images/about/hero-banner.jpg"
+            alt="Sacred Bharat Pilgrimage"
+            className="absolute inset-0 w-full h-full object-cover opacity-25 pointer-events-none"
+          />
+          <div className="relative z-10 p-4 sm:p-5 space-y-2.5 bg-gradient-to-br from-[#0B3528]/85 via-[#0F4C3A]/80 to-[#146B51]/85">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-[10px] font-black uppercase text-amber-200">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Sacred Bharat • {filtered.length} Pilgrimage Destinations</span>
+            </div>
+            <h3 className="text-lg sm:text-xl font-serif font-black leading-tight">
+              Pilgrimage &amp; Spiritual Journeys
+            </h3>
+            <p className="text-[11.5px] sm:text-xs text-emerald-100/95 leading-relaxed">
+              Verified temples, Jyotirlingas, Char Dham shrines, sacred ghats, and spiritual circuits across Bharat.
+            </p>
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 pb-0.5">
+              {PILGRIMAGE_CIRCUIT_PILLS.map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => {
+                    setPilgrimageCircuit(pill.id);
+                    setPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap border transition-all cursor-pointer shrink-0 ${
+                    pilgrimageCircuit === pill.id
+                      ? 'bg-[#D4AF37] text-[#0B3528] border-[#D4AF37]'
+                      : 'bg-white/10 text-white border-white/25 hover:bg-white/20'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       ) : (
-        <div className="rounded-3xl bg-gradient-to-br from-[#0B3528] via-[#0F4C3A] to-[#146B51] text-white p-5 border border-[#D4AF37]/30 space-y-2">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-[10px] font-black uppercase text-amber-200">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>All-India Discovery • {INDIAN_STATES.length} States &amp; UTs</span>
+        <div className="relative rounded-3xl overflow-hidden bg-[#0B3528] text-white border border-[#D4AF37]/30 shadow-sm">
+          <img
+            src="/images/covers/india-himalayas.jpg"
+            alt="Explore Bharat"
+            className="absolute inset-0 w-full h-full object-cover opacity-25 pointer-events-none"
+          />
+          <div className="relative z-10 p-4 sm:p-5 space-y-2 bg-gradient-to-br from-[#0B3528]/85 via-[#0F4C3A]/80 to-[#146B51]/85">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-[10px] font-black uppercase text-amber-200">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>All-India Discovery • {INDIAN_STATES.length} States &amp; UTs</span>
+            </div>
+            <h3 className="text-lg sm:text-xl font-serif font-black leading-tight">
+              Explore Every Corner of Bharat
+            </h3>
+            <p className="text-[11.5px] sm:text-xs text-emerald-100/95 leading-relaxed">
+              Showing {filtered.length} verified destinations across all {INDIAN_STATES.length} States &amp; UTs (mountains, beaches, heritage, wildlife, forts &amp; waterfalls).
+            </p>
           </div>
-          <h3 className="text-xl font-serif font-black">Explore Every Corner of Bharat</h3>
-          <p className="text-xs text-emerald-100">
-            Showing {filtered.length} verified destinations across all {INDIAN_STATES.length} States &amp; UTs (mountains, beaches, heritage, wildlife, forts &amp; waterfalls).
-          </p>
         </div>
       )}
 
@@ -290,33 +353,62 @@ export const ExploreIndiaView: React.FC<ExploreIndiaViewProps> = ({
         )}
       </div>
 
-      {/* Destination Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      {/* Destination Cards (Mobile-First Visual Photo Cards) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
         {paged.visible.map((dest) => {
           const isVisited = marks.visitedIds.includes(dest.id);
           const isWish = marks.wishlistIds.includes(dest.id);
+          const imgRec = getEffectiveDestinationImageRecord(dest);
+          const isFallback = imgRec.verificationStatus === 'fallback';
+          const cardPhotoUrl = isFallback
+            ? getRepresentativeCategoryPhoto(dest.category, getCanonicalMeta(dest).classification)
+            : imgRec.displayImageUrl;
           return (
             <div
               key={dest.id}
               className="bg-white rounded-3xl overflow-hidden border border-[#E6D9C2] shadow-xs flex flex-col justify-between"
             >
-              <div className="p-4 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="text-[10px] font-black uppercase text-[#0F5B44]">
-                      {dest.state} • {dest.category}
-                    </span>
-                    <h4 className="text-sm font-black text-[#0B3528]">{dest.name}</h4>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
+              <div>
+                {/* Original Destination Image Header */}
+                <div
+                  onClick={() => setDetailDest(dest)}
+                  className="relative h-44 sm:h-40 bg-[#0B3528] overflow-hidden cursor-pointer group"
+                >
+                  <img
+                    src={cardPhotoUrl}
+                    alt={dest.name}
+                    loading="lazy"
+                    decoding="async"
+                    onError={(e) => {
+                      const fb = getRepresentativeCategoryPhoto(
+                        dest.category,
+                        getCanonicalMeta(dest).classification
+                      );
+                      if (!e.currentTarget.src.endsWith(fb)) e.currentTarget.src = fb;
+                    }}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/25 pointer-events-none" />
+
+                  {/* Top-left State & Category Badge */}
+                  <span className="absolute top-2.5 left-2.5 max-w-[68%] truncate px-2.5 py-1 rounded-full bg-[#0B3528]/80 backdrop-blur-xs text-[10px] font-black uppercase tracking-wide text-amber-200 border border-white/15">
+                    {dest.state} • {dest.category}
+                  </span>
+
+                  {/* Top-right Visited & Wishlist Buttons */}
+                  <div
+                    className="absolute top-2.5 right-2.5 flex items-center gap-1"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <button
                       type="button"
                       onClick={() => toggleMark(dest.id, 'visited')}
                       title="Mark Visited"
-                      className={`p-1.5 rounded-lg border ${
+                      aria-label={`Mark ${dest.name} visited`}
+                      className={`p-1.5 rounded-full border shadow-xs cursor-pointer ${
                         isVisited
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-[#FAF6ED] text-gray-600 border-[#E6D9C2]'
+                          ? 'bg-emerald-600 text-white border-emerald-500'
+                          : 'bg-white/90 text-gray-700 border-white/60 hover:bg-white'
                       }`}
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
@@ -325,42 +417,71 @@ export const ExploreIndiaView: React.FC<ExploreIndiaViewProps> = ({
                       type="button"
                       onClick={() => toggleMark(dest.id, 'wishlist')}
                       title="Save to Wishlist"
-                      className={`p-1.5 rounded-lg border ${
+                      aria-label={`Save ${dest.name} to wishlist`}
+                      className={`p-1.5 rounded-full border shadow-xs cursor-pointer ${
                         isWish
-                          ? 'bg-amber-500 text-white border-amber-500'
-                          : 'bg-[#FAF6ED] text-gray-600 border-[#E6D9C2]'
+                          ? 'bg-amber-500 text-white border-amber-400'
+                          : 'bg-white/90 text-gray-700 border-white/60 hover:bg-white'
                       }`}
                     >
                       <Bookmark className="w-3.5 h-3.5" />
                     </button>
                   </div>
+
+                  {/* Bottom Title Overlay */}
+                  <div className="absolute bottom-2.5 left-3 right-3 text-white pointer-events-none">
+                    <h4 className="text-[15px] font-black leading-snug drop-shadow-xs line-clamp-1">
+                      {dest.name}
+                    </h4>
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-emerald-100/90 mt-0.5">
+                      <span className="flex items-center gap-1 truncate">
+                        <MapPin className="w-3 h-3 text-[#D4AF37] shrink-0" />
+                        {dest.coordinates.lat.toFixed(2)}°N, {dest.coordinates.lng.toFixed(2)}°E
+                      </span>
+                      {isFallback && (
+                        <span className="px-1.5 py-0.5 rounded bg-black/45 text-[9px] font-bold text-amber-100 shrink-0">
+                          Representative
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <p className="text-xs text-gray-600 line-clamp-2">{dest.summary}</p>
-                <div className="flex items-center justify-between text-[10px] text-gray-500 pt-1">
-                  <span className="flex items-center gap-1">
-                    <MapPin className="w-3 h-3 text-[#0F5B44]" />
-                    {dest.coordinates.lat.toFixed(2)}°N, {dest.coordinates.lng.toFixed(2)}°E
-                  </span>
-                  <span>{dest.bestSeason || dest.bestTimeToVisit || 'Year-round'}</span>
+
+                {/* Card Body */}
+                <div className="p-3.5 space-y-1.5">
+                  <p className="text-xs text-gray-600 line-clamp-2 leading-relaxed">
+                    {dest.summary}
+                  </p>
+                  <div className="flex items-center justify-between text-[10.5px] text-[#0F5B44] font-semibold pt-0.5">
+                    <span>Best time: {dest.bestSeason || dest.bestTimeToVisit || 'Year-round'}</span>
+                  </div>
                 </div>
               </div>
+
+              {/* Compact 2-Column Mobile Action Bar */}
+              <div
+                className={`grid ${
+                  onSelectForMap ? 'grid-cols-2 divide-x divide-[#E6D9C2]' : 'grid-cols-1'
+                } border-t border-[#E6D9C2]`}
+              >
                 <button
                   type="button"
                   onClick={() => setDetailDest(dest)}
-                  className="w-full py-2 bg-white hover:bg-[#FAF6ED] border-t border-[#E6D9C2] text-[11px] font-black text-[#0F5B44] flex items-center justify-center gap-1 cursor-pointer"
+                  className="py-2.5 px-2 bg-white hover:bg-[#FAF6ED] text-[11px] font-black text-[#0F5B44] flex items-center justify-center gap-1 cursor-pointer"
                 >
                   <span>View Destination Details</span>
                 </button>
-              {onSelectForMap && (
-                <button
-                  type="button"
-                  onClick={() => onSelectForMap(dest)}
-                  className="w-full py-2 bg-[#FAF6ED] hover:bg-[#F3EAD8] border-t border-[#E6D9C2] text-[11px] font-black text-[#0B3528] flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <Compass className="w-3.5 h-3.5" />
-                  <span>View on 3D India Map</span>
-                </button>
-              )}
+                {onSelectForMap && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectForMap(dest)}
+                    className="py-2.5 px-2 bg-[#FAF6ED] hover:bg-[#F3EAD8] text-[11px] font-black text-[#0B3528] flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Compass className="w-3.5 h-3.5 shrink-0" />
+                    <span>3D India Map</span>
+                  </button>
+                )}
+              </div>
             </div>
           );
         })}
@@ -386,17 +507,24 @@ export const ExploreIndiaView: React.FC<ExploreIndiaViewProps> = ({
               {(() => {
                 void imageVersion;
                 const imgRec = getEffectiveDestinationImageRecord(detailDest);
+                const detailUrl =
+                  imgRec.verificationStatus === 'fallback'
+                    ? getRepresentativeCategoryPhoto(
+                        detailDest.category,
+                        getCanonicalMeta(detailDest).classification
+                      )
+                    : imgRec.displayImageUrl;
                 return (
                   <>
                     <img
-                      src={imgRec.displayImageUrl}
+                      src={detailUrl}
                       alt={detailDest.name}
                       onError={(e) => {
-                        const fb = getCategoryFallbackImage(
+                        const fb = getRepresentativeCategoryPhoto(
                           detailDest.category,
                           getCanonicalMeta(detailDest).classification
                         );
-                        if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
+                        if (!e.currentTarget.src.endsWith(fb)) e.currentTarget.src = fb;
                       }}
                       className="w-full h-full object-cover"
                     />
