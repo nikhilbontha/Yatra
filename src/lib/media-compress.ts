@@ -254,7 +254,11 @@ export async function compressMediaFile(
         const h = img.naturalHeight || img.height || 900;
 
         const optimizedDataUrl = renderScaledCanvas(img, w, h, preset.maxDim, preset.jpegQuality);
-        const thumbnailUrl = renderScaledCanvas(img, w, h, 360, 0.65) || optimizedDataUrl;
+        let thumbnailUrl = renderScaledCanvas(img, w, h, 360, 0.65);
+        if (thumbnailUrl && thumbnailUrl.length > 100_000) {
+          thumbnailUrl = renderScaledCanvas(img, w, h, 260, 0.55) || thumbnailUrl;
+        }
+        if (!thumbnailUrl) thumbnailUrl = optimizedDataUrl;
 
         if (optimizedDataUrl) {
           const optimizedBytes = estimateDataUrlBytes(optimizedDataUrl);
@@ -278,6 +282,35 @@ export async function compressMediaFile(
     }
 
     const fallbackDataUrl = await readFileAsDataUrl(file);
+    if (fallbackDataUrl) {
+      try {
+        const img = await loadImage(fallbackDataUrl);
+        const w = img.naturalWidth || img.width || 1200;
+        const h = img.naturalHeight || img.height || 900;
+        const optimizedDataUrl =
+          renderScaledCanvas(img, w, h, preset.maxDim, preset.jpegQuality) || fallbackDataUrl;
+        let thumbnailUrl = renderScaledCanvas(img, w, h, 360, 0.65);
+        if (thumbnailUrl && thumbnailUrl.length > 100_000) {
+          thumbnailUrl = renderScaledCanvas(img, w, h, 260, 0.55) || thumbnailUrl;
+        }
+        if (!thumbnailUrl) thumbnailUrl = optimizedDataUrl;
+        const optimizedBytes = estimateDataUrlBytes(optimizedDataUrl);
+        const savingsPercent =
+          originalBytes > 0 && optimizedBytes < originalBytes
+            ? Math.round(((originalBytes - optimizedBytes) / originalBytes) * 100)
+            : 0;
+        return {
+          mediaType: 'photo',
+          originalBytes,
+          optimizedBytes,
+          savingsPercent,
+          thumbnailUrl,
+          optimizedDataUrl,
+        };
+      } catch {
+        // Ignore if fallbackDataUrl cannot be decoded into Image
+      }
+    }
     const fallbackBytes = fallbackDataUrl ? estimateDataUrlBytes(fallbackDataUrl) : originalBytes;
     return {
       mediaType: 'photo',

@@ -320,15 +320,13 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
 
   useEffect(() => {
     if (!isOnline || !driveConn.connected) return;
-    const missing = activeMemories
-      .filter((n) => {
-        if (attemptedDriveThumbIdsRef.current.has(n.id)) return false;
-        if (driveThumbUrlsRef.current[n.id]) return false;
-        const thumb = getMemoryThumbSrc(n);
-        if (thumb && !failedThumbIds[n.id]) return false;
-        return Boolean(extractDriveFileId(n));
-      })
-      .slice(0, 12);
+    const missing = activeMemories.filter((n) => {
+      if (attemptedDriveThumbIdsRef.current.has(n.id)) return false;
+      if (driveThumbUrlsRef.current[n.id]) return false;
+      const thumb = getMemoryThumbSrc(n);
+      if (thumb && !failedThumbIds[n.id]) return false;
+      return Boolean(extractDriveFileId(n));
+    });
 
     if (missing.length === 0) return;
 
@@ -337,17 +335,24 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
       attemptedDriveThumbIdsRef.current.add(n.id);
     }
 
-    Promise.allSettled(
-      missing.map(async (n) => {
-        const fileId = extractDriveFileId(n);
-        if (!fileId) return;
-        const { blob } = await downloadDriveBackupFile(fileId);
+    (async () => {
+      const BATCH_SIZE = 6;
+      for (let i = 0; i < missing.length; i += BATCH_SIZE) {
         if (cancelled) return;
-        const url = URL.createObjectURL(blob);
-        driveThumbUrlsRef.current[n.id] = url;
-        setDriveThumbMap((prev) => ({ ...prev, [n.id]: url }));
-      })
-    );
+        const slice = missing.slice(i, i + BATCH_SIZE);
+        await Promise.allSettled(
+          slice.map(async (n) => {
+            const fileId = extractDriveFileId(n);
+            if (!fileId) return;
+            const { blob } = await downloadDriveBackupFile(fileId);
+            if (cancelled) return;
+            const url = URL.createObjectURL(blob);
+            driveThumbUrlsRef.current[n.id] = url;
+            setDriveThumbMap((prev) => ({ ...prev, [n.id]: url }));
+          })
+        );
+      }
+    })();
 
     return () => {
       cancelled = true;

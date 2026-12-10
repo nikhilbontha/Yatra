@@ -92,7 +92,7 @@ export function encodeMemoryContent(cleanContent: string, meta: RichMemoryMeta):
   return `${cleanContent.trim()}${META_MARKER}${JSON.stringify(meta)}-->`;
 }
 
-const MAX_SYNC_THUMB_CHARS = 120_000;
+const MAX_SYNC_THUMB_CHARS = 260_000;
 
 export function encodeTripNoteForCloud(note: Partial<TripNote>): string {
   const { cleanContent, meta } = parseMemoryMeta(note as TripNote);
