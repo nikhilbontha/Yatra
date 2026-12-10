@@ -189,9 +189,71 @@ async function compressPhotoViaBitmap(
   }
 }
 
+export async function saveLocalVideoToCache(noteId: string, file: Blob): Promise<boolean> {
+  if (typeof window === 'undefined' || typeof caches === 'undefined') return false;
+  try {
+    const cache = await caches.open('nikdhara-local-videos');
+    const res = new Response(file, {
+      headers: { 'Content-Type': file.type || 'video/mp4' },
+    });
+    await cache.put(`/local-video/${encodeURIComponent(noteId)}`, res);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadLocalVideoUrlFromCache(noteId: string): Promise<string | null> {
+  if (typeof window === 'undefined' || typeof caches === 'undefined') return null;
+  try {
+    const cache = await caches.open('nikdhara-local-videos');
+    const match = await cache.match(`/local-video/${encodeURIComponent(noteId)}`);
+    if (!match) return null;
+    const blob = await match.blob();
+    if (!blob || blob.size === 0) return null;
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
+}
+
 export function isVideoFile(file: File): boolean {
   if (file.type && file.type.startsWith('video/')) return true;
   return /\.(mp4|mov|m4v|webm|mkv|avi|3gp)$/i.test(file.name || '');
+}
+
+export function isHeicFile(file: Blob, fileName?: string): boolean {
+  const mime = (file.type || '').toLowerCase();
+  if (mime === 'image/heic' || mime === 'image/heif' || mime === 'image/heic-sequence' || mime === 'image/heif-sequence') {
+    return true;
+  }
+  const name = fileName || (typeof File !== 'undefined' && file instanceof File ? file.name : '');
+  return /\.(heic|heif)$/i.test(name || '');
+}
+
+let heicQueue: Promise<unknown> = Promise.resolve();
+
+export async function convertHeicBlobToJpeg(blob: Blob, quality = 0.85): Promise<Blob> {
+  if (typeof window === 'undefined') {
+    throw new Error('HEIC conversion is only available in browser environments.');
+  }
+  const run = async (): Promise<Blob> => {
+    const mod = await import('heic2any');
+    const heic2any = (mod as any).default || mod;
+    const converted = await heic2any({
+      blob,
+      toType: 'image/jpeg',
+      quality,
+    });
+    const outBlob = Array.isArray(converted) ? converted[0] : converted;
+    if (!(outBlob instanceof Blob) || outBlob.size === 0) {
+      throw new Error('HEIC conversion produced an empty output.');
+    }
+    return outBlob;
+  };
+  const next = heicQueue.then(run, run);
+  heicQueue = next.catch(() => {});
+  return next;
 }
 
 export async function compressMediaFile(
@@ -307,9 +369,9 @@ export async function compressMediaFile(
           ? Math.max(0, Math.min(99, Math.round(((originalBytes - thumbBytes) / originalBytes) * 100)))
           : 0;
 
-      // For smaller videos (<= 8 MB), also keep playable data URL if local server is offline
+      // Only inline tiny clips (<= 2 MB) as base64; larger MP4s stream directly via File/Drive without RAM bloat
       let playableDataUrl = resolvedThumb;
-      if (originalBytes <= 8 * 1024 * 1024) {
+      if (originalBytes <= 2 * 1024 * 1024) {
         const readUrl = await readFileAsDataUrl(file);
         if (readUrl) playableDataUrl = readUrl;
       }
@@ -330,10 +392,10 @@ export async function compressMediaFile(
     }
   }
 
-  // Fast low-memory path using createImageBitmap (prevents Android WebView OOM on 40+ photos)
-  const bitmapResult = await compressPhotoViaBitmap(file, preset.maxDim, preset.jpegQuality);
-  if (bitmapResult) {
-    const optimizedBytes = estimateDataUrlBytes(bitmapResult.optimizedDataUrl);
+  // Try low-memory native createImageBitmap first (also works on devices with native HEIC codec)
+  const nativeBitmapResult = await compressPhotoViaBitmap(file, preset.maxDim, preset.jpegQuality);
+  if (nativeBitmapResult) {
+    const optimizedBytes = estimateDataUrlBytes(nativeBitmapResult.optimizedDataUrl);
     const savingsPercent =
       originalBytes > 0
         ? Math.max(0, Math.min(98, Math.round(((originalBytes - optimizedBytes) / originalBytes) * 100)))
@@ -343,13 +405,45 @@ export async function compressMediaFile(
       originalBytes,
       optimizedBytes,
       savingsPercent,
-      thumbnailUrl: bitmapResult.thumbnailUrl,
-      optimizedDataUrl: bitmapResult.optimizedDataUrl,
+      thumbnailUrl: nativeBitmapResult.thumbnailUrl,
+      optimizedDataUrl: nativeBitmapResult.optimizedDataUrl,
     };
   }
 
+  // Auto-convert HEIC/HEIF images (when native codec is absent) to JPEG
+  let workingFile: File = file;
+  if (isHeicFile(file)) {
+    try {
+      const jpegBlob = await convertHeicBlobToJpeg(file, 0.68);
+      const jpegName = (file.name || 'photo.heic').replace(/\.(heic|heif)$/i, '.jpg');
+      workingFile = new File([jpegBlob], jpegName.endsWith('.jpg') ? jpegName : `${jpegName}.jpg`, {
+        type: 'image/jpeg',
+      });
+      await new Promise((r) => setTimeout(r, 150));
+      const convertedBitmap = await compressPhotoViaBitmap(workingFile, preset.maxDim, preset.jpegQuality);
+      if (convertedBitmap) {
+        const optimizedBytes = estimateDataUrlBytes(convertedBitmap.optimizedDataUrl);
+        const savingsPercent =
+          originalBytes > 0
+            ? Math.max(0, Math.min(98, Math.round(((originalBytes - optimizedBytes) / originalBytes) * 100)))
+            : 0;
+        return {
+          mediaType: 'photo',
+          originalBytes,
+          optimizedBytes,
+          savingsPercent,
+          thumbnailUrl: convertedBitmap.thumbnailUrl,
+          optimizedDataUrl: convertedBitmap.optimizedDataUrl,
+        };
+      }
+    } catch {
+      // Continue with fallback handling if conversion fails
+    }
+  }
+
   // Photo compression using ObjectURL with safe FileReader fallback
-  const photoObjectUrl = typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(file) : '';
+  const photoObjectUrl =
+    typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(workingFile) : '';
   try {
     if (photoObjectUrl) {
       try {
@@ -385,7 +479,35 @@ export async function compressMediaFile(
       }
     }
 
-    const fallbackDataUrl = await readFileAsDataUrl(file);
+    // If native decode failed and file wasn't explicitly tagged as HEIC, try HEIC-to-JPEG conversion once
+    if (workingFile === file && !isHeicFile(file)) {
+      try {
+        const jpegBlob = await convertHeicBlobToJpeg(file, 0.86);
+        const jpegFile = new File([jpegBlob], `${(file.name || 'photo').replace(/\.[^.]+$/, '')}.jpg`, {
+          type: 'image/jpeg',
+        });
+        const retryBitmap = await compressPhotoViaBitmap(jpegFile, preset.maxDim, preset.jpegQuality);
+        if (retryBitmap) {
+          const optimizedBytes = estimateDataUrlBytes(retryBitmap.optimizedDataUrl);
+          const savingsPercent =
+            originalBytes > 0
+              ? Math.max(0, Math.min(98, Math.round(((originalBytes - optimizedBytes) / originalBytes) * 100)))
+              : 0;
+          return {
+            mediaType: 'photo',
+            originalBytes,
+            optimizedBytes,
+            savingsPercent,
+            thumbnailUrl: retryBitmap.thumbnailUrl,
+            optimizedDataUrl: retryBitmap.optimizedDataUrl,
+          };
+        }
+      } catch {
+        // Not a HEIC file or conversion failed
+      }
+    }
+
+    const fallbackDataUrl = await readFileAsDataUrl(workingFile);
     if (fallbackDataUrl) {
       try {
         const img = await loadImage(fallbackDataUrl);

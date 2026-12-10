@@ -33,6 +33,39 @@ export async function GET(request: NextRequest) {
       auth.userId,
       auth.accessToken
     );
+
+    const streamMode = request.nextUrl.searchParams.get('stream') === '1';
+    const rangeHeader = request.headers.get('range');
+    if (streamMode || rangeHeader) {
+      const mediaRes = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            ...(rangeHeader ? { Range: rangeHeader } : {}),
+          },
+        }
+      );
+      if (!mediaRes.ok && mediaRes.status !== 206) {
+        return NextResponse.json(
+          { error: `Google Drive stream failed (${mediaRes.status})` },
+          { status: mediaRes.status }
+        );
+      }
+      const headers = new Headers();
+      headers.set('Content-Type', mediaRes.headers.get('content-type') || 'application/octet-stream');
+      const len = mediaRes.headers.get('content-length');
+      if (len) headers.set('Content-Length', len);
+      const cr = mediaRes.headers.get('content-range');
+      if (cr) headers.set('Content-Range', cr);
+      headers.set('Accept-Ranges', 'bytes');
+      headers.set('Cache-Control', 'private, max-age=300');
+      return new NextResponse(mediaRes.body, {
+        status: mediaRes.status,
+        headers,
+      });
+    }
+
     const { bytes, mimeType, name, sha256Checksum } = await downloadFileFromGoogleDrive(
       accessToken,
       fileId

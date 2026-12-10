@@ -187,11 +187,17 @@ export function getMemoryThumbSrc(note: TripNote): string {
   }
   if (
     isUsableUrl(note.mediaDataUrl) &&
-    !note.mediaDataUrl!.startsWith('data:video/')
+    !note.mediaDataUrl!.startsWith('data:video/') &&
+    (!note.mediaDataUrl!.startsWith('data:') || note.mediaDataUrl!.length <= 400_000)
   ) {
     return note.mediaDataUrl!;
   }
-  if (note.photos && note.photos.length > 0 && isUsableUrl(note.photos[0])) {
+  if (
+    note.photos &&
+    note.photos.length > 0 &&
+    isUsableUrl(note.photos[0]) &&
+    (!note.photos[0].startsWith('data:') || note.photos[0].length <= 400_000)
+  ) {
     return note.photos[0];
   }
   if (
@@ -218,14 +224,14 @@ export function getMemoryViewerSrc(note: TripNote, isOnline: boolean): { src: st
     return { src: resolveLocalMediaUrl(note.originalMediaUrl!), isOriginal: true };
   }
   if (isUsableUrl(note.mediaDataUrl)) {
-    if (!isVid || note.mediaDataUrl!.startsWith('data:video/')) {
+    if (!isVid || note.mediaDataUrl!.startsWith('data:video/') || note.mediaDataUrl!.startsWith('http') || note.mediaDataUrl!.startsWith('/api/')) {
       return { src: note.mediaDataUrl!, isOriginal: false };
     }
   }
-  if (note.photos && note.photos.length > 0 && isUsableUrl(note.photos[0])) {
+  if (!isVid && note.photos && note.photos.length > 0 && isUsableUrl(note.photos[0])) {
     return { src: note.photos[0], isOriginal: false };
   }
-  if (isUsableUrl(note.thumbnailUrl)) {
+  if (!isVid && isUsableUrl(note.thumbnailUrl)) {
     return { src: note.thumbnailUrl!, isOriginal: false };
   }
   return { src: '', isOriginal: false };

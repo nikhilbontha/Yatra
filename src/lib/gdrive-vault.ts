@@ -537,7 +537,9 @@ export async function listDriveBackups(): Promise<DriveBackupFileEntry[]> {
 export async function downloadDriveBackupFile(
   fileId: string
 ): Promise<{ blob: Blob; filename: string; sha256?: string }> {
-  const endpoint = resolveDriveApiUrl(`/api/gdrive/download?fileId=${encodeURIComponent(fileId)}`);
+  const endpoint = resolveDriveApiUrl(
+    `/api/gdrive/download?fileId=${encodeURIComponent(fileId)}&stream=1`
+  );
   if (!endpoint) {
     throw new Error('Google Drive server endpoint is not configured.');
   }
@@ -625,6 +627,51 @@ export async function uploadBlobToNikdharaDrive(params: {
     throw new Error('Google Drive server endpoint is not configured.');
   }
   const headers = await buildDriveAuthHeaders();
+  // For files > 3.5 MB (e.g. MP4 videos), use direct resumable upload to Google Drive
+  // to bypass Vercel's 4.5 MB serverless request payload limit.
+  if (params.blob.size > 3.5 * 1024 * 1024) {
+    try {
+      const sessionRes = await fetch(resolveDriveApiUrl('/api/gdrive/upload-session'), {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          fileName: params.fileName,
+          mimeType: params.blob.type || 'video/mp4',
+          tripName: params.tripName,
+          dayLabel: params.dayLabel,
+          variant: params.variant,
+          sha256Checksum: params.sha256Checksum,
+        }),
+      });
+      const sessionJson = await safeParseJson<{ uploadUrl?: string; folderPath?: string }>(sessionRes);
+      if (sessionRes.ok && sessionJson?.uploadUrl) {
+        const putRes = await fetch(sessionJson.uploadUrl, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': params.blob.type || 'video/mp4',
+          },
+          body: params.blob,
+        });
+        const putJson = await safeParseJson<any>(putRes);
+        if (putRes.ok && putJson?.id) {
+          return {
+            id: putJson.id,
+            name: putJson.name || params.fileName,
+            size: Number(putJson.size || params.blob.size),
+            md5Checksum: putJson.md5Checksum,
+            webViewLink: putJson.webViewLink,
+            folderPath: sessionJson.folderPath || '',
+          };
+        }
+      }
+    } catch {
+      // Fall back to standard server upload below if direct resumable PUT is blocked
+    }
+  }
+
   const form = new FormData();
   form.append('file', params.blob, params.fileName);
   form.append('tripName', params.tripName);
