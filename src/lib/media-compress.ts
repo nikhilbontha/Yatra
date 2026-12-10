@@ -82,8 +82,15 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+function isRenderableImageDataUrl(url?: string): boolean {
+  if (!url) return false;
+  if (!url.startsWith('data:image/')) return false;
+  if (url.startsWith('data:image/heic') || url.startsWith('data:image/heif')) return false;
+  return url.length > 64;
+}
+
 function renderScaledCanvas(
-  source: HTMLImageElement | HTMLVideoElement,
+  source: HTMLImageElement | HTMLVideoElement | ImageBitmap,
   srcWidth: number,
   srcHeight: number,
   maxDim: number,
@@ -95,12 +102,91 @@ function renderScaledCanvas(
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(source, 0, 0, w, h);
-  return canvas.toDataURL('image/jpeg', jpegQuality);
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, w, h);
+    const out = canvas.toDataURL('image/jpeg', jpegQuality);
+    return isRenderableImageDataUrl(out) ? out : '';
+  } catch {
+    return '';
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+async function compressPhotoViaBitmap(
+  file: File,
+  maxDim: number,
+  jpegQuality: number
+): Promise<{ optimizedDataUrl: string; thumbnailUrl: string } | null> {
+  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
+    return null;
+  }
+  let fullBitmap: ImageBitmap | null = null;
+  let thumbBitmap: ImageBitmap | null = null;
+  try {
+    // Decode directly at target dimensions to avoid multi-hundred-MB full-res bitmaps on mobile
+    try {
+      fullBitmap = await createImageBitmap(file, {
+        resizeWidth: maxDim,
+        resizeQuality: 'high',
+      });
+    } catch {
+      fullBitmap = await createImageBitmap(file);
+    }
+    const optimizedDataUrl = renderScaledCanvas(
+      fullBitmap,
+      fullBitmap.width || maxDim,
+      fullBitmap.height || maxDim,
+      maxDim,
+      jpegQuality
+    );
+    if (!optimizedDataUrl) return null;
+
+    let thumbnailUrl = '';
+    try {
+      thumbBitmap = await createImageBitmap(file, {
+        resizeWidth: 360,
+        resizeQuality: 'medium',
+      });
+      thumbnailUrl = renderScaledCanvas(
+        thumbBitmap,
+        thumbBitmap.width || 360,
+        thumbBitmap.height || 360,
+        360,
+        0.65
+      );
+    } catch {
+      thumbnailUrl = renderScaledCanvas(
+        fullBitmap,
+        fullBitmap.width || maxDim,
+        fullBitmap.height || maxDim,
+        360,
+        0.65
+      );
+    }
+    if (thumbnailUrl && thumbnailUrl.length > 100_000) {
+      thumbnailUrl =
+        renderScaledCanvas(
+          thumbBitmap || fullBitmap,
+          (thumbBitmap || fullBitmap).width || 260,
+          (thumbBitmap || fullBitmap).height || 260,
+          260,
+          0.55
+        ) || thumbnailUrl;
+    }
+    if (!thumbnailUrl) thumbnailUrl = optimizedDataUrl;
+    return { optimizedDataUrl, thumbnailUrl };
+  } catch {
+    return null;
+  } finally {
+    fullBitmap?.close?.();
+    thumbBitmap?.close?.();
+  }
 }
 
 export function isVideoFile(file: File): boolean {
@@ -244,6 +330,24 @@ export async function compressMediaFile(
     }
   }
 
+  // Fast low-memory path using createImageBitmap (prevents Android WebView OOM on 40+ photos)
+  const bitmapResult = await compressPhotoViaBitmap(file, preset.maxDim, preset.jpegQuality);
+  if (bitmapResult) {
+    const optimizedBytes = estimateDataUrlBytes(bitmapResult.optimizedDataUrl);
+    const savingsPercent =
+      originalBytes > 0
+        ? Math.max(0, Math.min(98, Math.round(((originalBytes - optimizedBytes) / originalBytes) * 100)))
+        : 0;
+    return {
+      mediaType: 'photo',
+      originalBytes,
+      optimizedBytes,
+      savingsPercent,
+      thumbnailUrl: bitmapResult.thumbnailUrl,
+      optimizedDataUrl: bitmapResult.optimizedDataUrl,
+    };
+  }
+
   // Photo compression using ObjectURL with safe FileReader fallback
   const photoObjectUrl = typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(file) : '';
   try {
@@ -312,6 +416,10 @@ export async function compressMediaFile(
       }
     }
     const fallbackBytes = fallbackDataUrl ? estimateDataUrlBytes(fallbackDataUrl) : originalBytes;
+    const safeFallbackThumb =
+      isRenderableImageDataUrl(fallbackDataUrl) && fallbackDataUrl.length <= 250_000
+        ? fallbackDataUrl
+        : '';
     return {
       mediaType: 'photo',
       originalBytes,
@@ -320,7 +428,7 @@ export async function compressMediaFile(
         originalBytes > 0 && fallbackBytes < originalBytes
           ? Math.round(((originalBytes - fallbackBytes) / originalBytes) * 100)
           : 0,
-      thumbnailUrl: fallbackDataUrl,
+      thumbnailUrl: safeFallbackThumb,
       optimizedDataUrl: fallbackDataUrl,
     };
   } finally {

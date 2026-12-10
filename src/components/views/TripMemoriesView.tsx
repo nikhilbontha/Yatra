@@ -611,6 +611,9 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             savingsPercent: compressed.savingsPercent,
             file,
           });
+          if (processed.length % 5 === 0) {
+            await new Promise((r) => setTimeout(r, 0));
+          }
         }
       }
       if (processed.length > 0) {
