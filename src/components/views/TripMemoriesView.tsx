@@ -1288,6 +1288,8 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-[#FAF6ED] to-[#EFE5D1]">
               {type === 'video' ? (
                 <Film className="w-7 h-7 text-[#0F5B44] mb-1" />
+              ) : type === 'photo' ? (
+                <ImageIcon className="w-7 h-7 text-[#0F5B44] mb-1" />
               ) : (
                 <BookOpen className="w-7 h-7 text-[#0F5B44] mb-1" />
               )}
@@ -2040,6 +2042,8 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                             <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-[#FAF6ED] to-[#EFE5D1]">
                               {isVid ? (
                                 <Film className="w-6 h-6 text-[#0F5B44] mb-1" />
+                              ) : m.mediaType === 'photo' || m.tags?.includes('photo') ? (
+                                <ImageIcon className="w-6 h-6 text-[#0F5B44] mb-1" />
                               ) : (
                                 <BookOpen className="w-6 h-6 text-[#0F5B44] mb-1" />
                               )}

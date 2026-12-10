@@ -981,10 +981,22 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
       .anyOf(['pending', 'failed'])
       .toArray();
 
-    // Strip any legacy bloated base64 media fields from queued note payloads to prevent OOM
+    // Strip bloated raw media fields from queued note payloads to prevent OOM,
+    // while pre-encoding compact thumbnailUrl into content so previews sync across devices.
     for (const qItem of allPendingOrFailed) {
       if ((qItem.entity === 'notes' || qItem.entity === 'trip_notes') && qItem.payload && (qItem.payload.mediaDataUrl || qItem.payload.thumbnailUrl || qItem.payload.photos)) {
-        const stripped = { ...qItem.payload, mediaDataUrl: undefined, thumbnailUrl: undefined, photos: undefined };
+        const encodedContent = encodeTripNoteForCloud(qItem.payload);
+        const safeThumb =
+          typeof qItem.payload.thumbnailUrl === 'string' && qItem.payload.thumbnailUrl.length <= 260_000
+            ? qItem.payload.thumbnailUrl
+            : undefined;
+        const stripped = {
+          ...qItem.payload,
+          content: encodedContent,
+          mediaDataUrl: undefined,
+          thumbnailUrl: safeThumb,
+          photos: undefined,
+        };
         qItem.payload = stripped;
         await db.syncQueue.update(qItem.id, { payload: stripped }).catch(() => { });
       }
