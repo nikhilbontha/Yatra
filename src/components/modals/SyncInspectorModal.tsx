@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Cloud,
   RefreshCw,
@@ -10,7 +10,6 @@ import {
   Check,
   X,
   ShieldCheck,
-  Layers,
   Wifi,
   WifiOff,
   Database,
@@ -22,11 +21,10 @@ import {
   Receipt,
   FileText,
   User,
-  Key,
   LogIn,
   LogOut,
-  ChevronRight,
   Sparkles,
+  Timer,
 } from 'lucide-react';
 import { SyncTableDetail } from '@/lib/sync';
 
@@ -108,6 +106,56 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
   const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [showAuthForm, setShowAuthForm] = useState(false);
+
+  // Live sync progress & timing metrics
+  const [syncStartMs, setSyncStartMs] = useState<number | null>(null);
+  const [elapsedSec, setElapsedSec] = useState<number>(0);
+  const [lastRunDurationSec, setLastRunDurationSec] = useState<number | null>(null);
+  const [lastRunSyncedCount, setLastRunSyncedCount] = useState<number>(0);
+  const [sessionTotalCount, setSessionTotalCount] = useState<number>(0);
+  const wasSyncingRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (isSyncing && !wasSyncingRef.current) {
+      const start = Date.now();
+      setSyncStartMs(start);
+      setElapsedSec(0);
+      setLastRunDurationSec(null);
+      setSessionTotalCount(Math.max(pendingCount, pendingItems.length, 0));
+      wasSyncingRef.current = true;
+    } else if (isSyncing && wasSyncingRef.current) {
+      setSessionTotalCount((prev) => Math.max(prev, pendingCount, pendingItems.length));
+    } else if (!isSyncing && wasSyncingRef.current) {
+      wasSyncingRef.current = false;
+      if (syncStartMs !== null) {
+        const finalSec = Math.max(1, Math.round((Date.now() - syncStartMs) / 1000));
+        setLastRunDurationSec(finalSec);
+        setElapsedSec(finalSec);
+      }
+      setLastRunSyncedCount((prev) =>
+        Math.max(prev, Math.max(0, sessionTotalCount - pendingCount))
+      );
+    }
+  }, [isSyncing, pendingCount, pendingItems.length, syncStartMs, sessionTotalCount]);
+
+  useEffect(() => {
+    if (!isSyncing || syncStartMs === null) return;
+    const id = window.setInterval(() => {
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - syncStartMs) / 1000)));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isSyncing, syncStartMs]);
+
+  const formatDuration = (sec: number): string => {
+    const safe = Math.max(0, Math.round(sec));
+    if (safe < 60) return `${safe}s`;
+    const mins = Math.floor(safe / 60);
+    const rem = safe % 60;
+    if (mins < 60) return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+  };
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -254,6 +302,29 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
     },
   ];
 
+  const failedItemsCount = pendingItems.filter((item) => Boolean(item.error)).length;
+
+  const effectiveTotal = Math.max(sessionTotalCount, pendingCount, pendingItems.length);
+  const succeededInSession =
+    isSyncing || lastRunDurationSec !== null
+      ? Math.max(0, effectiveTotal - pendingCount)
+      : lastRunSyncedCount;
+  const totalCloudSynced = defaultDetails.reduce((acc, d) => acc + (d.synced || 0), 0);
+
+  const progressPct =
+    pendingCount === 0 && !isSyncing
+      ? 100
+      : effectiveTotal > 0
+        ? Math.min(99, Math.max(0, Math.round((succeededInSession / effectiveTotal) * 100)))
+        : isSyncing
+          ? 15
+          : 0;
+
+  const etaSeconds =
+    isSyncing && succeededInSession > 0 && pendingCount > 0 && elapsedSec > 0
+      ? Math.max(1, Math.ceil((elapsedSec / succeededInSession) * pendingCount))
+      : null;
+
   return (
     <div
       className="fixed inset-0 z-50 bg-[#061812]/75 backdrop-blur-xl flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200"
@@ -315,8 +386,8 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
 
         {/* Modal Body */}
         <div className="p-4 sm:p-5 space-y-4">
-          {/* 3D Status Banner */}
-          <div className="glass-card card-3d card-depth-3d p-4 rounded-2xl sm:rounded-3xl border border-white/90 bg-gradient-to-tr from-white via-emerald-50/40 to-teal-50/20 shadow-sm relative overflow-hidden">
+          {/* 3D Status & Live Timing Hero Card */}
+          <div className="glass-card card-3d card-depth-3d p-4 rounded-2xl sm:rounded-3xl border border-white/90 bg-gradient-to-tr from-white via-emerald-50/40 to-teal-50/20 shadow-sm relative overflow-hidden space-y-3.5">
             <div className="flex items-center gap-3.5">
               <div
                 className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-md ${isSyncing
@@ -351,12 +422,18 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                           : 'Saved Securely on Device'}
                   </span>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${pendingCount === 0
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${pendingCount === 0 && !isSyncing
                         ? 'bg-emerald-100 text-[#0F5B44] border border-emerald-200'
-                        : 'bg-amber-100 text-amber-800 border border-amber-200'
+                        : isSyncing
+                          ? 'bg-teal-100 text-[#0F5B44] border border-teal-200'
+                          : 'bg-amber-100 text-amber-800 border border-amber-200'
                       }`}
                   >
-                    {pendingCount === 0 ? 'All Synced' : `${pendingCount} Queued`}
+                    {isSyncing
+                      ? `${progressPct}%`
+                      : pendingCount === 0
+                        ? 'All Synced'
+                        : `${pendingCount} Queued`}
                   </span>
                 </div>
                 <p className="text-[11px] text-gray-600 font-medium mt-1 leading-snug">
@@ -369,6 +446,80 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                 )}
               </div>
             </div>
+
+            {/* Live Progress Bar & Timing Metrics */}
+            {(isSyncing || pendingCount > 0 || lastRunDurationSec !== null) && (
+              <div className="space-y-2.5 pt-2.5 border-t border-emerald-900/10">
+                <div className="w-full h-2 rounded-full bg-emerald-950/10 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      pendingCount === 0 && !isSyncing
+                        ? 'bg-emerald-500'
+                        : 'bg-gradient-to-r from-[#0F5B44] to-teal-500'
+                    }`}
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-4 gap-2 text-center">
+                  <div className="p-2 rounded-xl bg-white/90 border border-emerald-100">
+                    <span className="block text-[9.5px] font-bold uppercase tracking-wider text-gray-500">
+                      Successful
+                    </span>
+                    <span className="text-xs sm:text-sm font-black text-emerald-700">
+                      {succeededInSession > 0 ? succeededInSession : totalCloudSynced}
+                    </span>
+                  </div>
+
+                  <div className="p-2 rounded-xl bg-white/90 border border-amber-100">
+                    <span className="block text-[9.5px] font-bold uppercase tracking-wider text-gray-500">
+                      Left
+                    </span>
+                    <span className="text-xs sm:text-sm font-black text-amber-700">
+                      {pendingCount}
+                    </span>
+                  </div>
+
+                  <div className="p-2 rounded-xl bg-white/90 border border-gray-100">
+                    <span className="block text-[9.5px] font-bold uppercase tracking-wider text-gray-500">
+                      Failed
+                    </span>
+                    <span className={`text-xs sm:text-sm font-black ${failedItemsCount > 0 ? 'text-rose-600' : 'text-gray-600'}`}>
+                      {failedItemsCount}
+                    </span>
+                  </div>
+
+                  <div className="p-2 rounded-xl bg-white/90 border border-emerald-100">
+                    <span className="block text-[9.5px] font-bold uppercase tracking-wider text-gray-500 flex items-center justify-center gap-0.5">
+                      <Timer className="w-2.5 h-2.5 text-[#0F5B44]" />
+                      {isSyncing ? 'Time Left' : 'Duration'}
+                    </span>
+                    <span className="text-[11px] sm:text-xs font-black text-[#0F5B44]">
+                      {isSyncing
+                        ? etaSeconds !== null
+                          ? `~${formatDuration(etaSeconds)}`
+                          : elapsedSec > 0
+                            ? `${formatDuration(elapsedSec)}…`
+                            : 'Starting'
+                        : lastRunDurationSec !== null
+                          ? formatDuration(lastRunDurationSec)
+                          : 'Ready'}
+                    </span>
+                  </div>
+                </div>
+
+                {isSyncing && (
+                  <div className="flex items-center justify-between text-[10px] font-bold text-[#0F5B44]/80 px-0.5">
+                    <span>Elapsed: {formatDuration(elapsedSec)}</span>
+                    <span>
+                      {etaSeconds !== null
+                        ? `Est. completion in ~${formatDuration(etaSeconds)}`
+                        : 'Measuring upload speed...'}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* SECTION 1: WHAT IS PENDING (Always Prominently Visible) */}

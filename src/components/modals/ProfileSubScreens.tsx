@@ -3,19 +3,33 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Award,
+  BedDouble,
+  BookOpen,
   CheckCircle2,
+  ClipboardList,
+  Compass,
   Download,
   FileSpreadsheet,
   FileText,
   HelpCircle,
   Info,
   KeyRound,
+  Landmark,
+  Layers,
   Lock,
   Mail,
+  MapPin,
   MonitorSmartphone,
+  Mountain,
   ShieldCheck,
+  Sparkles,
+  Target,
+  Train,
   Trash2,
   User,
+  Users,
+  Utensils,
 } from 'lucide-react';
 import { Trip } from '@/types/trip';
 import {
@@ -1450,10 +1464,10 @@ export const HelpAndAboutSubScreen: React.FC<{
         <div className="p-2.5 rounded-xl bg-[#FAF6ED] border border-[#e2d5bd] flex items-center justify-between">
           <span className="font-bold text-[#0B3528]">Need direct assistance?</span>
           <a
-            href="mailto:support@nikdhara.in"
+            href="mailto:bharatoneyatra@gmail.com"
             className="font-black text-[#0F5B44] underline"
           >
-            support@nikdhara.in
+            bharatoneyatra@gmail.com
           </a>
         </div>
       </div>
@@ -1461,21 +1475,288 @@ export const HelpAndAboutSubScreen: React.FC<{
   }
 
   return (
-    <div className="space-y-2.5 bg-[#FFFDF9] rounded-2xl border border-[#e2d5bd] p-4 text-xs text-[#4b6057]">
-      <h3 className="text-sm font-black text-[#0B3528] font-serif flex items-center gap-1.5">
-        <Info className="w-4 h-4 text-[#0F5B44]" />
-        <span>About NIKDHARA</span>
-      </h3>
-      <p className="font-black text-[#0B3528]">NIKDHARA v2.0</p>
-      <p className="italic text-[#b47b18] font-semibold">
-        The Journey Through Every Landscape of Bharat
-      </p>
-      <p>
-        Offline-first Bharat pilgrimage and travel companion built with Next.js, Dexie IndexedDB, Supabase RLS, MapLibre 3D, and Capacitor Android.
-      </p>
-      <div className="p-2.5 rounded-xl bg-[#FAF6ED] border border-[#e2d5bd] space-y-1 text-[11px]">
-        <p><strong>Terms of Service:</strong> You retain 100% ownership of your trips, memories, and documents.</p>
-        <p><strong>Privacy Policy:</strong> Private records are never shared publicly or with other users.</p>
+    <div className="space-y-3.5 text-xs text-[#4b6057]">
+      {/* 1. Hero Identity Banner */}
+      <div className="relative rounded-3xl overflow-hidden bg-[#0B3528] text-white border border-[#D4AF37]/45 shadow-md">
+        <img
+          src="/images/about/hero-banner.jpg"
+          alt="Bharat mountains and sacred temple"
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-75 pointer-events-none"
+        />
+        <div
+          className="relative z-10 p-4 sm:p-5 space-y-3.5 text-center"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(11,53,40,0.32) 0%, rgba(11,53,40,0.72) 60%, rgba(11,53,40,0.92) 100%)',
+          }}
+        >
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 border border-white/20 text-[10px] font-bold tracking-wider uppercase text-[#F5E0A3]">
+            <Info className="w-3 h-3" />
+            <span>About NIKDHARA</span>
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-center gap-1.5">
+              <Mountain className="w-5 h-5 text-[#D4AF37]" />
+              <h3 className="text-2xl font-black font-serif tracking-wide text-white">
+                NIKDHARA
+              </h3>
+            </div>
+            <div className="mx-auto w-24 h-0.5 rounded-full bg-gradient-to-r from-[#FF9933] via-white to-[#138808]" />
+            <p className="text-[11.5px] italic text-emerald-100/95 font-medium pt-0.5">
+              Let the journey flow. Let success continue.
+            </p>
+            <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full bg-[#D4AF37] text-[#0B3528] text-[10px] font-black">
+              v2.0
+            </span>
+          </div>
+
+          {/* 4-Pillar Strip */}
+          <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-white/15">
+            {[
+              { icon: Landmark, label: 'Pilgrimages' },
+              { icon: Mountain, label: 'Landscapes' },
+              { icon: MapPin, label: '28 States & 8 UTs' },
+              { icon: Users, label: 'Community' },
+            ].map((pillar) => (
+              <div
+                key={pillar.label}
+                className="p-2 rounded-xl bg-white/10 border border-white/10 flex flex-col items-center justify-center gap-1 text-center"
+              >
+                <pillar.icon className="w-4 h-4 text-[#D4AF37]" />
+                <span className="text-[9.5px] font-bold text-white leading-tight">
+                  {pillar.label}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* 2. The Meaning Behind NIKDHARA */}
+      <div className="bg-[#FFFDF9] rounded-2xl border border-[#e2d5bd] p-4 space-y-3 shadow-xs">
+        <div className="flex items-center justify-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-[#b47b18]" />
+          <h4 className="text-xs font-black text-[#0B3528] font-serif uppercase tracking-wider">
+            The Meaning Behind NIKDHARA
+          </h4>
+          <Sparkles className="w-3.5 h-3.5 text-[#b47b18]" />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="p-3 rounded-xl bg-[#FAF6ED] border border-[#e2d5bd] space-y-1.5 text-center">
+            <span className="inline-block px-4 py-1 rounded-full bg-[#0B3528] text-[#D4AF37] font-black font-serif text-xs tracking-wider">
+              NIK
+            </span>
+            <p className="text-[11px] font-bold text-[#0B3528] flex items-center justify-center gap-1">
+              <Award className="w-3.5 h-3.5 text-[#0F5B44]" />
+              <span>Nikhil · Victory / Success</span>
+            </p>
+            <p className="text-[10.5px] text-[#556960] leading-relaxed">
+              Inspired by my name, <strong>Nikhil</strong>, and &ldquo;Nike&rdquo; from Greek, which means victory.
+            </p>
+          </div>
+
+          <div className="p-3 rounded-xl bg-[#FAF6ED] border border-[#e2d5bd] space-y-1.5 text-center">
+            <span className="inline-block px-4 py-1 rounded-full bg-[#0F5B44] text-[#F5E0A3] font-black font-serif text-xs tracking-wider">
+              DHARA
+            </span>
+            <p className="text-[11px] font-bold text-[#0B3528] flex items-center justify-center gap-1">
+              <Compass className="w-3.5 h-3.5 text-[#0F5B44]" />
+              <span>Flow / Continuity</span>
+            </p>
+            <p className="text-[10.5px] text-[#556960] leading-relaxed">
+              A Sanskrit &amp; Indian word meaning a continuous stream or flow.
+            </p>
+          </div>
+        </div>
+
+        <div className="p-2.5 rounded-xl bg-[#0B3528] text-center space-y-0.5">
+          <p className="text-xs font-black font-serif tracking-wider text-[#D4AF37]">
+            NIKDHARA
+          </p>
+          <p className="text-[11px] italic text-emerald-100 font-medium">
+            A Continuous Flow of Success.
+          </p>
+        </div>
+      </div>
+
+      {/* 3. The Story Behind NIKDHARA */}
+      <div className="bg-[#FFFDF9] rounded-2xl border border-[#e2d5bd] p-4 space-y-2.5 shadow-xs">
+        <h4 className="text-xs font-black text-[#0B3528] font-serif flex items-center gap-1.5">
+          <BookOpen className="w-4 h-4 text-[#0F5B44]" />
+          <span>The Story Behind NIKDHARA</span>
+        </h4>
+        <div className="flex flex-col sm:flex-row gap-3 items-stretch">
+          <div className="w-full sm:w-40 h-32 sm:h-auto sm:min-h-[112px] rounded-xl overflow-hidden shrink-0">
+            <img
+              src="/images/about/story-brush.jpg"
+              alt="Journey across Bharat"
+              className="w-full h-full object-cover object-center scale-[1.2] mix-blend-multiply"
+            />
+          </div>
+          <p className="text-[11px] leading-relaxed text-[#4b6057] flex-1">
+            I have always loved travelling across Bharat — from sacred Jyotirlingas to remote hills, from bustling cities to serene beaches. These journeys gave me unforgettable memories, but they also came with real challenges… and that&apos;s where the idea for <strong className="text-[#0B3528]">NIKDHARA</strong> was born.
+          </p>
+        </div>
+      </div>
+
+      {/* 4. The Real Challenges I Faced */}
+      <div className="bg-[#FFFDF9] rounded-2xl border border-[#e2d5bd] p-4 space-y-2.5 shadow-xs">
+        <h4 className="text-xs font-black text-[#0B3528] font-serif text-center">
+          The Real Challenges I Faced
+        </h4>
+        <div className="grid grid-cols-2 gap-2">
+          {[
+            {
+              icon: Utensils,
+              title: 'Food',
+              desc: 'Finding hygienic and affordable food on the go.',
+            },
+            {
+              icon: BedDouble,
+              title: 'Stay',
+              desc: 'Searching for safe, clean and budget-friendly stays.',
+            },
+            {
+              icon: Train,
+              title: 'Travel',
+              desc: 'Managing local transport, routes and timings across states.',
+            },
+            {
+              icon: ClipboardList,
+              title: 'Planning',
+              desc: 'Reliable and complete travel information was scattered everywhere.',
+            },
+          ].map((item) => (
+            <div
+              key={item.title}
+              className="p-2.5 rounded-xl bg-[#FAF6ED] border border-[#e2d5bd] text-center space-y-1"
+            >
+              <div className="w-7 h-7 rounded-lg bg-white border border-[#e2d5bd] text-[#0F5B44] flex items-center justify-center mx-auto">
+                <item.icon className="w-3.5 h-3.5" />
+              </div>
+              <p className="text-[11px] font-black text-[#0B3528]">{item.title}</p>
+              <p className="text-[10px] text-[#556960] leading-snug">{item.desc}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 5. Evolution: From an Idea to NIKDHARA */}
+      <div className="bg-[#FFFDF9] rounded-2xl border border-[#e2d5bd] p-4 space-y-2.5 shadow-xs">
+        <h4 className="text-xs font-black text-[#0B3528] font-serif flex items-center justify-center gap-1.5">
+          <Layers className="w-3.5 h-3.5 text-[#0F5B44]" />
+          <span>From an Idea to NIKDHARA</span>
+        </h4>
+        <div className="space-y-2">
+          <div className="p-2.5 rounded-xl bg-[#FAF6ED] border border-[#e2d5bd] flex items-center gap-2.5">
+            <span className="w-6 h-6 rounded-full bg-[#e6dcc6] text-[#0B3528] font-black text-[10px] flex items-center justify-center shrink-0">
+              1
+            </span>
+            <div>
+              <p className="font-black text-[#0B3528] text-[11.5px]">BharatOne</p>
+              <p className="text-[10.5px] text-[#556960]">
+                A broader travel vision to explore India.
+              </p>
+            </div>
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-[#FAF6ED] border border-[#e2d5bd] flex items-center gap-2.5">
+            <span className="w-6 h-6 rounded-full bg-[#e6dcc6] text-[#0B3528] font-black text-[10px] flex items-center justify-center shrink-0">
+              2
+            </span>
+            <div>
+              <p className="font-black text-[#0B3528] text-[11.5px]">Yatra</p>
+              <p className="text-[10.5px] text-[#556960]">
+                A focused pilgrimage and travel planner.
+              </p>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-gradient-to-r from-[#0B3528] to-[#0F5B44] text-white border border-[#D4AF37]/60 flex items-center gap-2.5 shadow-xs">
+            <span className="w-6 h-6 rounded-full bg-[#D4AF37] text-[#0B3528] font-black text-[10px] flex items-center justify-center shrink-0">
+              3
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <p className="font-black text-white text-xs">NIKDHARA</p>
+                <span className="px-1.5 py-0.2 rounded bg-[#D4AF37] text-[#0B3528] text-[9px] font-black">
+                  v2.0
+                </span>
+              </div>
+              <p className="text-[10.5px] text-emerald-100">
+                The evolved and complete Bharat travel companion.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 6. Meet the Creator + Our Vision (with Founder Photograph /images/2242.png) */}
+      <div className="rounded-3xl bg-gradient-to-br from-[#0B3528] via-[#0F5B44] to-[#0B3528] text-white p-4 space-y-3.5 border border-[#D4AF37]/40 shadow-md">
+        <div className="flex items-center gap-3.5">
+          <img
+            src="/images/2242.png"
+            alt="Nikhil Bontha — Founder of NIKDHARA"
+            className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl object-cover object-top border-2 border-[#D4AF37] shadow-lg shrink-0 bg-[#07261C]"
+          />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#F5E0A3] flex items-center gap-1">
+              <User className="w-3 h-3" />
+              <span>Meet the Creator</span>
+            </p>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h4 className="text-base font-black font-serif text-white leading-tight">
+                Nikhil Bontha
+              </h4>
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            </div>
+            <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#D4AF37] text-[#0B3528] text-[10px] font-black">
+              Traveller • Developer • Creator
+            </span>
+          </div>
+        </div>
+
+        <p className="text-[11px] text-emerald-50/90 leading-relaxed">
+          A B.Tech (AIML) student from Telangana, India. A passionate traveller and tech enthusiast who believes the best lessons of life are found on the road. My journeys across Bharat gave me stories, challenges and a bigger purpose — to create <strong className="text-[#D4AF37]">NIKDHARA</strong>.
+        </p>
+
+        <div className="p-3 rounded-2xl bg-white/10 border border-white/15 space-y-1">
+          <p className="text-[11px] font-black text-[#D4AF37] flex items-center gap-1.5">
+            <Target className="w-3.5 h-3.5" />
+            <span>Our Vision</span>
+          </p>
+          <p className="text-[11px] text-emerald-50/95 leading-relaxed">
+            To build India&apos;s most trusted travel ecosystem — making travel across Bharat simpler, safer, more organised and truly memorable for everyone.
+          </p>
+        </div>
+      </div>
+
+      {/* 7. Closing Journey Banner & Legal */}
+      <div className="bg-[#FFFDF9] rounded-2xl border border-[#e2d5bd] p-3.5 space-y-2 text-[11px]">
+        <div className="text-center space-y-0.5">
+          <p className="font-serif italic font-bold text-[#0B3528] text-xs">
+            The Journey Continues…
+          </p>
+          <p className="text-[10.5px] text-[#b47b18] font-semibold">
+            The Journey Through Every Landscape of Bharat
+          </p>
+        </div>
+        <div className="p-2.5 rounded-xl bg-[#FAF6ED] border border-[#e2d5bd] space-y-1 text-[10.5px]">
+          <p>
+            <strong>Terms of Service:</strong> You retain 100% ownership of your trips, memories, and documents.
+          </p>
+          <p>
+            <strong>Privacy Policy:</strong> Private records are never shared publicly or with other users.
+          </p>
+          <p>
+            <strong>Contact:</strong>{' '}
+            <a href="mailto:bharatoneyatra@gmail.com" className="font-black text-[#0F5B44] underline">
+              bharatoneyatra@gmail.com
+            </a>
+          </p>
+        </div>
       </div>
     </div>
   );

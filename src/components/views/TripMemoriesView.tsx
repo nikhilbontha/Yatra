@@ -124,6 +124,7 @@ export interface TripMemoriesViewProps {
   onUpdateTripCover?: (coverUrl: string) => Promise<void>;
   onOpenTripSwitcher?: () => void;
   onSync?: () => void;
+  onScrollKeyChange?: (subKey: string) => void;
 }
 
 type MemorySectionTab =
@@ -220,8 +221,13 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   onUpdateTripCover,
   onOpenTripSwitcher,
   onSync,
+  onScrollKeyChange,
 }) => {
   const [activeTab, setActiveTab] = useState<MemorySectionTab>('overview');
+
+  useEffect(() => {
+    onScrollKeyChange?.(activeTab);
+  }, [activeTab, onScrollKeyChange]);
   const [galleryLayout, setGalleryLayout] = useState<GalleryLayout>('grid');
   const [searchQuery, setSearchQuery] = useState('');
   const [mediaFilter, setMediaFilter] = useState<'all' | 'photo' | 'video' | 'story'>('all');

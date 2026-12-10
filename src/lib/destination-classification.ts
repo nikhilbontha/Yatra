@@ -383,6 +383,36 @@ export function getCanonicalMeta(d: AtlasDestination): CanonicalDestinationMeta 
  * Category-based SVG data-URI fallback for destinations whose local /images/cards/...
  * asset is unavailable on disk. Never misrepresents an unrelated photograph as the destination.
  */
+export function getRepresentativeCategoryPhoto(
+  category?: string,
+  classification?: DestinationClassification
+): string {
+  const cat = (category || '').toLowerCase();
+  if (cat.includes('ghat') || cat.includes('ashram') || cat.includes('river')) {
+    return '/images/covers/india-ghats.jpg';
+  }
+  if (cat.includes('beach') || cat.includes('island') || cat.includes('coast')) {
+    return '/images/covers/india-beaches.jpg';
+  }
+  if (cat.includes('hill') || cat.includes('mountain') || cat.includes('valley') || cat.includes('glacier')) {
+    return '/images/covers/india-himalayas.jpg';
+  }
+  if (cat.includes('fort') || cat.includes('palace') || cat.includes('heritage') || cat.includes('monument')) {
+    return '/images/covers/india-heritage.jpg';
+  }
+  if (
+    cat.includes('temple') ||
+    cat.includes('jyotirlinga') ||
+    cat.includes('char dham') ||
+    cat.includes('pilgrim') ||
+    cat.includes('spiritual') ||
+    classification === 'pilgrimage'
+  ) {
+    return '/images/covers/india-temples.jpg';
+  }
+  return '/images/covers/india-nature.jpg';
+}
+
 export function getCategoryFallbackImage(category?: string, classification?: DestinationClassification): string {
   const cat = (category || '').toLowerCase();
   let bg1 = '#0B3528';

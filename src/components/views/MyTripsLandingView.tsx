@@ -65,6 +65,7 @@ interface MyTripsLandingViewProps {
   cloudUser?: any;
   onOpenCloudSync?: () => void;
   onTripsChanged?: () => Promise<void>;
+  onScrollKeyChange?: (subKey: string) => void;
 }
 
 type TripFilter = 'all' | 'ongoing' | 'upcoming' | 'completed' | 'archived';
@@ -79,6 +80,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
   onOpenProfile,
   cloudUser,
   onTripsChanged,
+  onScrollKeyChange,
 }) => {
   const [localTrips, setLocalTrips] = useState<Trip[]>(propTrips);
   useEffect(() => {
@@ -103,6 +105,11 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
   const [selectedExplorerDest, setSelectedExplorerDest] = useState<AtlasDestination | null>(null);
   const [selectedMapRegion, setSelectedMapRegion] = useState<string | undefined>(undefined);
   const [selectedMapDestId, setSelectedMapDestId] = useState<string | undefined>(undefined);
+  const [mapReturnPage, setMapReturnPage] = useState<'explore-bharat' | 'pilgrimage-journeys' | null>(null);
+
+  useEffect(() => {
+    onScrollKeyChange?.(activeNavPage || 'home');
+  }, [activeNavPage, onScrollKeyChange]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -429,6 +436,11 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
       setSelectedMapDestId(dest.id);
     } else if (pageId !== 'explore-bharat') {
       setSelectedExplorerDest(null);
+      if (pageId === 'india-3d-map') {
+        setMapReturnPage(null);
+        setSelectedMapRegion(undefined);
+        setSelectedMapDestId(undefined);
+      }
     }
 
     if (pageId === 'home') {
@@ -489,11 +501,19 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => handleSelectNavPage('home')}
+                onClick={() => {
+                  if (activeNavPage === 'india-3d-map' && mapReturnPage) {
+                    const target = mapReturnPage;
+                    setMapReturnPage(null);
+                    handleSelectNavPage(target);
+                  } else {
+                    handleSelectNavPage('home');
+                  }
+                }}
                 className="px-2.5 py-1 rounded-full bg-white border border-[#e2d5bd] text-[11px] font-bold text-[#0B3528] flex items-center gap-1 cursor-pointer shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Home</span>
+                <span>{activeNavPage === 'india-3d-map' && mapReturnPage ? 'Back' : 'Home'}</span>
               </button>
               <h1 className="text-sm sm:text-base font-black text-[#0B3528] font-serif truncate">
                 {NAV_PAGE_TITLES[activeNavPage]}
@@ -520,6 +540,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
               key="explore-bharat"
               initialDestination={selectedExplorerDest}
               onSelectForMap={(dest) => {
+                setMapReturnPage('explore-bharat');
                 setSelectedMapRegion(dest.state);
                 setSelectedMapDestId(dest.id);
                 handleSelectNavPage('india-3d-map', dest);
@@ -532,6 +553,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
               key="pilgrimage-journeys"
               pilgrimageMode
               onSelectForMap={(dest) => {
+                setMapReturnPage('pilgrimage-journeys');
                 setSelectedMapRegion(dest.state);
                 setSelectedMapDestId(dest.id);
                 handleSelectNavPage('india-3d-map', dest);
@@ -541,6 +563,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
           )}
           {activeNavPage === 'india-3d-map' && (
             <India3DMapView
+              key={selectedMapDestId || selectedMapRegion || 'india-3d-map'}
               initialRegion={selectedMapRegion}
               initialSelectedDestId={selectedMapDestId}
             />

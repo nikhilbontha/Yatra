@@ -667,61 +667,83 @@ export function DriveStorageDashboard({ trip, notes }: DriveStorageDashboardProp
       : 0;
 
   return (
-    <div className="space-y-4">
-      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#0B3528] text-[#D4AF37] flex items-center justify-center">
+    <div className="space-y-3.5">
+      {/* 1. Connection Status Hero Card */}
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-3.5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-[#0B3528] text-[#D4AF37] flex items-center justify-center shrink-0 shadow-xs">
               <Cloud className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="text-sm font-black text-[#0B3528]">
-                Google Drive Backup
-              </h3>
-              <p className="text-[11px] text-[#0F5B44]/80">
-                Save your trip photos and videos safely to your Google Drive
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm font-black text-[#0B3528]">
+                  Google Drive Backup
+                </h3>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    status?.connected
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                      : 'bg-[#FAF6ED] text-[#556960] border border-[#E6D9C2]'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      status?.connected ? 'bg-emerald-600' : 'bg-amber-500'
+                    }`}
+                  />
+                  {status?.connected ? 'Connected' : 'Not Connected'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#0F5B44]/80 mt-0.5 truncate">
+                {status?.connected && status.email
+                  ? status.email
+                  : 'Save your trip photos and videos safely to your Google Drive'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={refreshAll}
-              disabled={loading}
-              className="px-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs font-bold text-[#0B3528] hover:bg-[#FAF6ED] flex items-center gap-1.5"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Refresh
-            </button>
-            {status?.connected ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleConnect(true)}
-                  className="px-3 py-1.5 rounded-xl border border-[#E6D9C2] bg-[#FAF6ED] text-xs font-bold text-[#0B3528] hover:bg-[#F3EAD8] cursor-pointer"
-                >
-                  Switch Account
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDisconnect}
-                  className="px-3 py-1.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 hover:bg-red-100 cursor-pointer"
-                >
-                  Disconnect Drive
-                </button>
-              </>
-            ) : (
+          <button
+            type="button"
+            onClick={refreshAll}
+            disabled={loading}
+            aria-label="Refresh Drive status"
+            className="px-2.5 py-1.5 rounded-xl border border-[#E6D9C2] bg-[#FAF6ED]/60 text-[11px] font-bold text-[#0B3528] hover:bg-[#FAF6ED] flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {status?.connected ? (
+            <>
               <button
                 type="button"
-                onClick={() => handleConnect(false)}
-                disabled={loading}
-                className="px-3.5 py-1.5 rounded-xl bg-[#0B3528] text-[#FAF6ED] text-xs font-bold hover:bg-[#0F5B44] disabled:opacity-50 cursor-pointer"
+                onClick={() => handleConnect(true)}
+                className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl border border-[#E6D9C2] bg-[#FAF6ED] text-xs font-bold text-[#0B3528] hover:bg-[#F3EAD8] cursor-pointer text-center"
               >
-                Connect to Drive
+                Switch Account
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={handleDisconnect}
+                className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 hover:bg-red-100 cursor-pointer text-center"
+              >
+                Disconnect Drive
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => handleConnect(false)}
+              disabled={loading}
+              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#0B3528] text-[#FAF6ED] text-xs font-bold hover:bg-[#0F5B44] disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+            >
+              <Cloud className="w-4 h-4 text-[#D4AF37]" />
+              Connect to Drive
+            </button>
+          )}
         </div>
 
         {actionErr && (
@@ -731,7 +753,7 @@ export function DriveStorageDashboard({ trip, notes }: DriveStorageDashboardProp
         )}
 
         {status && (status.offlineMode || !status.configured) && !status.connected && (
-          <div className="p-3.5 rounded-2xl bg-[#FAF6ED] border border-[#E6D9C2] text-xs text-[#0B3528] space-y-1.5">
+          <div className="p-3.5 rounded-2xl bg-[#FAF6ED] border border-[#E6D9C2] text-xs text-[#0B3528] space-y-1">
             <div className="font-bold flex items-center gap-1.5 text-[#0F5B44]">
               <HardDrive className="w-4 h-4 shrink-0" />
               <span>Google Drive Temporarily Unavailable</span>
@@ -745,222 +767,214 @@ export function DriveStorageDashboard({ trip, notes }: DriveStorageDashboardProp
         {backupMsg && (
           <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-medium flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-            {backupMsg}
+            <span>{backupMsg}</span>
           </div>
         )}
 
         {warningMsg && (
           <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-            {warningMsg}
+            <span>{warningMsg}</span>
           </div>
         )}
+      </div>
 
-        {showDuplicates && inventory && inventory.duplicateCount > 0 && (
-          <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2 text-[11px]">
-            <div className="flex items-center justify-between">
-              <span className="font-black text-[#0B3528]">
-                Local Vault Duplicate Report ({inventory.duplicateCount} redundant copies by SHA-256)
-              </span>
-              <span className="text-[10px] font-bold text-amber-800">
-                Read-only audit (no auto-delete)
-              </span>
-            </div>
-            <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
-              {inventory.items
-                .filter((i) => i.isDuplicate)
-                .slice(0, 50)
-                .map((item) => (
-                  <div
-                    key={item.filename}
-                    className="p-2 rounded-xl bg-white border border-amber-200/70 flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-bold text-[#0B3528] truncate">{item.filename}</p>
-                      <p className="text-[10px] text-[#556960] truncate">
-                        Matches: {item.duplicateOf || 'original'} • SHA-256: {item.sha256.slice(0, 12)}…
-                      </p>
-                    </div>
-                    <span className="text-[10px] font-bold text-[#0F5B44] shrink-0">
-                      {formatBytes(item.sizeBytes)}
-                    </span>
-                  </div>
-                ))}
-            </div>
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="p-3 rounded-2xl bg-[#FAF6ED] border border-[#E6D9C2]">
-            <div className="text-[11px] font-bold text-[#0F5B44] flex items-center gap-1.5">
-              {status?.connected ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
-              ) : (
-                <CloudOff className="w-3.5 h-3.5 text-amber-700" />
-              )}
-              Drive Account
-            </div>
-            <div className="mt-1 text-xs font-black text-[#0B3528] truncate">
-              {status?.connected ? status.email : 'Not Connected'}
-            </div>
-          </div>
-
-          <div className="p-3 rounded-2xl bg-[#FAF6ED] border border-[#E6D9C2]">
-            <div className="text-[11px] font-bold text-[#0F5B44] flex items-center gap-1.5">
-              <HardDrive className="w-3.5 h-3.5" />
-              {inventory ? 'Local Server Media Vault' : 'On-Device Media Vault'}
-            </div>
-            <div className="mt-1 text-xs font-black text-[#0B3528]">
-              {inventory
-                ? `${inventory.totalFiles} files (${formatBytes(inventory.totalBytes)})`
-                : loading
-                  ? 'Checking...'
-                  : `${onDeviceMediaSummary.count} items (${formatBytes(onDeviceMediaSummary.bytes)})`}
-            </div>
-            <div className="text-[10px] text-[#556960]">
-              {status?.quota
-                ? `Entire Google Drive: ${formatBytes(status.quota.usage)} / ${formatBytes(status.quota.limit)}`
-                : inventory
-                  ? 'Scope: Local disk vault'
-                  : 'Stored locally on this device'}
-            </div>
-            {inventory && inventory.duplicateCount > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowDuplicates((p) => !p)}
-                className="mt-1 text-[10px] text-amber-800 font-bold underline cursor-pointer text-left"
-              >
-                {inventory.duplicateCount} local duplicates detected • {showDuplicates ? 'Hide Report' : 'Inspect Report'}
-              </button>
+      {/* 2. Summary Metrics Grid */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <div className="p-3.5 rounded-2xl bg-white border border-[#E6D9C2] shadow-xs">
+          <div className="text-[11px] font-bold text-[#0F5B44] flex items-center gap-1.5">
+            {status?.connected ? (
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            ) : (
+              <CloudOff className="w-3.5 h-3.5 text-amber-600 shrink-0" />
             )}
+            <span>Drive Account</span>
           </div>
-
-          <div className="p-3 rounded-2xl bg-[#FAF6ED] border border-[#E6D9C2]">
-            <div className="text-[11px] font-bold text-[#0F5B44]">Drive Backup Status</div>
-            <div className="mt-1 text-xs font-black text-[#0B3528]">
-              {uploadedCount} saved · {pendingCount} waiting · {failedCount} failed
-            </div>
+          <div className="mt-1.5 text-xs font-black text-[#0B3528] truncate">
+            {status?.connected ? status.email : 'Not Connected'}
           </div>
-
-          <div className="p-3 rounded-2xl bg-[#FAF6ED] border border-[#E6D9C2]">
-            <div className="text-[11px] font-bold text-[#0F5B44]">Space Saved</div>
-            <div className="mt-1 text-xs font-black text-[#0B3528]">
-              {formatBytes(totalCompressedBytes)} / {formatBytes(totalOriginalBytes)}
-            </div>
+          <div className="text-[10px] text-[#556960] mt-0.5 truncate">
+            {status?.quota
+              ? `${formatBytes(status.quota.usage)} / ${formatBytes(status.quota.limit)} used`
+              : status?.connected
+                ? 'Active Google Drive link'
+                : 'Tap Connect to Drive above'}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={handleMigrateVault}
-              disabled={migrating || !status?.connected}
-              className="px-4 py-2 rounded-2xl bg-[#0F5B44] text-white text-xs font-bold hover:bg-[#0B3528] disabled:opacity-50 flex items-center gap-2 cursor-pointer"
-            >
-              <UploadCloud className="w-4 h-4" />
-              {migrating ? 'Backing up to Drive...' : isPaused ? 'Resume Backup' : 'Back Up Now'}
-            </button>
-
-            {migrating && (
-              <button
-                type="button"
-                onClick={() => {
-                  pauseMigrationRef.current = true;
-                  setIsPaused(true);
-                }}
-                className="px-3 py-2 rounded-2xl border border-[#E6D9C2] bg-[#FAF6ED] text-[#0B3528] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Pause className="w-3.5 h-3.5" />
-                Pause
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setShowSettings((v) => !v)}
-              className="px-3 py-2 rounded-2xl border border-[#E6D9C2] bg-white text-[#0B3528] text-xs font-bold hover:bg-[#FAF6ED] flex items-center gap-1.5 cursor-pointer"
-            >
-              <Settings className="w-3.5 h-3.5" />
-              Settings
-            </button>
-
-            <button
-              type="button"
-              onClick={handleBrowseDriveBackups}
-              disabled={!status?.connected}
-              className="px-3 py-2 rounded-2xl border border-[#E6D9C2] bg-white text-[#0B3528] text-xs font-bold hover:bg-[#FAF6ED] disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
-            >
-              <FolderOpen className="w-3.5 h-3.5" />
-              Browse &amp; Restore
-            </button>
-
-            {(migrating || uploadedCount > 0 || uniqueItems.length > 0) && (
-              <div className="px-3 py-2 rounded-2xl bg-[#FAF6ED] border border-[#E6D9C2] text-[11px] text-[#0B3528] space-y-1 min-w-[240px]">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-semibold">
-                  <span>
-                    Original: <strong>{formatBytes(origDoneBytes)}</strong> / {formatBytes(totalUniqueBytes)}
-                  </span>
-                  <span>
-                    Compressed: <strong className="text-emerald-700">{formatBytes(compDoneBytes)}</strong>
-                    {origDoneBytes > 0 && ` (${savedPercentLive}% saved)`}
-                  </span>
-                  <span>
-                    {migrating
-                      ? etaSec > 0
-                        ? `Time left: ~${formatDuration(etaSec)}`
-                        : `Elapsed: ${formatDuration(elapsedSec)}`
-                      : migrationFinishedAt
-                        ? `Saved in ${formatDuration(elapsedSec)}`
-                        : `${uniqueItems.length} files ready`}
-                  </span>
-                </div>
-                <div className="w-full h-1.5 rounded-full bg-[#E6D9C2] overflow-hidden">
-                  <div
-                    className="h-full bg-[#0F5B44] transition-all duration-300"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
-              </div>
-            )}
+        <div className="p-3.5 rounded-2xl bg-white border border-[#E6D9C2] shadow-xs">
+          <div className="text-[11px] font-bold text-[#0F5B44] flex items-center gap-1.5">
+            <HardDrive className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{inventory ? 'Local Server Media Vault' : 'On-Device Media Vault'}</span>
           </div>
+          <div className="mt-1.5 text-xs font-black text-[#0B3528]">
+            {inventory
+              ? `${inventory.totalFiles} files (${formatBytes(inventory.totalBytes)})`
+              : loading
+                ? 'Checking...'
+                : `${onDeviceMediaSummary.count} items (${formatBytes(onDeviceMediaSummary.bytes)})`}
+          </div>
+          <div className="text-[10px] text-[#556960] mt-0.5">
+            {inventory ? 'Scope: Local disk vault' : 'Stored locally on this device'}
+          </div>
+          {inventory && inventory.duplicateCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowDuplicates((p) => !p)}
+              className="mt-1 text-[10px] text-amber-800 font-bold underline cursor-pointer text-left"
+            >
+              {inventory.duplicateCount} local duplicates • {showDuplicates ? 'Hide' : 'Inspect'}
+            </button>
+          )}
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Lock className="w-3.5 h-3.5 text-[#0F5B44] absolute left-2.5 top-2.5" />
-              <input
-                type="password"
-                value={passphrase}
-                onChange={(e) => setPassphrase(e.target.value)}
-                placeholder="Backup password (6+ chars)"
-                className="pl-8 pr-3 py-1.5 rounded-xl border border-[#E6D9C2] text-xs bg-[#FAF6ED]/60 text-[#0B3528]"
+        <div className="p-3.5 rounded-2xl bg-white border border-[#E6D9C2] shadow-xs">
+          <div className="text-[11px] font-bold text-[#0F5B44] flex items-center gap-1.5">
+            <UploadCloud className="w-3.5 h-3.5 shrink-0" />
+            <span>Drive Backup Status</span>
+          </div>
+          <div className="mt-1.5 text-xs font-black text-[#0B3528]">
+            {uploadedCount} saved · {pendingCount} waiting
+          </div>
+          <div className="text-[10px] text-[#556960] mt-0.5">
+            {failedCount > 0 ? `${failedCount} failed (retryable)` : 'No failed uploads'}
+          </div>
+        </div>
+
+        <div className="p-3.5 rounded-2xl bg-white border border-[#E6D9C2] shadow-xs">
+          <div className="text-[11px] font-bold text-[#0F5B44] flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>Space Saved</span>
+          </div>
+          <div className="mt-1.5 text-xs font-black text-[#0B3528]">
+            {formatBytes(totalCompressedBytes)} / {formatBytes(totalOriginalBytes)}
+          </div>
+          <div className="text-[10px] text-[#556960] mt-0.5">
+            {totalOriginalBytes > 0
+              ? `${Math.max(0, Math.round((1 - totalCompressedBytes / totalOriginalBytes) * 100))}% smaller via compression`
+              : 'Auto-compressed before upload'}
+          </div>
+        </div>
+      </div>
+
+      {showDuplicates && inventory && inventory.duplicateCount > 0 && (
+        <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-2 text-[11px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-black text-[#0B3528]">
+              Local Vault Duplicate Report ({inventory.duplicateCount} redundant copies by SHA-256)
+            </span>
+            <span className="text-[10px] font-bold text-amber-800 shrink-0">
+              Read-only audit
+            </span>
+          </div>
+          <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+            {inventory.items
+              .filter((i) => i.isDuplicate)
+              .slice(0, 50)
+              .map((item) => (
+                <div
+                  key={item.filename}
+                  className="p-2 rounded-xl bg-white border border-amber-200/70 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="font-bold text-[#0B3528] truncate">{item.filename}</p>
+                    <p className="text-[10px] text-[#556960] truncate">
+                      Matches: {item.duplicateOf || 'original'} • SHA-256: {item.sha256.slice(0, 12)}…
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-bold text-[#0F5B44] shrink-0">
+                    {formatBytes(item.sizeBytes)}
+                  </span>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {/* 3. Sync & Backup Controls Card */}
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-3.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleMigrateVault}
+            disabled={migrating || !status?.connected}
+            className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-[#0F5B44] text-white text-xs font-bold hover:bg-[#0B3528] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <UploadCloud className="w-4 h-4" />
+            {migrating ? 'Backing up to Drive...' : isPaused ? 'Resume Backup' : 'Back Up Now'}
+          </button>
+
+          {migrating && (
+            <button
+              type="button"
+              onClick={() => {
+                pauseMigrationRef.current = true;
+                setIsPaused(true);
+              }}
+              className="px-3.5 py-2.5 rounded-xl border border-[#E6D9C2] bg-[#FAF6ED] text-[#0B3528] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Pause className="w-3.5 h-3.5" />
+              Pause
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleBrowseDriveBackups}
+            disabled={!status?.connected}
+            className="px-3.5 py-2.5 rounded-xl border border-[#E6D9C2] bg-white text-[#0B3528] text-xs font-bold hover:bg-[#FAF6ED] disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-[#0F5B44]" />
+            Browse &amp; Restore
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowSettings((v) => !v)}
+            className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+              showSettings
+                ? 'border-[#0F5B44] bg-[#FAF6ED] text-[#0B3528]'
+                : 'border-[#E6D9C2] bg-white text-[#0B3528] hover:bg-[#FAF6ED]'
+            }`}
+          >
+            <Settings className="w-3.5 h-3.5 text-[#0F5B44]" />
+            Settings
+          </button>
+        </div>
+
+        {(migrating || uploadedCount > 0 || uniqueItems.length > 0) && (
+          <div className="p-3 rounded-2xl bg-[#FAF6ED] border border-[#E6D9C2] text-[11px] text-[#0B3528] space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                <span>
+                  Original: <strong>{formatBytes(origDoneBytes)}</strong> / {formatBytes(totalUniqueBytes)}
+                </span>
+                <span>
+                  Compressed: <strong className="text-emerald-700">{formatBytes(compDoneBytes)}</strong>
+                  {origDoneBytes > 0 && ` (${savedPercentLive}% saved)`}
+                </span>
+              </div>
+              <span className="text-[#0F5B44] font-bold">
+                {migrating
+                  ? etaSec > 0
+                    ? `Time left: ~${formatDuration(etaSec)}`
+                    : `Elapsed: ${formatDuration(elapsedSec)}`
+                  : migrationFinishedAt
+                    ? `Saved in ${formatDuration(elapsedSec)}`
+                    : `${uniqueItems.length} files ready`}
+              </span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-[#E6D9C2] overflow-hidden">
+              <div
+                className="h-full bg-[#0F5B44] rounded-full transition-all duration-300"
+                style={{ width: `${progressPct}%` }}
               />
             </div>
-            <button
-              type="button"
-              onClick={handleEncryptedBackup}
-              disabled={!status?.connected}
-              className="px-3.5 py-1.5 rounded-xl bg-[#D4AF37] text-[#0B3528] text-xs font-black hover:brightness-95 disabled:opacity-50 flex items-center gap-1.5"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Encrypt &amp; Save to Drive
-            </button>
-            <button
-              type="button"
-              onClick={handleLocalEncryptedDownload}
-              className="px-3.5 py-1.5 rounded-xl bg-[#0F5B44] text-white text-xs font-black hover:bg-[#0B3528] flex items-center gap-1.5 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Download Encrypted Vault
-            </button>
           </div>
-          <p className="w-full text-[10px] text-amber-800 font-medium">
-            Encrypted vaults use client-side AES-256-GCM + unique PBKDF2 salt. Losing your backup password makes the encrypted file unrecoverable.
-          </p>
-        </div>
+        )}
 
         {showSettings && (
-          <div className="p-3.5 rounded-2xl bg-[#FAF6ED] border border-[#E6D9C2] space-y-2 text-xs">
+          <div className="p-3.5 rounded-2xl bg-[#FAF6ED]/80 border border-[#E6D9C2] space-y-2.5 text-xs">
             <div className="font-black text-[#0B3528] flex items-center gap-1.5">
               <Settings className="w-3.5 h-3.5 text-[#0F5B44]" />
               <span>Backup Preferences</span>
@@ -974,7 +988,7 @@ export function DriveStorageDashboard({ trip, notes }: DriveStorageDashboardProp
                 ['includeVideos', 'Videos'],
                 ['includeDocuments', 'Documents'],
               ] as Array<[keyof DriveBackupSettings, string]>).map(([k, label]) => (
-                <label key={k} className="flex items-center gap-2 p-2 rounded-xl bg-white border border-[#E6D9C2] cursor-pointer">
+                <label key={k} className="flex items-center gap-2 p-2.5 rounded-xl bg-white border border-[#E6D9C2] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={backupSettings[k]}
@@ -990,14 +1004,67 @@ export function DriveStorageDashboard({ trip, notes }: DriveStorageDashboardProp
             </p>
           </div>
         )}
+      </div>
 
-        <div className="p-3.5 rounded-2xl bg-[#FAF6ED]/60 border border-[#E6D9C2] space-y-2.5 text-xs">
+      {/* 4. Encrypted Vault & Recovery Card */}
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E6D9C2] shadow-xs space-y-4">
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Lock className="w-4 h-4 text-[#0F5B44]" />
+              <h4 className="text-xs font-black text-[#0B3528] uppercase tracking-wider">
+                Encrypted Vault Backup
+              </h4>
+            </div>
+            <span className="text-[10px] font-bold text-[#0F5B44] bg-[#FAF6ED] px-2 py-0.5 rounded-full border border-[#E6D9C2]">
+              AES-256-GCM
+            </span>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <div className="relative flex-1">
+              <Lock className="w-3.5 h-3.5 text-[#0F5B44] absolute left-3 top-2.5" />
+              <input
+                type="password"
+                value={passphrase}
+                onChange={(e) => setPassphrase(e.target.value)}
+                placeholder="Backup password (6+ chars)"
+                className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#E6D9C2] text-xs bg-[#FAF6ED]/60 text-[#0B3528]"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleEncryptedBackup}
+                disabled={!status?.connected}
+                className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#0B3528] text-xs font-black hover:brightness-95 disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Encrypt &amp; Save to Drive
+              </button>
+              <button
+                type="button"
+                onClick={handleLocalEncryptedDownload}
+                className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-[#0F5B44] text-white text-xs font-black hover:bg-[#0B3528] flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download Encrypted Vault
+              </button>
+            </div>
+          </div>
+
+          <p className="text-[10px] text-amber-800 font-medium">
+            Encrypted vaults use client-side AES-256-GCM + unique PBKDF2 salt. Losing your backup password makes the encrypted file unrecoverable.
+          </p>
+        </div>
+
+        <div className="border-t border-[#E6D9C2]/70 pt-3.5 space-y-2.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="font-black text-[#0B3528] flex items-center gap-1.5">
               <RotateCcw className="w-3.5 h-3.5 text-[#0F5B44]" />
               <span>Restore &amp; Recovery</span>
             </div>
-            <label className="px-3 py-1.5 rounded-xl bg-white border border-[#E6D9C2] text-[11px] font-bold text-[#0B3528] hover:bg-[#FAF6ED] cursor-pointer">
+            <label className="px-3 py-1.5 rounded-xl bg-[#FAF6ED] border border-[#E6D9C2] text-[11px] font-bold text-[#0B3528] hover:bg-[#F3EAD8] cursor-pointer">
               Restore Local .nikdhara.json
               <input
                 type="file"
@@ -1007,15 +1074,14 @@ export function DriveStorageDashboard({ trip, notes }: DriveStorageDashboardProp
               />
             </label>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="password"
-              value={restorePassword}
-              onChange={(e) => setRestorePassword(e.target.value)}
-              placeholder="Vault password (for encrypted restore)"
-              className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl border border-[#E6D9C2] bg-white text-xs text-[#0B3528]"
-            />
-          </div>
+
+          <input
+            type="password"
+            value={restorePassword}
+            onChange={(e) => setRestorePassword(e.target.value)}
+            placeholder="Vault password (for encrypted restore)"
+            className="w-full px-3 py-2 rounded-xl border border-[#E6D9C2] bg-[#FAF6ED]/50 text-xs text-[#0B3528]"
+          />
 
           {showRestorePanel && (
             <div className="space-y-1.5 pt-1">
