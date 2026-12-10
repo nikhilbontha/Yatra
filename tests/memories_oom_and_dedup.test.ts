@@ -150,4 +150,22 @@ describe('Memories OOM Protection, 200MB Limit & Chunked Upload', () => {
     expect(getMemoryThumbSrc(pulled)).toBe('data:image/jpeg;base64,/9j/4AAQSkZJRg==');
     expect(extractDriveFileId(pulled)).toBe('drive_file_abc123');
   });
+
+  it('parses NIKDHARA_META and thumbnailUrl even when leading newline is trimmed (no caption text)', async () => {
+    const { parseMemoryMeta, getMemoryThumbSrc } = await import('../src/lib/memories-helpers');
+    const note = {
+      id: 'mem-trim-1',
+      tripId: 'trip-1',
+      title: '49872',
+      content: '<!--NIKDHARA_META:{"mood":"Spiritual","mediaType":"photo","thumbnailUrl":"data:image/jpeg;base64,ABC123"}-->',
+      category: 'Reflection',
+      createdAt: '2026-11-28T10:00:00Z',
+      updatedAt: '2026-11-28T10:00:00Z',
+    } as any;
+
+    const { cleanContent, meta } = parseMemoryMeta(note);
+    expect(cleanContent).toBe('');
+    expect(meta.mood).toBe('Spiritual');
+    expect(getMemoryThumbSrc(note)).toBe('data:image/jpeg;base64,ABC123');
+  });
 });
