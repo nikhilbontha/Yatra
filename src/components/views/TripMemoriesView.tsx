@@ -259,6 +259,10 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   // Viewer / Slideshow
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [viewerDriveSrc, setViewerDriveSrc] = useState<string | null>(null);
+  const [driveThumbMap, setDriveThumbMap] = useState<Record<string, string>>({});
+  const [failedThumbIds, setFailedThumbIds] = useState<Record<string, boolean>>({});
+  const driveThumbUrlsRef = useRef<Record<string, string>>({});
+  const attemptedDriveThumbIdsRef = useRef<Set<string>>(new Set());
   const [isSlideshow, setIsSlideshow] = useState(false);
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -313,6 +317,52 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
     active.sort((a, b) => (b.date || b.createdAt).localeCompare(a.date || a.createdAt));
     return { activeMemories: active, trashedMemories: trashed };
   }, [notes]);
+
+  useEffect(() => {
+    if (!isOnline || !driveConn.connected) return;
+    const missing = activeMemories
+      .filter((n) => {
+        if (attemptedDriveThumbIdsRef.current.has(n.id)) return false;
+        if (driveThumbUrlsRef.current[n.id]) return false;
+        const thumb = getMemoryThumbSrc(n);
+        if (thumb && !failedThumbIds[n.id]) return false;
+        return Boolean(extractDriveFileId(n));
+      })
+      .slice(0, 12);
+
+    if (missing.length === 0) return;
+
+    let cancelled = false;
+    for (const n of missing) {
+      attemptedDriveThumbIdsRef.current.add(n.id);
+    }
+
+    Promise.allSettled(
+      missing.map(async (n) => {
+        const fileId = extractDriveFileId(n);
+        if (!fileId) return;
+        const { blob } = await downloadDriveBackupFile(fileId);
+        if (cancelled) return;
+        const url = URL.createObjectURL(blob);
+        driveThumbUrlsRef.current[n.id] = url;
+        setDriveThumbMap((prev) => ({ ...prev, [n.id]: url }));
+      })
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMemories, isOnline, driveConn.connected, failedThumbIds]);
+
+  useEffect(() => {
+    const urlsRef = driveThumbUrlsRef;
+    return () => {
+      Object.values(urlsRef.current).forEach((url) => {
+        URL.revokeObjectURL(url);
+      });
+      urlsRef.current = {};
+    };
+  }, []);
 
   const stats = useMemo(() => {
     const photos = activeMemories.filter((n) => inferMediaType(n) === 'photo').length;
@@ -1148,8 +1198,13 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   // Render Helper: Memory Card
   // =========================================================================
   const renderMemoryCard = (note: TripNote, idxInList: number) => {
-    const thumb = getMemoryThumbSrc(note);
+    const rawThumb = getMemoryThumbSrc(note);
     const type = inferMediaType(note);
+    const hasImgThumb = Boolean(rawThumb && !failedThumbIds[note.id]);
+    const driveBlobUrl = driveThumbMap[note.id] || '';
+    const imgSrc = hasImgThumb ? rawThumb : type !== 'video' ? driveBlobUrl : '';
+    const videoPreviewSrc =
+      type === 'video' && !hasImgThumb ? getMemoryViewerSrc(note, isOnline).src || driveBlobUrl : '';
     const { cleanContent, meta } = parseMemoryMeta(note);
     const isSelected = selectedIds.includes(note.id);
 
@@ -1171,14 +1226,22 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
         }`}
       >
         <div className="relative aspect-[4/3] bg-[#F3EAD8] overflow-hidden">
-          {thumb ? (
+          {imgSrc ? (
             <img
-              src={thumb}
+              src={imgSrc}
               alt={note.title}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
+              onError={() => {
+                setFailedThumbIds((prev) => (prev[note.id] ? prev : { ...prev, [note.id]: true }));
               }}
+            />
+          ) : videoPreviewSrc ? (
+            <video
+              src={videoPreviewSrc}
+              muted
+              playsInline
+              preload="metadata"
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
             />
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-[#FAF6ED] to-[#EFE5D1]">

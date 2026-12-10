@@ -37,10 +37,11 @@ export interface RichMemoryMeta {
 }
 
 const META_MARKER = '\n<!--NIKDHARA_META:';
+const META_TAG = '<!--NIKDHARA_META:';
 
 export function parseMemoryMeta(note: TripNote): { cleanContent: string; meta: RichMemoryMeta } {
   const raw = note.content || '';
-  const idx = raw.indexOf(META_MARKER);
+  const idx = raw.indexOf(META_TAG);
   if (idx < 0) {
     return {
       cleanContent: raw,
@@ -50,12 +51,12 @@ export function parseMemoryMeta(note: TripNote): { cleanContent: string; meta: R
       },
     };
   }
-  const cleanContent = raw.slice(0, idx);
+  const cleanContent = raw.slice(0, idx).replace(/\n+$/, '');
   const endIdx = raw.indexOf('-->', idx);
   const jsonStr =
     endIdx > idx
-      ? raw.slice(idx + META_MARKER.length, endIdx)
-      : raw.slice(idx + META_MARKER.length);
+      ? raw.slice(idx + META_TAG.length, endIdx)
+      : raw.slice(idx + META_TAG.length);
   try {
     const parsed = JSON.parse(jsonStr) as RichMemoryMeta;
     return { cleanContent, meta: parsed || {} };
@@ -199,6 +200,10 @@ export function getMemoryThumbSrc(note: TripNote): string {
     !note.originalMediaUrl!.startsWith('gdrive:')
   ) {
     return resolveLocalMediaUrl(note.originalMediaUrl!);
+  }
+  const metaOrig = parseMemoryMeta(note).meta.originalMediaUrl;
+  if (!isVid && isUsableUrl(metaOrig) && !metaOrig!.startsWith('gdrive:')) {
+    return resolveLocalMediaUrl(metaOrig!);
   }
   return '';
 }
