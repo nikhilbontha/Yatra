@@ -46,8 +46,11 @@ import {
   dataUrlToBlob,
   deleteOriginalMediaFromServer,
   formatBytes,
+  isHeicFile,
   isVideoFile,
+  loadLocalVideoUrlFromCache,
   probeMediaServerReachable,
+  saveLocalVideoToCache,
   uploadOriginalMediaToServer,
 } from '@/lib/media-compress';
 import { generateUUID } from '@/lib/uuid';
@@ -241,6 +244,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   const overviewDayScrollRef = useRef<HTMLDivElement>(null);
   const [isEditingDayJournal, setIsEditingDayJournal] = useState(false);
   const [expandedDayMediaMap, setExpandedDayMediaMap] = useState<Record<number, boolean>>({});
+  const [expandedDayLimitMap, setExpandedDayLimitMap] = useState<Record<number, number>>({});
   const [dayJournalDraft, setDayJournalDraft] = useState('');
   const [showMoreQuickMenu, setShowMoreQuickMenu] = useState(false);
 
@@ -261,6 +265,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [viewerDriveSrc, setViewerDriveSrc] = useState<string | null>(null);
   const [driveThumbMap, setDriveThumbMap] = useState<Record<string, string>>({});
+  const [loadingDriveThumbIds, setLoadingDriveThumbIds] = useState<Record<string, boolean>>({});
   const [failedThumbIds, setFailedThumbIds] = useState<Record<string, boolean>>({});
   const [failedDriveThumbIds, setFailedDriveThumbIds] = useState<Record<string, boolean>>({});
   const [videoLoadedIds, setVideoLoadedIds] = useState<Record<string, boolean>>({});
@@ -323,13 +328,15 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
 
   useEffect(() => {
     if (!isOnline || !driveConn.connected) return;
-    const missing = activeMemories.filter((n) => {
-      if (attemptedDriveThumbIdsRef.current.has(n.id)) return false;
-      if (driveThumbUrlsRef.current[n.id]) return false;
-      const thumb = getMemoryThumbSrc(n);
-      if (thumb && !failedThumbIds[n.id]) return false;
-      return Boolean(extractDriveFileId(n));
-    });
+    const missing = activeMemories
+      .filter((n) => {
+        if (attemptedDriveThumbIdsRef.current.has(n.id)) return false;
+        if (driveThumbUrlsRef.current[n.id]) return false;
+        const thumb = getMemoryThumbSrc(n);
+        if (thumb && !failedThumbIds[n.id]) return false;
+        return Boolean(extractDriveFileId(n));
+      })
+      .slice(0, 18);
 
     if (missing.length === 0) return;
 
@@ -339,22 +346,49 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
     }
 
     (async () => {
-      const BATCH_SIZE = 6;
-      for (let i = 0; i < missing.length; i += BATCH_SIZE) {
+      for (const n of missing) {
         if (cancelled) return;
-        const slice = missing.slice(i, i + BATCH_SIZE);
-        await Promise.allSettled(
-          slice.map(async (n) => {
-            const fileId = extractDriveFileId(n);
-            if (!fileId) return;
-            const { blob } = await downloadDriveBackupFile(fileId);
-            if (cancelled || !blob || blob.size === 0) return;
-            if (blob.type.startsWith('application/json') || blob.type.startsWith('text/')) return;
+        setLoadingDriveThumbIds((prev) => ({ ...prev, [n.id]: true }));
+        try {
+          const fileId = extractDriveFileId(n);
+          if (!fileId) continue;
+          const { blob } = await downloadDriveBackupFile(fileId);
+          if (cancelled || !blob || blob.size === 0) continue;
+          if (blob.type.startsWith('application/json') || blob.type.startsWith('text/')) continue;
+
+          const isVidNote = inferMediaType(n) === 'video' || blob.type.startsWith('video/');
+          if (isVidNote) {
+            // Avoid buffering huge video blobs in memory just for card thumbnails
+            if (blob.size > 15 * 1024 * 1024) continue;
             const url = URL.createObjectURL(blob);
             driveThumbUrlsRef.current[n.id] = url;
             setDriveThumbMap((prev) => ({ ...prev, [n.id]: url }));
-          })
-        );
+          } else {
+            // Downscale downloaded Drive image to a ~20KB thumbnail so RAM never spikes
+            const tempFile = new File([blob], `${n.title || 'photo'}.${isHeicFile(blob, n.title) ? 'heic' : 'jpg'}`, {
+              type: blob.type || 'image/jpeg',
+            });
+            const compressed = await compressMediaFile(tempFile, 'saver');
+            if (cancelled) return;
+            const compactThumb = compressed.thumbnailUrl || compressed.optimizedDataUrl;
+            if (compactThumb && compactThumb.length <= 260_000) {
+              setDriveThumbMap((prev) => ({ ...prev, [n.id]: compactThumb }));
+            }
+          }
+        } catch {
+          // Ignore transient Drive download/decode error
+        } finally {
+          if (!cancelled) {
+            setLoadingDriveThumbIds((prev) => {
+              if (!prev[n.id]) return prev;
+              const next = { ...prev };
+              delete next[n.id];
+              return next;
+            });
+          }
+        }
+        // Yield briefly between items so GC can free decoded buffers
+        await new Promise((r) => setTimeout(r, 40));
       }
     })();
 
@@ -464,6 +498,11 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
     }>
   >([]);
   const [isSavingSingle, setIsSavingSingle] = useState(false);
+  const [preparingMedia, setPreparingMedia] = useState<{ active: boolean; done: number; total: number }>({
+    active: false,
+    done: 0,
+    total: 0,
+  });
 
   // Bulk upload options modal (150+ files)
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
@@ -583,6 +622,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   const handleSingleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
+    setPreparingMedia({ active: true, done: 0, total: files.length });
     try {
       const processed: Array<{
         id: string;
@@ -595,11 +635,12 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
         savingsPercent?: number;
         file?: File;
       }> = [];
+      let doneCount = 0;
       for (const file of files) {
         const compressed = await compressMediaFile(file, 'balanced');
         const previewSrc = compressed.optimizedDataUrl || compressed.thumbnailUrl;
         const thumbSrc = compressed.thumbnailUrl || compressed.optimizedDataUrl;
-        if (previewSrc || thumbSrc) {
+        if (previewSrc || thumbSrc || compressed.mediaType === 'video') {
           processed.push({
             id: generateUUID(),
             mediaType: compressed.mediaType,
@@ -611,9 +652,11 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             savingsPercent: compressed.savingsPercent,
             file,
           });
-          if (processed.length % 5 === 0) {
-            await new Promise((r) => setTimeout(r, 0));
-          }
+        }
+        doneCount++;
+        setPreparingMedia({ active: true, done: doneCount, total: files.length });
+        if (doneCount % 3 === 0) {
+          await new Promise((r) => setTimeout(r, 0));
         }
       }
       if (processed.length > 0) {
@@ -643,6 +686,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
     } catch {
       showToast('Could not process selected file(s)');
     } finally {
+      setPreparingMedia({ active: false, done: 0, total: 0 });
       e.target.value = '';
     }
   };
@@ -744,34 +788,40 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
           );
         }
 
-        const batchNotes: Partial<TripNote>[] = formMediaItems.map((item, idx) => ({
-          id: generateUUID(),
-          tripId: trip.id,
-          title: `${formTitle.trim()} (${idx + 1}/${formMediaItems.length})`,
-          content: finalContent,
-          category: 'Reflection',
-          noteType: formPersonalOnly ? 'Experience' : 'Daily',
-          date: formDate,
-          time: formTime,
-          location: formLocation.trim() || undefined,
-          dayId: formPersonalOnly ? undefined : matchedDay?.id,
-          dayNumber: formPersonalOnly ? undefined : Number(formDayNumber) || undefined,
-          tags: Array.from(new Set([...parsedTags, item.mediaType])),
-          memoryAlbum: formAlbum,
-          mediaType: item.mediaType,
-          mediaDataUrl: item.previewSrc,
-          thumbnailUrl: item.thumbSrc || item.previewSrc,
-          photos: item.mediaType === 'photo' ? [item.previewSrc] : undefined,
-          originalMediaUrl: driveRefs[idx],
-          originalSizeBytes: item.originalBytes,
-          optimizedSizeBytes: item.optimizedBytes,
-          compressionQuality: 'balanced',
-          isFavorite: formFavorite,
-          isPinned: formHighlight,
-          isBookmark: formHighlight,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        }));
+        const batchNotes: Partial<TripNote>[] = formMediaItems.map((item, idx) => {
+          const noteId = generateUUID();
+          if (item.mediaType === 'video' && item.file) {
+            saveLocalVideoToCache(noteId, item.file).catch(() => {});
+          }
+          return {
+            id: noteId,
+            tripId: trip.id,
+            title: `${formTitle.trim()} (${idx + 1}/${formMediaItems.length})`,
+            content: finalContent,
+            category: 'Reflection',
+            noteType: formPersonalOnly ? 'Experience' : 'Daily',
+            date: formDate,
+            time: formTime,
+            location: formLocation.trim() || undefined,
+            dayId: formPersonalOnly ? undefined : matchedDay?.id,
+            dayNumber: formPersonalOnly ? undefined : Number(formDayNumber) || undefined,
+            tags: Array.from(new Set([...parsedTags, item.mediaType])),
+            memoryAlbum: formAlbum,
+            mediaType: item.mediaType,
+            mediaDataUrl: item.previewSrc,
+            thumbnailUrl: item.thumbSrc || item.previewSrc,
+            photos: item.mediaType === 'photo' ? [item.previewSrc] : undefined,
+            originalMediaUrl: driveRefs[idx],
+            originalSizeBytes: item.originalBytes,
+            optimizedSizeBytes: item.optimizedBytes,
+            compressionQuality: 'balanced',
+            isFavorite: formFavorite,
+            isPinned: formHighlight,
+            isBookmark: formHighlight,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+        });
         if (onSaveNotesBatch) {
           await onSaveNotesBatch(batchNotes);
         } else {
@@ -780,6 +830,9 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
           }
         }
         setUploadProgress({ active: false, done: formMediaItems.length, total: formMediaItems.length, failedFiles: [] });
+        setFormMediaItems([]);
+        setFormPreviewSrc('');
+        setFormThumbSrc('');
         setIsComposerOpen(false);
         onSync?.();
         showToast(
@@ -791,12 +844,16 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
       }
 
       const firstMedia = formMediaItems[0];
+      const singleId = editingMemory?.id || generateUUID();
+      if (firstMedia?.mediaType === 'video' && firstMedia.file) {
+        await saveLocalVideoToCache(singleId, firstMedia.file);
+      }
       const driveRef =
         !editingMemory?.originalMediaUrl && firstMedia
           ? await uploadItemToDriveIfConnected(firstMedia)
           : undefined;
       await onSaveNote({
-        id: editingMemory?.id,
+        id: singleId,
         title: formTitle.trim(),
         content: finalContent,
         category: editingMemory?.category || 'Reflection',
@@ -912,6 +969,9 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
         slice.map(async (file) => {
           try {
             const id = generateUUID();
+            if (isVideoFile(file)) {
+              saveLocalVideoToCache(id, file).catch(() => {});
+            }
             const compressed = await compressMediaFile(file, 'balanced');
             let originalMediaUrl: string | undefined;
             if (serverReachable) {
@@ -1284,6 +1344,11 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                 }`}
               />
             </>
+          ) : loadingDriveThumbIds[note.id] ? (
+            <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-[#FAF6ED] to-[#EFE5D1] animate-pulse">
+              <Loader2 className="w-6 h-6 animate-spin text-[#0F5B44] mb-1.5" />
+              <span className="text-[10px] font-bold text-[#0F5B44]">Loading preview...</span>
+            </div>
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-[#FAF6ED] to-[#EFE5D1]">
               {type === 'video' ? (
@@ -1395,15 +1460,35 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
     let active = true;
     let createdObjectUrl: string | null = null;
     setViewerDriveSrc(null);
-    if (activeViewerDriveId && isOnline) {
-      downloadDriveBackupFile(activeViewerDriveId)
-        .then(({ blob }) => {
+    const activeNoteId = activeViewerNote?.id;
+    const isVid = activeViewerNote ? inferMediaType(activeViewerNote) === 'video' : false;
+
+    const loadViewerMedia = async () => {
+      if (isVid && activeNoteId) {
+        const cachedUrl = await loadLocalVideoUrlFromCache(activeNoteId);
+        if (!active) {
+          if (cachedUrl) URL.revokeObjectURL(cachedUrl);
+          return;
+        }
+        if (cachedUrl) {
+          createdObjectUrl = cachedUrl;
+          setViewerDriveSrc(cachedUrl);
+          return;
+        }
+      }
+      if (activeViewerDriveId && isOnline) {
+        try {
+          const { blob } = await downloadDriveBackupFile(activeViewerDriveId);
           if (!active) return;
           createdObjectUrl = URL.createObjectURL(blob);
           setViewerDriveSrc(createdObjectUrl);
-        })
-        .catch(() => {});
-    }
+        } catch {
+          if (active) setViewerDriveSrc(null);
+        }
+      }
+    };
+
+    loadViewerMedia();
     return () => {
       active = false;
       if (createdObjectUrl) {
@@ -1741,8 +1826,14 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
         const isDayMediaExpanded = Boolean(
           selectedDayObj && expandedDayMediaMap[selectedDayObj.dayNumber]
         );
-        const previewMedia = isDayMediaExpanded ? dayMediaMemories : dayMediaMemories.slice(0, 6);
-        const extraMediaCount = isDayMediaExpanded ? 0 : Math.max(0, dayMediaMemories.length - 6);
+        const dayExpandedLimit =
+          (selectedDayObj && expandedDayLimitMap[selectedDayObj.dayNumber]) || 12;
+        const previewMedia = isDayMediaExpanded
+          ? dayMediaMemories.slice(0, dayExpandedLimit)
+          : dayMediaMemories.slice(0, 6);
+        const extraMediaCount = isDayMediaExpanded
+          ? Math.max(0, dayMediaMemories.length - dayExpandedLimit)
+          : Math.max(0, dayMediaMemories.length - 6);
 
         // Compute Memory Highlights counts from actual memory albums/tags
         const countByAlbum = (albumId: MemoryAlbumId, tagKeywords: string[]) =>
@@ -2038,6 +2129,11 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                                 }`}
                               />
                             </>
+                          ) : loadingDriveThumbIds[m.id] ? (
+                            <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-[#FAF6ED] to-[#EFE5D1] animate-pulse">
+                              <Loader2 className="w-5 h-5 animate-spin text-[#0F5B44] mb-1" />
+                              <span className="text-[10px] font-bold text-[#0F5B44]">Loading...</span>
+                            </div>
                           ) : (
                             <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-[#FAF6ED] to-[#EFE5D1]">
                               {isVid ? (
@@ -2125,20 +2221,36 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                   </div>
                 )}
 
-                {isDayMediaExpanded && dayMediaMemories.length > 6 && selectedDayObj && (
-                  <div className="flex justify-center pt-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedDayMediaMap(prev => ({
-                          ...prev,
-                          [selectedDayObj.dayNumber]: false,
-                        }))
-                      }
-                      className="px-3.5 py-1 rounded-full bg-white border border-[#E6D9C2] text-[#0B3528] text-[11px] font-bold hover:border-[#0F5B44] cursor-pointer"
-                    >
-                      Show fewer photos
-                    </button>
+                {isDayMediaExpanded && selectedDayObj && (dayMediaMemories.length > 6 || extraMediaCount > 0) && (
+                  <div className="flex items-center justify-center gap-2 pt-1">
+                    {extraMediaCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedDayLimitMap(prev => ({
+                            ...prev,
+                            [selectedDayObj.dayNumber]: (prev[selectedDayObj.dayNumber] || 12) + 12,
+                          }))
+                        }
+                        className="px-3.5 py-1 rounded-full bg-[#0F5B44] text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        Load more ({extraMediaCount} left)
+                      </button>
+                    )}
+                    {dayMediaMemories.length > 6 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedDayMediaMap(prev => ({
+                            ...prev,
+                            [selectedDayObj.dayNumber]: false,
+                          }))
+                        }
+                        className="px-3.5 py-1 rounded-full bg-white border border-[#E6D9C2] text-[#0B3528] text-[11px] font-bold hover:border-[#0F5B44] cursor-pointer"
+                      >
+                        Show fewer photos
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -3254,7 +3366,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             <input
               ref={singleInputRef}
               type="file"
-              accept="image/*,video/*"
+              accept="image/*,.heic,.heif,video/*"
               multiple={!editingMemory}
               className="hidden"
               onChange={handleSingleFilePick}
@@ -3270,11 +3382,13 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                 >
                   <ImageIcon className="w-4 h-4 text-[#FCD34D]" />
                   <span>
-                    {editingMemory
-                      ? 'Change Photo / Video'
-                      : formMediaItems.length > 0
-                        ? 'Add More Photos / Videos'
-                        : 'Select Photos / Videos (Multiple)'}
+                    {preparingMedia.active
+                      ? `Preparing ${preparingMedia.done}/${preparingMedia.total}...`
+                      : editingMemory
+                        ? 'Change Photo / Video'
+                        : formMediaItems.length > 0
+                          ? 'Add More Photos / Videos'
+                          : 'Select Photos / Videos (Multiple)'}
                   </span>
                 </button>
                 {formMediaItems.length > 0 && (
@@ -3603,21 +3717,50 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
           <div className="relative flex-1 flex items-center justify-center my-3 overflow-hidden">
             {(() => {
               const { src: localSrc } = getMemoryViewerSrc(activeViewerNote, isOnline);
-              const src = viewerDriveSrc || localSrc;
+              const rawSrc = viewerDriveSrc || localSrc;
               const thumb = getMemoryThumbSrc(activeViewerNote);
               const isVid = inferMediaType(activeViewerNote) === 'video';
-              if (isVid && src) {
+              const playableVidSrc =
+                isVid && rawSrc && !rawSrc.startsWith('data:image/') ? rawSrc : '';
+              if (isVid && playableVidSrc) {
                 return (
                   <video
-                    key={activeViewerNote.id}
-                    src={src}
+                    key={`${activeViewerNote.id}-${playableVidSrc.slice(0, 48)}`}
+                    src={playableVidSrc}
                     poster={thumb || undefined}
                     controls
                     autoPlay
+                    playsInline
                     className="max-h-full max-w-full rounded-2xl"
                   />
                 );
               }
+              if (isVid && thumb) {
+                return (
+                  <div className="relative max-h-full max-w-full flex items-center justify-center">
+                    <img
+                      src={thumb}
+                      alt={activeViewerNote.title}
+                      className="max-h-full max-w-full object-contain rounded-2xl opacity-75"
+                    />
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/45 rounded-2xl p-4 text-center">
+                      {activeViewerDriveId && isOnline ? (
+                        <>
+                          <Loader2 className="w-7 h-7 animate-spin text-amber-300" />
+                          <span className="text-xs font-bold text-white">
+                            Loading video from Google Drive...
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-xs font-bold text-white/90 px-3 py-1.5 rounded-full bg-black/60">
+                          Full MP4 video is stored on the original device / Drive
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+              const src = rawSrc;
               if (src || thumb) {
                 return (
                   <img

@@ -2194,9 +2194,7 @@ export default function YatraApp() {
             ? prev.map(n => (n.id === updatedNote.id ? updatedNote : n))
             : [updatedNote, ...prev]
         );
-        const queuePayload = updatedNote.originalMediaUrl
-          ? { ...updatedNote, mediaDataUrl: undefined }
-          : updatedNote;
+        const queuePayload = { ...updatedNote, mediaDataUrl: undefined, photos: undefined };
         await queueOfflineChange('notes', existing ? 'update' : 'insert', noteData.id, queuePayload);
         setPendingSyncCount(p => p + 1);
         showToast(existing ? 'Note updated' : 'Memory saved');
@@ -2237,9 +2235,7 @@ export default function YatraApp() {
         };
         await db.notes.put(newNote);
         setNotes(prev => [newNote, ...prev]);
-        const newQueuePayload = newNote.originalMediaUrl
-          ? { ...newNote, mediaDataUrl: undefined }
-          : newNote;
+        const newQueuePayload = { ...newNote, mediaDataUrl: undefined, photos: undefined };
         await queueOfflineChange('notes', 'insert', newNote.id, newQueuePayload);
         setPendingSyncCount(p => p + 1);
         showToast('Note added');
@@ -2307,7 +2303,7 @@ export default function YatraApp() {
       entity: 'notes',
       action: 'insert' as const,
       recordId: note.id,
-      payload: note.originalMediaUrl ? { ...note, mediaDataUrl: undefined } : note,
+      payload: { ...note, mediaDataUrl: undefined, photos: undefined },
       timestamp: now,
       status: 'pending' as const,
     }));

@@ -168,4 +168,11 @@ describe('Memories OOM Protection, 200MB Limit & Chunked Upload', () => {
     expect(meta.mood).toBe('Spiritual');
     expect(getMemoryThumbSrc(note)).toBe('data:image/jpeg;base64,ABC123');
   });
+
+  it('detects HEIC and HEIF files by MIME type or extension for auto-JPEG conversion', async () => {
+    const { isHeicFile } = await import('../src/lib/media-compress');
+    expect(isHeicFile(new File(['x'], 'IMG_001.heic', { type: 'image/heic' }))).toBe(true);
+    expect(isHeicFile(new File(['x'], 'IMG_002.HEIF', { type: '' }))).toBe(true);
+    expect(isHeicFile(new File(['x'], 'IMG_003.jpg', { type: 'image/jpeg' }))).toBe(false);
+  });
 });
