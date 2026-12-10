@@ -240,6 +240,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   const [selectedMapLocation, setSelectedMapLocation] = useState<string | null>(null);
   const overviewDayScrollRef = useRef<HTMLDivElement>(null);
   const [isEditingDayJournal, setIsEditingDayJournal] = useState(false);
+  const [expandedDayMediaMap, setExpandedDayMediaMap] = useState<Record<number, boolean>>({});
   const [dayJournalDraft, setDayJournalDraft] = useState('');
   const [showMoreQuickMenu, setShowMoreQuickMenu] = useState(false);
 
@@ -1732,8 +1733,11 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
           m => inferMediaType(m) === 'photo' || inferMediaType(m) === 'video'
         );
         const dayStoryNote = selectedDayMemories.find(m => inferMediaType(m) === 'story') || null;
-        const previewMedia = dayMediaMemories.slice(0, 6);
-        const extraMediaCount = Math.max(0, dayMediaMemories.length - 6);
+        const isDayMediaExpanded = Boolean(
+          selectedDayObj && expandedDayMediaMap[selectedDayObj.dayNumber]
+        );
+        const previewMedia = isDayMediaExpanded ? dayMediaMemories : dayMediaMemories.slice(0, 6);
+        const extraMediaCount = isDayMediaExpanded ? 0 : Math.max(0, dayMediaMemories.length - 6);
 
         // Compute Memory Highlights counts from actual memory albums/tags
         const countByAlbum = (albumId: MemoryAlbumId, tagKeywords: string[]) =>
@@ -1941,7 +1945,14 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {previewMedia.map((m, idx) => {
                       const isVid = inferMediaType(m) === 'video';
-                      const thumb = getMemoryThumbSrc(m) || '/images/temple-gopuram.jpg';
+                      const rawThumb = getMemoryThumbSrc(m);
+                      const hasImgThumb = Boolean(rawThumb && !failedThumbIds[m.id]);
+                      const driveBlobUrl = driveThumbMap[m.id] || '';
+                      const hasDriveImg = Boolean(driveBlobUrl && !failedDriveThumbIds[m.id]);
+                      const imgSrc = hasImgThumb ? rawThumb : !isVid && hasDriveImg ? driveBlobUrl : '';
+                      const isUsingDriveImg = !hasImgThumb && hasDriveImg && !isVid;
+                      const videoPreviewSrc =
+                        isVid && !hasImgThumb ? getMemoryViewerSrc(m, isOnline).src || driveBlobUrl : '';
                       const isLastWithMore = idx === 5 && extraMediaCount > 0 && !selectionMode;
                       const isSelected = selectedIds.includes(m.id);
 
@@ -1954,7 +1965,12 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                                 prev.includes(m.id) ? prev.filter(x => x !== m.id) : [...prev, m.id]
                               );
                             } else if (isLastWithMore) {
-                              setActiveTab('daily');
+                              if (selectedDayObj) {
+                                setExpandedDayMediaMap(prev => ({
+                                  ...prev,
+                                  [selectedDayObj.dayNumber]: true,
+                                }));
+                              }
                             } else {
                               const fullIdx = filteredMemories.findIndex(x => x.id === m.id);
                               setViewerIndex(fullIdx >= 0 ? fullIdx : 0);
@@ -1966,12 +1982,69 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                               : 'border-[#e2d5bd]/60'
                           }`}
                         >
-                          <img
-                            src={thumb}
-                            alt={m.title}
-                            loading="lazy"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                          />
+                          {imgSrc ? (
+                            <img
+                              src={imgSrc}
+                              alt={m.title}
+                              loading="lazy"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                              onError={() => {
+                                if (isUsingDriveImg) {
+                                  setFailedDriveThumbIds(prev =>
+                                    prev[m.id] ? prev : { ...prev, [m.id]: true }
+                                  );
+                                } else {
+                                  setFailedThumbIds(prev =>
+                                    prev[m.id] ? prev : { ...prev, [m.id]: true }
+                                  );
+                                }
+                              }}
+                            />
+                          ) : videoPreviewSrc ? (
+                            <>
+                              <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-[#062E22] to-[#0F5B44]">
+                                <Film className="w-6 h-6 text-amber-300/90 mb-1" />
+                                <span className="text-[10px] font-bold text-white/90 line-clamp-2">
+                                  {m.title}
+                                </span>
+                              </div>
+                              <video
+                                src={videoPreviewSrc}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                onLoadedData={() => {
+                                  setVideoLoadedIds(prev =>
+                                    prev[m.id] ? prev : { ...prev, [m.id]: true }
+                                  );
+                                }}
+                                onError={() => {
+                                  setVideoLoadedIds(prev => {
+                                    if (!prev[m.id]) return prev;
+                                    const next = { ...prev };
+                                    delete next[m.id];
+                                    return next;
+                                  });
+                                }}
+                                className={`absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-all ${
+                                  videoLoadedIds[m.id]
+                                    ? 'opacity-100'
+                                    : 'opacity-0 pointer-events-none'
+                                }`}
+                              />
+                            </>
+                          ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-[#FAF6ED] to-[#EFE5D1]">
+                              {isVid ? (
+                                <Film className="w-6 h-6 text-[#0F5B44] mb-1" />
+                              ) : (
+                                <BookOpen className="w-6 h-6 text-[#0F5B44] mb-1" />
+                              )}
+                              <span className="text-[10px] font-bold text-[#0B3528] line-clamp-2">
+                                {m.title}
+                              </span>
+                            </div>
+                          )}
 
                           {/* Selection Checkbox */}
                           {selectionMode && (
@@ -2042,6 +2115,23 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                         </div>
                       );
                     })}
+                  </div>
+                )}
+
+                {isDayMediaExpanded && dayMediaMemories.length > 6 && selectedDayObj && (
+                  <div className="flex justify-center pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedDayMediaMap(prev => ({
+                          ...prev,
+                          [selectedDayObj.dayNumber]: false,
+                        }))
+                      }
+                      className="px-3.5 py-1 rounded-full bg-white border border-[#E6D9C2] text-[#0B3528] text-[11px] font-bold hover:border-[#0F5B44] cursor-pointer"
+                    >
+                      Show fewer photos
+                    </button>
                   </div>
                 )}
 
