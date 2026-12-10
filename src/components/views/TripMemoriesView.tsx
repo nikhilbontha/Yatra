@@ -261,6 +261,8 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   const [viewerDriveSrc, setViewerDriveSrc] = useState<string | null>(null);
   const [driveThumbMap, setDriveThumbMap] = useState<Record<string, string>>({});
   const [failedThumbIds, setFailedThumbIds] = useState<Record<string, boolean>>({});
+  const [failedDriveThumbIds, setFailedDriveThumbIds] = useState<Record<string, boolean>>({});
+  const [videoLoadedIds, setVideoLoadedIds] = useState<Record<string, boolean>>({});
   const driveThumbUrlsRef = useRef<Record<string, string>>({});
   const attemptedDriveThumbIdsRef = useRef<Set<string>>(new Set());
   const [isSlideshow, setIsSlideshow] = useState(false);
@@ -345,7 +347,8 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             const fileId = extractDriveFileId(n);
             if (!fileId) return;
             const { blob } = await downloadDriveBackupFile(fileId);
-            if (cancelled) return;
+            if (cancelled || !blob || blob.size === 0) return;
+            if (blob.type.startsWith('application/json') || blob.type.startsWith('text/')) return;
             const url = URL.createObjectURL(blob);
             driveThumbUrlsRef.current[n.id] = url;
             setDriveThumbMap((prev) => ({ ...prev, [n.id]: url }));
@@ -1207,7 +1210,9 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
     const type = inferMediaType(note);
     const hasImgThumb = Boolean(rawThumb && !failedThumbIds[note.id]);
     const driveBlobUrl = driveThumbMap[note.id] || '';
-    const imgSrc = hasImgThumb ? rawThumb : type !== 'video' ? driveBlobUrl : '';
+    const hasDriveImg = Boolean(driveBlobUrl && !failedDriveThumbIds[note.id]);
+    const imgSrc = hasImgThumb ? rawThumb : type !== 'video' && hasDriveImg ? driveBlobUrl : '';
+    const isUsingDriveImg = !hasImgThumb && hasDriveImg && type !== 'video';
     const videoPreviewSrc =
       type === 'video' && !hasImgThumb ? getMemoryViewerSrc(note, isOnline).src || driveBlobUrl : '';
     const { cleanContent, meta } = parseMemoryMeta(note);
@@ -1237,17 +1242,44 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
               alt={note.title}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               onError={() => {
-                setFailedThumbIds((prev) => (prev[note.id] ? prev : { ...prev, [note.id]: true }));
+                if (isUsingDriveImg) {
+                  setFailedDriveThumbIds((prev) =>
+                    prev[note.id] ? prev : { ...prev, [note.id]: true }
+                  );
+                } else {
+                  setFailedThumbIds((prev) => (prev[note.id] ? prev : { ...prev, [note.id]: true }));
+                }
               }}
             />
           ) : videoPreviewSrc ? (
-            <video
-              src={videoPreviewSrc}
-              muted
-              playsInline
-              preload="metadata"
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-            />
+            <>
+              <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-[#062E22] to-[#0F5B44]">
+                <Film className="w-7 h-7 text-amber-300/90 mb-1" />
+                <span className="text-[11px] font-bold text-white/90 line-clamp-2">
+                  {note.title}
+                </span>
+              </div>
+              <video
+                src={videoPreviewSrc}
+                muted
+                playsInline
+                preload="metadata"
+                onLoadedData={() => {
+                  setVideoLoadedIds((prev) => (prev[note.id] ? prev : { ...prev, [note.id]: true }));
+                }}
+                onError={() => {
+                  setVideoLoadedIds((prev) => {
+                    if (!prev[note.id]) return prev;
+                    const next = { ...prev };
+                    delete next[note.id];
+                    return next;
+                  });
+                }}
+                className={`absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-all duration-300 ${
+                  videoLoadedIds[note.id] ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                }`}
+              />
+            </>
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-[#FAF6ED] to-[#EFE5D1]">
               {type === 'video' ? (
