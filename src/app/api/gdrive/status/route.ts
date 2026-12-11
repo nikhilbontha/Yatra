@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  fetchServerDriveBreakdown,
   fetchServerDriveQuota,
   getGoogleOAuthConfig,
   getValidDriveAccessTokenForUser,
@@ -53,12 +54,10 @@ export async function GET(request: NextRequest) {
   try {
     const { accessToken, email, connectedAt, lastSyncAt } =
       await getValidDriveAccessTokenForUser(auth.userId, auth.accessToken);
-    let quota = null;
-    try {
-      quota = await fetchServerDriveQuota(accessToken);
-    } catch {
-      quota = null;
-    }
+    const [quota, breakdown] = await Promise.all([
+      fetchServerDriveQuota(accessToken).catch(() => null),
+      fetchServerDriveBreakdown(accessToken).catch(() => null),
+    ]);
     return NextResponse.json({
       configured: cfg.configured,
       enabled: cfg.enabled,
@@ -69,6 +68,7 @@ export async function GET(request: NextRequest) {
       connectedAt,
       lastSyncAt: lastSyncAt || null,
       quota,
+      breakdown,
     });
   } catch (err) {
     // Only report disconnected if the session was actually cleared (e.g. 400/401 revocation);

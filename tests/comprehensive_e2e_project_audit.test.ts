@@ -252,6 +252,7 @@ describe('Comprehensive End-to-End Master Project Test Suite', () => {
       const html = renderToStaticMarkup(
         React.createElement(SyncInspectorModal, {
           isOpen: true,
+          initialTab: 'queue',
           isSyncing: false,
           syncStatus: 'idle',
           syncMessage: 'Offline · Local Queue Active',
@@ -264,10 +265,10 @@ describe('Comprehensive End-to-End Master Project Test Suite', () => {
         })
       );
 
-      expect(html).toContain('Cloud Sync Inspector');
+      expect(html).toContain('Sync, Backup &amp; Storage');
       expect(html).toContain('Train Cancellation Fee');
       expect(html).toContain('PGRST116 row not found');
-      expect(html).toContain('Delete');
+      expect(html).toContain('Remove queued item');
       expect(html).toContain('Discard this queued operation');
     });
   });

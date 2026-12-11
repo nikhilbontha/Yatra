@@ -28,7 +28,7 @@ export interface SyncTableDetail {
 }
 
 export interface SyncResult {
-  status: 'synced' | 'offline' | 'unauthenticated' | 'conflict' | 'failed';
+  status: 'synced' | 'syncing' | 'offline' | 'unauthenticated' | 'conflict' | 'failed';
   pendingCount: number;
   syncedCount: number;
   conflicts: ConflictItem[];
@@ -952,26 +952,24 @@ export async function safeInitialCloudImport(
   };
 }
 
-// Concurrency guard to prevent parallel overlapping sync runs
-let isCloudSyncRunning = false;
+// Concurrency guard to coalesce overlapping sync runs onto the active promise
+let activeCloudSyncPromise: Promise<SyncResult> | null = null;
 
 /**
  * Execute comprehensive two-way synchronization between local IndexedDB and private Supabase cloud.
  * Features bounded exponential backoff, retry tracking, and safe conflict detection.
  */
 export async function syncWithCloud(tripId: string, forceImmediate: boolean = true): Promise<SyncResult> {
-  if (isCloudSyncRunning) {
-    const currentPending = await db.syncQueue.where('status').anyOf(['pending', 'failed']).count();
-    return {
-      status: 'failed',
-      pendingCount: currentPending,
-      syncedCount: 0,
-      conflicts: [],
-      message: 'Synchronization already in progress. Please wait...',
-    };
+  if (activeCloudSyncPromise) {
+    return activeCloudSyncPromise;
   }
+  activeCloudSyncPromise = runSyncWithCloudInternal(tripId, forceImmediate).finally(() => {
+    activeCloudSyncPromise = null;
+  });
+  return activeCloudSyncPromise;
+}
 
-  isCloudSyncRunning = true;
+async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean = true): Promise<SyncResult> {
   let syncedCount = 0;
   const conflicts: ConflictItem[] = [];
 
@@ -1926,8 +1924,6 @@ export async function syncWithCloud(tripId: string, forceImmediate: boolean = tr
       error: errorMsg,
       message: `Sync failed: ${errorMsg}`,
     };
-  } finally {
-    isCloudSyncRunning = false;
   }
 }
 

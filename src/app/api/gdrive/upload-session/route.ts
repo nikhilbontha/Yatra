@@ -42,11 +42,13 @@ export async function POST(request: NextRequest) {
     const dayLabel = sanitizeDriveSegment(body.dayLabel || 'Day_01', 'Day_01');
     const variantRaw = String(body.variant || 'Videos');
     const category =
-      variantRaw === 'Videos'
-        ? 'video'
-        : variantRaw === 'Documents'
-          ? 'document'
-          : 'photo';
+      variantRaw === 'Trip_Archives'
+        ? 'trip_archive'
+        : variantRaw === 'Videos'
+          ? 'video'
+          : variantRaw === 'Documents'
+            ? 'document'
+            : 'photo';
 
     const segments = buildStandardNikdharaFolderSegments({
       tripName,

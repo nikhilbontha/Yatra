@@ -78,7 +78,7 @@ describe('NIKDHARA V2.0 — Complete Profile Page & Security Integration', () =>
     expect(html).toContain('Notification Preferences');
     expect(html).toContain('Language &amp; Region');
     expect(html).toContain('Storage &amp; Sync Status');
-    expect(html).toContain('Local IndexedDB (Est.)');
+    expect(html).toContain('Local IndexedDB');
     expect(html).toContain('Help &amp; Support');
     expect(html).toContain('About NIKDHARA');
     expect(html).toContain('Sign Out');

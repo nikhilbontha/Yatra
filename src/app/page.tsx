@@ -102,6 +102,7 @@ import { TripOverviewView } from '@/components/views/TripOverviewView';
 import { TripSwitcherView } from '@/components/views/TripSwitcherView';
 import { TripHistoryView, ManualTripCreationPayload } from '@/components/views/TripHistoryView';
 import { SyncInspectorModal } from '@/components/modals/SyncInspectorModal';
+import { createCompletedTripArchive } from '@/lib/trip-archive';
 import { SyncFailureModal } from '@/components/modals/SyncFailureModal';
 import { ConfirmModal, ConfirmModalProps } from '@/components/modals/ConfirmModal';
 import { AlertModal, AlertModalProps } from '@/components/modals/AlertModal';
@@ -702,7 +703,10 @@ export default function YatraApp() {
       const result = await syncWithCloud(targetTripId);
       setPendingSyncCount(result.pendingCount);
       if (result.tableDetails) setSyncTableDetails(result.tableDetails);
-      if (result.status === 'synced') {
+      if (result.status === 'syncing') {
+        setSyncStatus('syncing');
+        setSyncMessage(result.message || 'Synchronization already in progress...');
+      } else if (result.status === 'synced') {
         setSyncStatus('synced');
         setSyncMessage(result.message || 'Synced with private cloud');
         if (result.lastSyncedAt) setLastSyncedAt(result.lastSyncedAt);
@@ -2751,6 +2755,21 @@ export default function YatraApp() {
               setAllTrips((prev) => prev.map((t) => (t.id === trip.id ? updated : t)));
               pushLocalChangeToServer(trip.id, 'trip', 'update', updated).catch(() => { });
               triggerImmediateCloudSync();
+              if (
+                newStatus === 'completed' &&
+                (typeof localStorage === 'undefined' ||
+                  localStorage.getItem('yatra_auto_trip_backup') !== 'false')
+              ) {
+                createCompletedTripArchive({ tripId: trip.id })
+                  .then((arch) => {
+                    if (arch.status === 'completed' || arch.status === 'partial') {
+                      showToast('Completed-trip ZIP archive saved to Google Drive!');
+                    } else if (arch.status === 'failed' && arch.lastError) {
+                      showToast(`Trip archive queued (${arch.lastError})`);
+                    }
+                  })
+                  .catch(() => {});
+              }
               showToast(
                 `Trip progress updated to ${newStatus === 'completed'
                   ? 'Completed (100%)'
@@ -3024,6 +3043,21 @@ export default function YatraApp() {
                       setAllTrips((prev) => prev.map((t) => (t.id === trip.id ? updated : t)));
                       pushLocalChangeToServer(trip.id, 'trip', 'update', updated).catch(() => { });
                       triggerImmediateCloudSync();
+                      if (
+                        newStatus === 'completed' &&
+                        (typeof localStorage === 'undefined' ||
+                          localStorage.getItem('yatra_auto_trip_backup') !== 'false')
+                      ) {
+                        createCompletedTripArchive({ tripId: trip.id })
+                          .then((arch) => {
+                            if (arch.status === 'completed' || arch.status === 'partial') {
+                              showToast('Completed-trip ZIP archive saved to Google Drive!');
+                            } else if (arch.status === 'failed' && arch.lastError) {
+                              showToast(`Trip archive queued (${arch.lastError})`);
+                            }
+                          })
+                          .catch(() => {});
+                      }
                       showToast(
                         `Trip progress updated to ${newStatus === 'completed'
                           ? 'Completed (100%)'
@@ -3381,6 +3415,9 @@ export default function YatraApp() {
         tableDetails={syncTableDetails}
         pendingItems={syncPendingItems}
         cloudUser={cloudUser}
+        tripId={trip.id}
+        tripTitle={trip.title}
+        onTripRestored={(restoredId) => handleSwitchTrip(restoredId)}
         onSyncNow={handleHeaderSync}
         onConnectCloud={handleSaveCloudSettings}
         onSignOutCloud={handleCloudSignOut}

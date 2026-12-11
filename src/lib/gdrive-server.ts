@@ -56,6 +56,18 @@ export interface DriveQuotaInfo {
   usageInDrive: number;
 }
 
+export interface DriveFileBreakdown {
+  photosBytes: number;
+  photosCount: number;
+  videosBytes: number;
+  videosCount: number;
+  archivesBytes: number;
+  archivesCount: number;
+  otherNikdharaBytes: number;
+  otherNikdharaCount: number;
+  totalNikdharaBytes: number;
+}
+
 export interface VaultMediaInventoryItem {
   filename: string;
   sizeBytes: number;
@@ -477,27 +489,39 @@ export async function readDriveSessionForUser(
       .eq('user_id', userId)
       .maybeSingle();
     if (!error && data && data.encrypted_access_token) {
-      const decrypted = decryptServerTokens({
-        iv: data.token_iv,
-        authTag: data.token_auth_tag,
-        ciphertext: data.encrypted_access_token,
-      });
-      return {
-        userId,
-        email: data.google_email,
-        accessToken: decrypted.accessToken,
-        refreshToken: decrypted.refreshToken,
-        expiresAt: Number(data.expires_at),
-        scope: data.scope,
-        connectedAt: data.connected_at,
-        lastSyncAt: data.last_sync_at || undefined,
-      };
+      try {
+        const decrypted = decryptServerTokens({
+          iv: data.token_iv,
+          authTag: data.token_auth_tag,
+          ciphertext: data.encrypted_access_token,
+        });
+        return {
+          userId,
+          email: data.google_email,
+          accessToken: decrypted.accessToken,
+          refreshToken: decrypted.refreshToken,
+          expiresAt: Number(data.expires_at),
+          scope: data.scope,
+          connectedAt: data.connected_at,
+          lastSyncAt: data.last_sync_at || undefined,
+        };
+      } catch {
+        // Token encrypted with a different environment key (e.g. prod vs localhost);
+        // in production treat as unlinked, in non-production fall through to local disk store.
+        if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
+          return null;
+        }
+      }
     }
     if (error && (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1')) {
       throw new Error(`Failed to read Google Drive connection from database: ${error.message}`);
     }
   } else if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
     throw new Error('Persistent Google Drive storage unavailable in production.');
+  }
+
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
+    return null;
   }
 
   // 2. Non-production encrypted disk store
@@ -810,6 +834,85 @@ export async function fetchServerDriveQuota(
   }
 }
 
+export async function fetchServerDriveBreakdown(
+  accessToken: string
+): Promise<DriveFileBreakdown | null> {
+  try {
+    const breakdown: DriveFileBreakdown = {
+      photosBytes: 0,
+      photosCount: 0,
+      videosBytes: 0,
+      videosCount: 0,
+      archivesBytes: 0,
+      archivesCount: 0,
+      otherNikdharaBytes: 0,
+      otherNikdharaCount: 0,
+      totalNikdharaBytes: 0,
+    };
+    let pageToken: string | undefined;
+    let pages = 0;
+
+    do {
+      const url = new URL('https://www.googleapis.com/drive/v3/files');
+      url.searchParams.set(
+        'q',
+        "trashed = false and mimeType != 'application/vnd.google-apps.folder'"
+      );
+      url.searchParams.set(
+        'fields',
+        'nextPageToken,files(id,name,mimeType,size,appProperties)'
+      );
+      url.searchParams.set('pageSize', '1000');
+      if (pageToken) url.searchParams.set('pageToken', pageToken);
+
+      const res = await fetch(url.toString(), {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as {
+        nextPageToken?: string;
+        files?: Array<{
+          id: string;
+          name?: string;
+          mimeType?: string;
+          size?: string | number;
+          appProperties?: Record<string, string>;
+        }>;
+      };
+      for (const f of json.files || []) {
+        const size = Number(f.size || 0);
+        const mime = String(f.mimeType || '').toLowerCase();
+        const name = String(f.name || '').toLowerCase();
+        breakdown.totalNikdharaBytes += size;
+        if (mime.startsWith('image/')) {
+          breakdown.photosBytes += size;
+          breakdown.photosCount++;
+        } else if (mime.startsWith('video/')) {
+          breakdown.videosBytes += size;
+          breakdown.videosCount++;
+        } else if (
+          mime === 'application/zip' ||
+          mime === 'application/x-zip-compressed' ||
+          name.endsWith('.zip') ||
+          Boolean(f.appProperties?.nikdharaArchiveId)
+        ) {
+          breakdown.archivesBytes += size;
+          breakdown.archivesCount++;
+        } else {
+          breakdown.otherNikdharaBytes += size;
+          breakdown.otherNikdharaCount++;
+        }
+      }
+      pageToken = json.nextPageToken;
+      pages++;
+    } while (pageToken && pages < 5);
+
+    return breakdown;
+  } catch {
+    return null;
+  }
+}
+
 export function sanitizeDriveSegment(segment: string, fallback: string): string {
   const cleaned = segment
     .replace(/[\\/:*?"<>|]/g, '_')
@@ -826,13 +929,16 @@ export function buildStandardNikdharaFolderSegments(params: {
     | 'full_backup'
     | 'incremental_backup'
     | 'encrypted_vault'
-    | 'recovery_metadata';
+    | 'recovery_metadata'
+    | 'trip_archive';
   tripName?: string;
   dayLabel?: string;
 }): string[] {
   const trip = sanitizeDriveSegment(params.tripName || 'General_Trip', 'General_Trip');
   const day = sanitizeDriveSegment(params.dayLabel || 'Day_01', 'Day_01');
   switch (params.category) {
+    case 'trip_archive':
+      return ['NIKDHARA', 'Trip Archives', trip];
     case 'full_backup':
       return ['NIKDHARA', 'Backups', 'Full Backups'];
     case 'incremental_backup':
@@ -932,8 +1038,13 @@ async function uploadViaResumableSession(params: {
   bytes: Uint8Array;
   folderId: string;
   sha256Checksum?: string;
+  appProperties?: Record<string, string>;
 }): Promise<{ id: string }> {
-  const { accessToken, fileName, mimeType, bytes, folderId, sha256Checksum } = params;
+  const { accessToken, fileName, mimeType, bytes, folderId, sha256Checksum, appProperties } = params;
+  const mergedAppProperties: Record<string, string> = {
+    ...(appProperties || {}),
+    ...(sha256Checksum ? { nikdharaSha256: sha256Checksum } : {}),
+  };
   const initRes = await fetch(
     'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable',
     {
@@ -947,7 +1058,9 @@ async function uploadViaResumableSession(params: {
       body: JSON.stringify({
         name: fileName,
         parents: [folderId],
-        ...(sha256Checksum ? { appProperties: { nikdharaSha256: sha256Checksum } } : {}),
+        ...(Object.keys(mergedAppProperties).length > 0
+          ? { appProperties: mergedAppProperties }
+          : {}),
       }),
     }
   );
@@ -1000,6 +1113,7 @@ export async function uploadBufferToGoogleDrive(params: {
   userId?: string;
   sha256Checksum?: string;
   useResumable?: boolean;
+  appProperties?: Record<string, string>;
 }): Promise<DriveFileRecord> {
   const {
     accessToken,
@@ -1010,51 +1124,32 @@ export async function uploadBufferToGoogleDrive(params: {
     userId = 'default',
     sha256Checksum,
     useResumable,
+    appProperties,
   } = params;
 
   const computedSha256 =
     sha256Checksum || crypto.createHash('sha256').update(bytes).digest('hex');
 
+  const mergedAppProperties: Record<string, string> = {
+    ...(appProperties || {}),
+    nikdharaSha256: computedSha256,
+  };
+
   const folderId = await ensureNikdharaMemoryFolderPath(accessToken, folderSegments, userId);
   const safeName = sanitizeDriveSegment(fileName, 'memory.bin');
 
-  // Check if a file with the same checksum or same name already exists in this Drive folder
-  const escapedFileName = safeName.replace(/'/g, "\\'");
-  const dupQuery = `'${folderId}' in parents and name = '${escapedFileName}' and trashed = false`;
-  const dupCheckRes = await fetch(
-    `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
-      dupQuery
-    )}&fields=files(id,name,mimeType,size,md5Checksum,parents,webViewLink,appProperties)&pageSize=1`,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
-  );
-  if (dupCheckRes.ok) {
-    const dupJson = (await dupCheckRes.json()) as {
-      files?: Array<{
-        id: string;
-        name: string;
-        mimeType: string;
-        size?: string | number;
-        md5Checksum?: string;
-        parents?: string[];
-        webViewLink?: string;
-        appProperties?: Record<string, string>;
-      }>;
+  // Check if a file with the exact SHA-256 checksum already exists in Drive (never match by filename alone)
+  const existingByChecksum = await findDriveFileByChecksum({
+    accessToken,
+    sha256Checksum: computedSha256,
+    expectedSize: bytes.byteLength,
+    userId: appProperties?.nikdharaUserId,
+  });
+  if (existingByChecksum) {
+    return {
+      ...existingByChecksum,
+      alreadyExists: true,
     };
-    if (dupJson.files && dupJson.files.length > 0) {
-      const existing = dupJson.files[0];
-      return {
-        id: existing.id,
-        name: existing.name,
-        mimeType: existing.mimeType,
-        size: Number(existing.size || bytes.byteLength),
-        md5Checksum: existing.md5Checksum,
-        sha256Checksum: existing.appProperties?.nikdharaSha256 || computedSha256,
-        parents: existing.parents,
-        webViewLink: existing.webViewLink,
-        alreadyExists: true,
-        appProperties: existing.appProperties,
-      };
-    }
   }
 
   let uploadedId: string;
@@ -1066,6 +1161,7 @@ export async function uploadBufferToGoogleDrive(params: {
       bytes,
       folderId,
       sha256Checksum: computedSha256,
+      appProperties: mergedAppProperties,
     });
     uploadedId = resumable.id;
   } else {
@@ -1073,7 +1169,7 @@ export async function uploadBufferToGoogleDrive(params: {
     const metadataPart = JSON.stringify({
       name: safeName,
       parents: [folderId],
-      appProperties: { nikdharaSha256: computedSha256 },
+      appProperties: mergedAppProperties,
     });
 
     const prefix = Buffer.from(
@@ -1139,6 +1235,152 @@ export async function uploadBufferToGoogleDrive(params: {
     parents: verified.parents,
     webViewLink: verified.webViewLink,
     appProperties: verified.appProperties,
+  };
+}
+
+/**
+ * Find an existing non-trashed Google Drive file matching an exact SHA-256 checksum
+ * (via appProperties.nikdharaSha256) and expected byte size. Never matches by filename alone.
+ */
+export async function findDriveFileByChecksum(params: {
+  accessToken: string;
+  sha256Checksum: string;
+  expectedSize?: number;
+  userId?: string;
+}): Promise<DriveFileRecord | null> {
+  const escapedSha = params.sha256Checksum.replace(/'/g, "\\'");
+  const q = `appProperties has { key='nikdharaSha256' and value='${escapedSha}' } and trashed = false`;
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
+      q
+    )}&fields=files(id,name,mimeType,size,md5Checksum,parents,webViewLink,trashed,appProperties)&pageSize=10`,
+    { headers: { Authorization: `Bearer ${params.accessToken}` } }
+  );
+  if (!res.ok) return null;
+  const json = (await res.json()) as {
+    files?: Array<{
+      id: string;
+      name: string;
+      mimeType: string;
+      size?: string | number;
+      md5Checksum?: string;
+      parents?: string[];
+      webViewLink?: string;
+      trashed?: boolean;
+      appProperties?: Record<string, string>;
+    }>;
+  };
+  for (const f of json.files || []) {
+    if (f.trashed) continue;
+    const fSize = Number(f.size || 0);
+    if (typeof params.expectedSize === 'number' && params.expectedSize > 0 && fSize !== params.expectedSize) {
+      continue;
+    }
+    if (
+      params.userId &&
+      f.appProperties?.nikdharaUserId &&
+      f.appProperties.nikdharaUserId !== params.userId
+    ) {
+      continue;
+    }
+    return {
+      id: f.id,
+      name: f.name,
+      mimeType: f.mimeType,
+      size: fSize,
+      md5Checksum: f.md5Checksum,
+      sha256Checksum: f.appProperties?.nikdharaSha256 || params.sha256Checksum,
+      parents: f.parents,
+      webViewLink: f.webViewLink,
+      appProperties: f.appProperties,
+    };
+  }
+  return null;
+}
+
+/**
+ * Independently verify a Google Drive file by reading metadata and downloading
+ * its actual content to verify SHA-256 checksum, size, MIME type, and accessibility.
+ */
+export async function verifyDriveFileById(params: {
+  accessToken: string;
+  fileId: string;
+  expectedSha256: string;
+  expectedSize: number;
+  expectedMimeType?: string;
+}): Promise<{
+  verified: boolean;
+  reason?: string;
+  actualSha256?: string;
+  actualSize?: number;
+  actualMimeType?: string;
+}> {
+  const metaRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      params.fileId
+    )}?fields=id,name,mimeType,size,md5Checksum,trashed,appProperties`,
+    { headers: { Authorization: `Bearer ${params.accessToken}` } }
+  );
+  if (!metaRes.ok) {
+    return {
+      verified: false,
+      reason: `Drive metadata fetch failed (${metaRes.status})`,
+    };
+  }
+  const meta = (await metaRes.json()) as {
+    id: string;
+    mimeType?: string;
+    size?: string | number;
+    trashed?: boolean;
+  };
+  if (meta.trashed) {
+    return { verified: false, reason: 'Drive file is in trash' };
+  }
+  const actualSize = Number(meta.size || 0);
+  if (params.expectedSize > 0 && actualSize !== params.expectedSize) {
+    return {
+      verified: false,
+      reason: `Size mismatch (expected ${params.expectedSize}, got ${actualSize})`,
+      actualSize,
+    };
+  }
+  if (
+    params.expectedMimeType &&
+    meta.mimeType &&
+    meta.mimeType !== params.expectedMimeType
+  ) {
+    return {
+      verified: false,
+      reason: `MIME mismatch (expected ${params.expectedMimeType}, got ${meta.mimeType})`,
+      actualMimeType: meta.mimeType,
+    };
+  }
+
+  const contentRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(params.fileId)}?alt=media`,
+    { headers: { Authorization: `Bearer ${params.accessToken}` } }
+  );
+  if (!contentRes.ok) {
+    return {
+      verified: false,
+      reason: `Drive content read-back failed (${contentRes.status})`,
+    };
+  }
+  const buf = new Uint8Array(await contentRes.arrayBuffer());
+  const actualSha256 = crypto.createHash('sha256').update(buf).digest('hex');
+  if (actualSha256 !== params.expectedSha256) {
+    return {
+      verified: false,
+      reason: `SHA-256 checksum mismatch`,
+      actualSha256,
+      actualSize: buf.byteLength,
+    };
+  }
+  return {
+    verified: true,
+    actualSha256,
+    actualSize: buf.byteLength,
+    actualMimeType: meta.mimeType,
   };
 }
 

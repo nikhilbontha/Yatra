@@ -337,6 +337,17 @@ export interface DriveConnectionStatus {
     usage: number;
     usageInDrive: number;
   } | null;
+  breakdown?: {
+    photosBytes: number;
+    photosCount: number;
+    videosBytes: number;
+    videosCount: number;
+    archivesBytes: number;
+    archivesCount: number;
+    otherNikdharaBytes: number;
+    otherNikdharaCount: number;
+    totalNikdharaBytes: number;
+  } | null;
   error?: string;
   offlineMode?: boolean;
 }
@@ -611,7 +622,8 @@ export async function uploadBlobToNikdharaDrive(params: {
     | 'Full_Backup'
     | 'Incremental_Backup'
     | 'Recovery_Metadata'
-    | 'Encrypted_Backups';
+    | 'Encrypted_Backups'
+    | 'Trip_Archives';
   sha256Checksum?: string;
 }): Promise<{
   id: string;
