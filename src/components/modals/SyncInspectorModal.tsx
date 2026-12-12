@@ -38,7 +38,10 @@ import {
   WifiOff,
   XCircle,
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import { SyncTableDetail } from '@/lib/sync';
+import { getOrCreateInstallationDeviceId } from '@/lib/device-sessions';
+import { RealtimeConnectionStatus, subscribeRealtimeStatus } from '@/lib/realtime';
 import { db } from '@/lib/db';
 import {
   buildDriveAuthHeaders,
@@ -161,6 +164,23 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
   const [storageOverviewMode, setStorageOverviewMode] = useState<'storage' | 'datatype'>('storage');
   const [storageSortMode, setStorageSortMode] = useState<'size' | 'items'>('size');
   const [isPaused, setIsPaused] = useState(false);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeConnectionStatus>('disconnected');
+  const [lastAttemptedSyncAt, setLastAttemptedSyncAt] = useState<string | null>(null);
+  const [deviceId, setDeviceId] = useState<string>('unknown');
+
+  useEffect(() => {
+    const unsub = subscribeRealtimeStatus((s) => setRealtimeStatus(s));
+    try {
+      setDeviceId(getOrCreateInstallationDeviceId());
+    } catch { }
+    db.meta
+      .get('lastAttemptedSyncAt')
+      .then((rec) => {
+        if (rec?.value) setLastAttemptedSyncAt(String(rec.value));
+      })
+      .catch(() => { });
+    return () => unsub();
+  }, [isOpen, lastSyncedAt, syncStatus]);
 
   // Real device/IndexedDB & Cloud Drive metrics
   const [storageBreakdown, setStorageBreakdown] = useState<RealStorageBreakdown | null>(null);
@@ -580,10 +600,35 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
   const totalItemsDisplay = syncedItemsCount + actualPending + failedItems.length;
   const completedPct =
     totalItemsDisplay > 0
-      ? Math.min(100, Math.max(0, Number(((syncedItemsCount / totalItemsDisplay) * 100).toFixed(1))))
-      : actualPending === 0 && cloudUser
+      ? (() => {
+          const raw = Math.min(100, Math.max(0, Number(((syncedItemsCount / totalItemsDisplay) * 100).toFixed(1))));
+          return (actualPending > 0 || failedItems.length > 0) && raw >= 100 ? 99.9 : raw;
+        })()
+      : actualPending === 0 && cloudUser && failedItems.length === 0
         ? 100
         : 0;
+
+  const diagnosticPlatform =
+    typeof window !== 'undefined' && Capacitor.isNativePlatform()
+      ? `Android APK (${Capacitor.getPlatform()})`
+      : 'Web Browser';
+  const diagnosticApiBase =
+    process.env.NEXT_PUBLIC_API_BASE_URL ||
+    (typeof window !== 'undefined' ? window.location.origin : 'Unknown');
+  const diagnosticSupabaseRef = (() => {
+    const rawUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+    try {
+      return new URL(rawUrl).hostname.split('.')[0] || rawUrl || 'Unconfigured';
+    } catch {
+      return rawUrl || 'Unconfigured';
+    }
+  })();
+  const diagnosticUserId = cloudUser?.id
+    ? `${String(cloudUser.id).slice(0, 8)}…${String(cloudUser.id).slice(-4)}`
+    : 'Not signed in';
+  const diagnosticAppVersion = process.env.NEXT_PUBLIC_APP_VERSION || '0.1.0';
+  const diagnosticLastError =
+    (syncStatus === 'failed' && syncMessage ? syncMessage : null) || failedItems[0]?.error || 'None';
 
   const effectiveSessionTotal = Math.max(sessionTotalCount, actualPending);
   const succeededInSession =
@@ -1839,6 +1884,70 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                       }`}
                     />
                   </button>
+                </div>
+              </div>
+
+              {/* Truthful Backend & Sync Diagnostics */}
+              <div className="bg-white rounded-2xl p-4 border border-[#E6E2D6] shadow-xs space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-black text-[#0B3528]">Backend &amp; Sync Diagnostics</h4>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F5F4EC] text-[#0F5B44] border border-[#E6E2D6]">
+                    {diagnosticPlatform} • v{diagnosticAppVersion}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="bg-[#FAF8F2] rounded-xl p-2 border border-[#ECE8DC]">
+                    <p className="text-[9px] font-bold uppercase text-gray-500">Backend API</p>
+                    <p className="font-bold text-[#0B3528] truncate" title={diagnosticApiBase}>
+                      {diagnosticApiBase}
+                    </p>
+                  </div>
+                  <div className="bg-[#FAF8F2] rounded-xl p-2 border border-[#ECE8DC]">
+                    <p className="text-[9px] font-bold uppercase text-gray-500">Supabase Project</p>
+                    <p className="font-bold text-[#0B3528] truncate">{diagnosticSupabaseRef}</p>
+                  </div>
+                  <div className="bg-[#FAF8F2] rounded-xl p-2 border border-[#ECE8DC]">
+                    <p className="text-[9px] font-bold uppercase text-gray-500">Auth User ID</p>
+                    <p className="font-mono font-bold text-[#0B3528] truncate">{diagnosticUserId}</p>
+                  </div>
+                  <div className="bg-[#FAF8F2] rounded-xl p-2 border border-[#ECE8DC]">
+                    <p className="text-[9px] font-bold uppercase text-gray-500">Device ID</p>
+                    <p className="font-mono font-bold text-[#0B3528] truncate" title={deviceId}>
+                      {deviceId}
+                    </p>
+                  </div>
+                  <div className="bg-[#FAF8F2] rounded-xl p-2 border border-[#ECE8DC]">
+                    <p className="text-[9px] font-bold uppercase text-gray-500">Realtime</p>
+                    <p className="font-bold text-[#0B3528] capitalize">{realtimeStatus}</p>
+                  </div>
+                  <div className="bg-[#FAF8F2] rounded-xl p-2 border border-[#ECE8DC]">
+                    <p className="text-[9px] font-bold uppercase text-gray-500">Queue / Failed</p>
+                    <p className="font-bold text-[#0B3528]">
+                      {actualPending} pending • {failedItems.length} failed
+                    </p>
+                  </div>
+                  <div className="bg-[#FAF8F2] rounded-xl p-2 border border-[#ECE8DC]">
+                    <p className="text-[9px] font-bold uppercase text-gray-500">Last Attempted</p>
+                    <p className="font-bold text-[#0B3528] truncate">
+                      {lastAttemptedSyncAt ? new Date(lastAttemptedSyncAt).toLocaleString('en-IN') : 'Never'}
+                    </p>
+                  </div>
+                  <div className="bg-[#FAF8F2] rounded-xl p-2 border border-[#ECE8DC]">
+                    <p className="text-[9px] font-bold uppercase text-gray-500">Last Successful</p>
+                    <p className="font-bold text-[#0B3528] truncate">
+                      {lastSyncedAt ? new Date(lastSyncedAt).toLocaleString('en-IN') : 'Never'}
+                    </p>
+                  </div>
+                </div>
+                <div className="bg-[#FAF8F2] rounded-xl p-2 border border-[#ECE8DC]">
+                  <p className="text-[9px] font-bold uppercase text-gray-500">Last Sync Error</p>
+                  <p
+                    className={`text-[11px] font-medium break-words ${
+                      diagnosticLastError === 'None' ? 'text-emerald-700' : 'text-rose-700'
+                    }`}
+                  >
+                    {diagnosticLastError}
+                  </p>
                 </div>
               </div>
             </div>

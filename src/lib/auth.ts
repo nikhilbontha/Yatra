@@ -12,7 +12,7 @@ import {
   generateSaltBase64,
   hashPasswordForAuth,
 } from './crypto';
-import { DEFAULT_USER_ID, scopeStorageKey, setActiveUserId } from './user-isolation';
+import { DEFAULT_USER_ID, migrateLegacyLocalStorageForUser, scopeStorageKey, setActiveUserId } from './user-isolation';
 import { generateUUID } from './uuid';
 import { getSupabaseClient } from './supabase';
 import { isCapacitorNative } from './capacitor-native';
@@ -95,6 +95,7 @@ export function syncSessionFromSupabaseUser(user: {
 } | null): void {
   if (!user) return;
   setActiveUserId(user.id);
+  migrateLegacyLocalStorageForUser(user.id);
   const cleanEmail = (user.email || '').trim().toLowerCase();
   const displayName =
     (user.user_metadata?.full_name as string) ||
@@ -587,8 +588,10 @@ export async function signOutUser(): Promise<void> {
     try {
       localStorage.removeItem(SESSION_USER_KEY);
       localStorage.removeItem('yatra_user_name');
+      localStorage.removeItem('yatra_user_bio');
       localStorage.removeItem('yatra_user_email');
       localStorage.removeItem('yatra_user_avatar');
+      localStorage.removeItem('yatra_profile_updated_at');
       sessionStorage?.removeItem(SESSION_USER_KEY);
     } catch {}
   }

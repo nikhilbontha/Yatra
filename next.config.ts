@@ -1,9 +1,33 @@
 import type { NextConfig } from "next";
+import fs from "fs";
 import path from "path";
+
+function resolveAppVersion(): string {
+  try {
+    const gradlePath = path.resolve(__dirname, "android", "app", "build.gradle");
+    if (fs.existsSync(gradlePath)) {
+      const gradle = fs.readFileSync(gradlePath, "utf8");
+      const nameMatch = gradle.match(/versionName\s+["']([^"']+)["']/);
+      const codeMatch = gradle.match(/versionCode\s+(\d+)/);
+      if (nameMatch?.[1]) {
+        return codeMatch?.[1] ? `${nameMatch[1]} (${codeMatch[1]})` : nameMatch[1];
+      }
+    }
+  } catch { }
+  try {
+    const pkgPath = path.resolve(__dirname, "package.json");
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+    if (pkg?.version) return String(pkg.version);
+  } catch { }
+  return "0.1.0";
+}
 
 const isCapacitorBuild = process.env.CAPACITOR_BUILD === '1';
 
 const nextConfig: NextConfig = {
+  env: {
+    NEXT_PUBLIC_APP_VERSION: resolveAppVersion(),
+  },
   ...(isCapacitorBuild
     ? {
         output: 'export' as const,

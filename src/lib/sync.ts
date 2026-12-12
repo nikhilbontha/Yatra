@@ -1,4 +1,5 @@
 import { db, queueOfflineChange, getFullTripData, getUserDeletedStayIds, getUserDeletedTransportIds, CONFIRMED_TRIP_ID } from './db';
+import { scopeStorageKey } from './user-isolation';
 import { getSupabaseClient } from './supabase';
 import { ConflictItem, SyncQueueItem, Expense, BookingDocument, AccommodationStay, TransportLeg, ItineraryDay, ItineraryItem, Place, ChecklistItem, TripNote } from '@/types/trip';
 import { SupabaseClient } from '@supabase/supabase-js';
@@ -27,6 +28,91 @@ export interface SyncTableDetail {
   status: 'synced' | 'pending' | 'idle';
 }
 
+export type SyncQueueLane = 'structured' | 'documents' | 'media' | 'archives';
+
+export interface SyncLaneStatus {
+  pending: number;
+  failed: number;
+  synced: number;
+  lastError?: string;
+}
+
+export function classifySyncQueueLane(item: Pick<SyncQueueItem, 'entity' | 'payload'>): SyncQueueLane {
+  if (item.entity === 'documents' || item.entity === 'bookings') {
+    return 'documents';
+  }
+  if (item.entity === 'tripArchives') {
+    return 'archives';
+  }
+  const p = item.payload || {};
+  if (
+    item.entity === 'notes' &&
+    (p.mediaType === 'photo' ||
+      p.mediaType === 'video' ||
+      Boolean(p.driveFileId) ||
+      Boolean(p.originalMediaUrl) ||
+      (Array.isArray(p.photos) && p.photos.length > 0))
+  ) {
+    return 'media';
+  }
+  return 'structured';
+}
+
+export function createEmptyLaneStatuses(): Record<SyncQueueLane, SyncLaneStatus> {
+  return {
+    structured: { pending: 0, failed: 0, synced: 0 },
+    documents: { pending: 0, failed: 0, synced: 0 },
+    media: { pending: 0, failed: 0, synced: 0 },
+    archives: { pending: 0, failed: 0, synced: 0 },
+  };
+}
+
+/**
+ * Reconcile a pulled cloud record against local Dexie while protecting any
+ * pending/failed local mutation in `unsyncedRecordIds`. Creates an explicit
+ * `ConflictItem` instead of silently overwriting unpushed local work.
+ */
+export async function reconcilePulledRecord<T extends { id: string; updatedAt?: string; createdAt?: string }>(params: {
+  entity: ConflictItem['entity'];
+  localRecord: T | undefined;
+  cloudRecord: T;
+  unsyncedRecordIds: Set<string>;
+  conflicts: ConflictItem[];
+  putRecord: (rec: T) => Promise<any>;
+}): Promise<boolean> {
+  const { entity, localRecord, cloudRecord, unsyncedRecordIds, conflicts, putRecord } = params;
+  if (!localRecord) {
+    await putRecord(cloudRecord);
+    return true;
+  }
+
+  const remoteUpdated = new Date(cloudRecord.updatedAt || cloudRecord.createdAt || 0).getTime();
+  const localUpdated = new Date(localRecord.updatedAt || localRecord.createdAt || 0).getTime();
+
+  if (unsyncedRecordIds.has(cloudRecord.id)) {
+    const conflictId = `conf-${entity}-${cloudRecord.id}`;
+    if (!conflicts.some((c) => c.id === conflictId)) {
+      conflicts.push({
+        id: conflictId,
+        entity,
+        recordId: cloudRecord.id,
+        localData: localRecord,
+        cloudData: cloudRecord,
+        localUpdatedAt: localRecord.updatedAt || localRecord.createdAt || new Date().toISOString(),
+        cloudUpdatedAt: cloudRecord.updatedAt || cloudRecord.createdAt || new Date().toISOString(),
+      });
+    }
+    return false;
+  }
+
+  if (remoteUpdated > localUpdated) {
+    await putRecord(cloudRecord);
+    return true;
+  }
+
+  return false;
+}
+
 export interface SyncResult {
   status: 'synced' | 'syncing' | 'offline' | 'unauthenticated' | 'conflict' | 'failed';
   pendingCount: number;
@@ -37,6 +123,7 @@ export interface SyncResult {
   error?: string;
   rowCounts?: CloudRowCounts;
   tableDetails?: SyncTableDetail[];
+  laneStatuses?: Record<SyncQueueLane, SyncLaneStatus>;
   pendingItems?: Array<{
     id: string;
     entity: string;
@@ -594,6 +681,191 @@ export async function checkMissingCloudRecords(
 }
 
 /**
+ * Remap all local Dexie child records and pending syncQueue payloads from an old local
+ * itinerary day ID to the canonical cloud itinerary day ID.
+ */
+export async function remapLocalDayId(oldDayId: string, canonicalDayId: string): Promise<void> {
+  if (!oldDayId || !canonicalDayId || oldDayId === canonicalDayId) return;
+
+  const tablesWithDayId: Array<{ table: any; required?: boolean }> = [
+    { table: db.itineraryItems, required: true },
+    { table: db.expenses },
+    { table: db.transportLegs },
+    { table: db.notes },
+    { table: db.accommodations },
+    { table: db.places },
+    { table: db.checklists },
+    { table: db.documents },
+  ];
+
+  for (const { table } of tablesWithDayId) {
+    if (!table || typeof table.toArray !== 'function') continue;
+    try {
+      const rows = await table.toArray();
+      for (const row of rows) {
+        if (row?.dayId === oldDayId) {
+          await table.put({ ...row, dayId: canonicalDayId });
+        }
+      }
+    } catch {
+      // Best-effort per table; ignore if table is unavailable in a minimal test mock
+    }
+  }
+
+  try {
+    const queueRows = await db.syncQueue.toArray();
+    for (const q of queueRows) {
+      if (q.status === 'synced') continue;
+      if (q.entity === 'itineraryDays' && q.recordId === oldDayId) {
+        await db.syncQueue.update(q.id, {
+          recordId: canonicalDayId,
+          payload: { ...(q.payload || {}), id: canonicalDayId },
+        });
+      } else if (q.payload?.dayId === oldDayId) {
+        await db.syncQueue.update(q.id, {
+          payload: { ...q.payload, dayId: canonicalDayId },
+        });
+      }
+    }
+  } catch {
+    // Best-effort queue remap
+  }
+}
+
+function mapCloudItineraryDayToLocal(rawDay: any, existingLocal?: Partial<ItineraryDay>): ItineraryDay {
+  return {
+    id: rawDay.id,
+    tripId: rawDay.trip_id,
+    dayNumber: Number(rawDay.day_number || existingLocal?.dayNumber || 1),
+    date: rawDay.date || existingLocal?.date || '',
+    title: rawDay.title || existingLocal?.title || `Day ${rawDay.day_number || 1}`,
+    subtitle: rawDay.subtitle ?? existingLocal?.subtitle,
+    location: rawDay.location || existingLocal?.location || '',
+    originCity: existingLocal?.originCity,
+    destinationCity: existingLocal?.destinationCity,
+    themeType: (rawDay.theme_type || existingLocal?.themeType || 'Core Jyotirlinga') as any,
+    tasks: existingLocal?.tasks || [],
+    status: rawDay.status || existingLocal?.status || 'planned',
+    details: rawDay.details ?? rawDay.notes ?? existingLocal?.details ?? undefined,
+    imageUrl: rawDay.image_url || existingLocal?.imageUrl || undefined,
+    createdAt: rawDay.created_at || existingLocal?.createdAt || new Date().toISOString(),
+    updatedAt: rawDay.updated_at || existingLocal?.updatedAt || new Date().toISOString(),
+  };
+}
+
+/**
+ * Reconcile a local itinerary day against Supabase `itinerary_days` across all three
+ * unique keys: primary `id`, `(trip_id, day_number)` (`unique_trip_day`), and
+ * `(trip_id, date)` (`unique_trip_date`). Converges local Dexie and child `dayId`
+ * references onto the canonical cloud `id` without throwing 23505.
+ */
+export async function reconcileItineraryDayConflict(
+  client: SupabaseClient,
+  userId: string,
+  tripId: string,
+  localDay: ItineraryDay,
+  cloudDaysCache?: any[]
+): Promise<{ canonicalId: string; remappedFrom: string | null; synced: boolean }> {
+  const safeTripId = toDeterministicUUID(tripId || localDay.tripId || CONFIRMED_TRIP_ID);
+  let cloudDays = cloudDaysCache;
+  if (!cloudDays) {
+    const { data, error } = await client
+      .from('itinerary_days')
+      .select('*')
+      .eq('trip_id', safeTripId);
+    if (error) {
+      throw new Error(`Failed checking cloud itinerary days: ${error.message}`);
+    }
+    cloudDays = data || [];
+  }
+
+  const formatted = formatRecordForPostgres('itinerary_days', { ...localDay, tripId: safeTripId }, userId);
+  const detId = toDeterministicUUID(localDay.id);
+
+  const findMatch = (rows: any[]) =>
+    rows.find((d) => d.id === localDay.id || d.id === detId) ||
+    rows.find((d) => Number(d.day_number) === Number(formatted.day_number)) ||
+    rows.find((d) => Boolean(formatted.date) && d.date === formatted.date);
+
+  let match = findMatch(cloudDays);
+
+  if (!match) {
+    const { error: upsertErr } = await client.from('itinerary_days').upsert(formatted, { onConflict: 'id' });
+    if (!upsertErr) {
+      cloudDays.push(formatted);
+      return { canonicalId: formatted.id, remappedFrom: null, synced: true };
+    }
+    if (upsertErr.code === '23505' || upsertErr.message?.includes('23505')) {
+      const { data: refreshed, error: refreshErr } = await client
+        .from('itinerary_days')
+        .select('*')
+        .eq('trip_id', safeTripId);
+      if (refreshErr) {
+        throw new Error(`Cloud sync error on 'itinerary_days': ${upsertErr.message} (Code: ${upsertErr.code})`);
+      }
+      cloudDays = refreshed || [];
+      match = findMatch(cloudDays);
+      if (!match) {
+        throw new Error(`Cloud sync error on 'itinerary_days': ${upsertErr.message} (Code: ${upsertErr.code})`);
+      }
+    } else {
+      throw new Error(`Cloud sync error on 'itinerary_days': ${upsertErr.message} (Code: ${upsertErr.code || 'unknown'})`);
+    }
+  }
+
+  const canonicalId = match.id;
+  const isExactIdMatch = localDay.id === canonicalId || detId === canonicalId;
+  const remappedFrom = isExactIdMatch ? null : localDay.id;
+
+  if (remappedFrom) {
+    await remapLocalDayId(remappedFrom, canonicalId);
+    try {
+      if (typeof db.itineraryDays?.delete === 'function') {
+        await db.itineraryDays.delete(remappedFrom);
+      }
+    } catch {
+      // Ignore if already removed
+    }
+  }
+
+  // If the cloud row matched by exact ID and has no timestamps (e.g., minimal projection), preserve it without re-upserting
+  if (isExactIdMatch && !match.updated_at && !match.created_at) {
+    return { canonicalId, remappedFrom: null, synced: false };
+  }
+
+  const remoteUpdated = new Date(match.updated_at || match.created_at || 0).getTime();
+  const localUpdated = new Date(localDay.updatedAt || localDay.createdAt || 0).getTime();
+
+  if (localUpdated > remoteUpdated) {
+    const canonicalLocal: ItineraryDay = { ...localDay, id: canonicalId, tripId: safeTripId };
+    if (typeof db.itineraryDays?.put === 'function') {
+      await db.itineraryDays.put(canonicalLocal);
+    }
+    const updatePayload = formatRecordForPostgres('itinerary_days', canonicalLocal, userId);
+    // Avoid colliding with another cloud day's unique_trip_day or unique_trip_date
+    const otherSameDayNum = cloudDays.some((d) => d.id !== canonicalId && Number(d.day_number) === Number(updatePayload.day_number));
+    if (otherSameDayNum && match.day_number != null) {
+      updatePayload.day_number = match.day_number;
+    }
+    const otherSameDate = cloudDays.some((d) => d.id !== canonicalId && d.date === updatePayload.date);
+    if (otherSameDate && match.date) {
+      updatePayload.date = match.date;
+    }
+    const { error: updateErr } = await client.from('itinerary_days').upsert(updatePayload, { onConflict: 'id' });
+    if (updateErr) {
+      throw new Error(`Cloud sync error on 'itinerary_days': ${updateErr.message} (Code: ${updateErr.code || 'unknown'})`);
+    }
+    return { canonicalId, remappedFrom, synced: true };
+  }
+
+  const mergedLocal = mapCloudItineraryDayToLocal(match, localDay);
+  if (typeof db.itineraryDays?.put === 'function') {
+    await db.itineraryDays.put(mergedLocal);
+  }
+  return { canonicalId, remappedFrom, synced: false };
+}
+
+/**
  * Safely import existing local IndexedDB records into Supabase for the authenticated user.
  * Preserves local data, avoids duplicate trips, and satisfies all RLS policies and foreign keys.
  * Uses exact primary-key ID checks to ensure complete, conflict-safe synchronization.
@@ -606,7 +878,7 @@ export async function safeInitialCloudImport(
   if (!tripId) {
     return { importedCount: 0, message: 'No trip selected for import' };
   }
-  const local = await getFullTripData(tripId);
+  let local = await getFullTripData(tripId);
   if (!local.trip) {
     return { importedCount: 0, message: 'Local trip not found' };
   }
@@ -692,27 +964,25 @@ export async function safeInitialCloudImport(
     console.warn('Budget categories sync warning:', catErr?.message);
   }
 
-  // 2. Check if itinerary days exist using exact primary-key IDs
+  // 2. Reconcile itinerary days across id, (trip_id, day_number), and (trip_id, date)
   const { data: cloudDays, error: daysFetchError } = await client
     .from('itinerary_days')
-    .select('id')
+    .select('*')
     .eq('trip_id', tripId);
 
   if (daysFetchError) {
     throw new Error(`Failed checking cloud itinerary days: ${daysFetchError.message}`);
   }
 
-  const cloudDayIdSet = new Set((cloudDays || []).map(d => d.id));
-  const missingDays = local.days.filter(d => !cloudDayIdSet.has(d.id) && !cloudDayIdSet.has(toDeterministicUUID(d.id)));
-
-  // If any local days are missing from cloud, upsert only the missing days
-  if (missingDays.length > 0) {
-    const daysPayload = missingDays.map(d => formatRecordForPostgres('itinerary_days', d, safeUserId));
-    const { error: daysError } = await client.from('itinerary_days').upsert(daysPayload, { onConflict: 'id' });
-    if (daysError) {
-      throw new Error(`Cloud sync error on 'itinerary_days': ${daysError.message} (Code: ${daysError.code})`);
-    }
-    importedCount += daysPayload.length;
+  const mutableCloudDays = [...(cloudDays || [])];
+  let anyDayRemapped = false;
+  for (const localDay of local.days) {
+    const res = await reconcileItineraryDayConflict(client, safeUserId, tripId, localDay, mutableCloudDays);
+    if (res.remappedFrom) anyDayRemapped = true;
+    if (res.synced) importedCount++;
+  }
+  if (anyDayRemapped) {
+    local = await getFullTripData(tripId);
   }
 
   // 3. Check and upsert itinerary items (daily tasks & activities) using exact IDs
@@ -974,6 +1244,13 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
   const conflicts: ConflictItem[] = [];
 
   try {
+    const attemptedIso = new Date().toISOString();
+    await db.meta.put({
+      key: 'lastAttemptedSyncAt',
+      value: attemptedIso,
+      updatedAt: attemptedIso,
+    }).catch(() => { });
+
     const allPendingOrFailed = await db.syncQueue
       .where('status')
       .anyOf(['pending', 'failed'])
@@ -1116,9 +1393,15 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
       throw checkErr;
     }
 
+    let initialImportError: string | null = null;
     if (missingCheck.needsImport && local.days.length > 0) {
-      const importRes = await safeInitialCloudImport(client, user.id, tripId);
-      syncedCount += importRes.importedCount;
+      try {
+        const importRes = await safeInitialCloudImport(client, user.id, tripId);
+        syncedCount += importRes.importedCount;
+      } catch (importErr: any) {
+        initialImportError = importErr?.message || 'Initial cloud import warning';
+        console.warn('Initial cloud import isolated error (continuing queue and pull):', initialImportError);
+      }
     }
 
     // Ensure parent trip row exists in Supabase with current user_id before child operations
@@ -1175,12 +1458,22 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
         return new Date(item.nextRetry) <= now;
       });
 
-    let queueFailureError: string | null = null;
+    let queueFailureError: string | null = initialImportError;
     const failedItemDetails: { entity: string; action: string; recordId?: string; title?: string; error?: string }[] = [];
+    const remappedDayIds = new Map<string, string>();
+    const laneStatuses = createEmptyLaneStatuses();
+    const LANE_PRIORITY: Record<SyncQueueLane, number> = {
+      structured: 0,
+      documents: 1,
+      media: 2,
+      archives: 3,
+    };
 
     if (readyItems.length > 0) {
-      // Sort items by table sync order to respect foreign key constraints
+      // Sort items by independent queue lane first (structured -> documents -> media -> archives), then FK table order
       const sortedQueue = [...readyItems].sort((a, b) => {
+        const laneDiff = LANE_PRIORITY[classifySyncQueueLane(a)] - LANE_PRIORITY[classifySyncQueueLane(b)];
+        if (laneDiff !== 0) return laneDiff;
         const tableA = ENTITY_TO_TABLE_MAP[a.entity] || '';
         const tableB = ENTITY_TO_TABLE_MAP[b.entity] || '';
         const indexA = TABLE_SYNC_ORDER.indexOf(tableA);
@@ -1191,6 +1484,7 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
       for (const item of sortedQueue) {
         const tableName = ENTITY_TO_TABLE_MAP[item.entity];
         if (!tableName) continue;
+        const itemLane = classifySyncQueueLane(item);
 
         try {
           if (item.action === 'delete') {
@@ -1235,17 +1529,34 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
               }
             }
 
-            const payload = formatRecordForPostgres(tableName, effectiveRecord, user.id);
-            let { error: upsertError } = await client.from(tableName).upsert(payload, { onConflict: 'id' });
-            if (upsertError && (upsertError.code === '23503' || upsertError.message?.includes('23503'))) {
-              if (payload.day_id) {
-                payload.day_id = null;
-                const retryRes = await client.from(tableName).upsert(payload, { onConflict: 'id' });
-                upsertError = retryRes.error;
-              }
+            if (effectiveRecord.dayId && remappedDayIds.has(effectiveRecord.dayId)) {
+              effectiveRecord.dayId = remappedDayIds.get(effectiveRecord.dayId);
             }
-            if (upsertError) {
-              throw new Error(`Upsert on ${tableName} (${item.recordId}) failed: ${upsertError.message} (Code: ${upsertError.code || 'unknown'})`);
+
+            if (tableName === 'itinerary_days') {
+              const targetTripId = effectiveRecord.tripId || tripId;
+              const recRes = await reconcileItineraryDayConflict(
+                client,
+                user.id,
+                targetTripId,
+                effectiveRecord as ItineraryDay
+              );
+              if (recRes.remappedFrom) {
+                remappedDayIds.set(recRes.remappedFrom, recRes.canonicalId);
+              }
+            } else {
+              const payload = formatRecordForPostgres(tableName, effectiveRecord, user.id);
+              let { error: upsertError } = await client.from(tableName).upsert(payload, { onConflict: 'id' });
+              if (upsertError && (upsertError.code === '23503' || upsertError.message?.includes('23503'))) {
+                if (payload.day_id) {
+                  payload.day_id = null;
+                  const retryRes = await client.from(tableName).upsert(payload, { onConflict: 'id' });
+                  upsertError = retryRes.error;
+                }
+              }
+              if (upsertError) {
+                throw new Error(`Upsert on ${tableName} (${item.recordId}) failed: ${upsertError.message} (Code: ${upsertError.code || 'unknown'})`);
+              }
             }
           }
 
@@ -1255,8 +1566,10 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
             error: undefined,
           });
           syncedCount++;
+          laneStatuses[itemLane].synced++;
         } catch (itemErr: any) {
           queueFailureError = itemErr.message || 'Operation failed';
+          laneStatuses[itemLane].lastError = itemErr.message || 'Operation failed';
           failedItemDetails.push({
             entity: item.entity,
             action: item.action,
@@ -1308,6 +1621,9 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
     await db.syncQueue.where('status').equals('synced').and(i => i.timestamp < cutoffTime).delete();
 
     // 6. Pull remote updates for active trip (Pull Phase)
+    const unsyncedAfterPush = await db.syncQueue.where('status').anyOf(['pending', 'failed']).toArray();
+    const unsyncedRecordIds = new Set(unsyncedAfterPush.map(q => q.recordId));
+
     const { data: cloudTrip, error: tripPullErr } = await client
       .from('trips')
       .select('*')
@@ -1325,13 +1641,7 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
 
         // Only flag a genuine conflict if data attributes actually differ AND local has unpushed edits
         if (hasContentDifference && cloudUpdated > localUpdated) {
-          const remainingLocalEdits = await db.syncQueue
-            .where('status')
-            .equals('pending')
-            .and(q => q.entity === 'trips' && q.recordId === tripId)
-            .count();
-
-          if (remainingLocalEdits > 0) {
+          if (unsyncedRecordIds.has(tripId)) {
             conflicts.push({
               id: `conf-trip-${tripId}`,
               entity: 'trips',
@@ -1362,7 +1672,7 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
             await db.trips.put(mergedCloudTrip);
             if (typeof window !== 'undefined') {
               try {
-                localStorage.setItem('yatra_persisted_trip', JSON.stringify(mergedCloudTrip));
+                localStorage.setItem(scopeStorageKey('yatra_persisted_trip', user.id), JSON.stringify(mergedCloudTrip));
               } catch { }
             }
           }
@@ -1407,16 +1717,15 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
           updatedAt: rawExp.updated_at || new Date().toISOString(),
         };
 
-        if (!localExp) {
-          await db.expenses.put(camelExp);
+        if (await reconcilePulledRecord({
+          entity: 'expenses',
+          localRecord: localExp,
+          cloudRecord: camelExp,
+          unsyncedRecordIds,
+          conflicts,
+          putRecord: (rec) => db.expenses.put(rec),
+        })) {
           syncedCount++;
-        } else {
-          const remoteUpdated = new Date(rawExp.updated_at || rawExp.created_at).getTime();
-          const localUpdated = new Date(localExp.updatedAt || localExp.createdAt).getTime();
-          if (remoteUpdated > localUpdated) {
-            await db.expenses.put(camelExp);
-            syncedCount++;
-          }
         }
       }
     }
@@ -1490,16 +1799,15 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
           updatedAt: rawDoc.updated_at || new Date().toISOString(),
         };
 
-        if (!localDoc) {
-          await db.documents.put(camelDoc);
+        if (await reconcilePulledRecord({
+          entity: 'documents',
+          localRecord: localDoc,
+          cloudRecord: camelDoc,
+          unsyncedRecordIds,
+          conflicts,
+          putRecord: (rec) => db.documents.put(rec),
+        })) {
           syncedCount++;
-        } else {
-          const remoteUpdated = new Date(rawDoc.updated_at || rawDoc.created_at).getTime();
-          const localUpdated = new Date(localDoc.updatedAt || localDoc.createdAt).getTime();
-          if (remoteUpdated > localUpdated) {
-            await db.documents.put(camelDoc);
-            syncedCount++;
-          }
         }
       }
     }
@@ -1559,16 +1867,15 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
           updatedAt: rawStay.updated_at || new Date().toISOString(),
         };
 
-        if (!localStay) {
-          await db.accommodations.put(camelStay);
+        if (await reconcilePulledRecord({
+          entity: 'accommodations',
+          localRecord: localStay,
+          cloudRecord: camelStay,
+          unsyncedRecordIds,
+          conflicts,
+          putRecord: (rec) => db.accommodations.put(rec),
+        })) {
           syncedCount++;
-        } else {
-          const remoteUpdated = new Date(rawStay.updated_at || rawStay.created_at).getTime();
-          const localUpdated = new Date(localStay.updatedAt || localStay.createdAt).getTime();
-          if (remoteUpdated > localUpdated) {
-            await db.accommodations.put(camelStay);
-            syncedCount++;
-          }
         }
       }
     }
@@ -1602,16 +1909,15 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
           updatedAt: rawLeg.updated_at || new Date().toISOString(),
         };
 
-        if (!localLeg) {
-          await db.transportLegs.put(camelLeg);
+        if (await reconcilePulledRecord({
+          entity: 'transportLegs',
+          localRecord: localLeg,
+          cloudRecord: camelLeg,
+          unsyncedRecordIds,
+          conflicts,
+          putRecord: (rec) => db.transportLegs.put(rec),
+        })) {
           syncedCount++;
-        } else {
-          const remoteUpdated = new Date(rawLeg.updated_at || rawLeg.created_at).getTime();
-          const localUpdated = new Date(localLeg.updatedAt || localLeg.createdAt).getTime();
-          if (remoteUpdated > localUpdated) {
-            await db.transportLegs.put(camelLeg);
-            syncedCount++;
-          }
         }
       }
     }
@@ -1623,33 +1929,38 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
       .eq('trip_id', tripId);
 
     if (!daysPullErr && cloudDays && cloudDays.length > 0) {
+      const localTripDays = await db.itineraryDays.where('tripId').equals(tripId).toArray();
       for (const rawDay of cloudDays) {
-        const localDay = await db.itineraryDays.get(rawDay.id);
-        const camelDay: ItineraryDay = {
-          id: rawDay.id,
-          tripId: rawDay.trip_id,
-          dayNumber: Number(rawDay.day_number || 1),
-          date: rawDay.date || localDay?.date || '',
-          title: rawDay.title || localDay?.title || `Day ${rawDay.day_number || 1}`,
-          location: rawDay.location || localDay?.location || '',
-          originCity: localDay?.originCity,
-          destinationCity: localDay?.destinationCity,
-          themeType: (localDay?.themeType || 'Core Jyotirlinga') as any,
-          tasks: localDay?.tasks || [],
-          status: rawDay.status || localDay?.status || 'planned',
-          details: rawDay.notes || localDay?.details || undefined,
-          imageUrl: rawDay.image_url || localDay?.imageUrl || undefined,
-          createdAt: rawDay.created_at || new Date().toISOString(),
-          updatedAt: rawDay.updated_at || new Date().toISOString(),
-        };
+        let localDay = await db.itineraryDays.get(rawDay.id);
+        if (!localDay) {
+          const dupLocal = localTripDays.find(
+            (ld) =>
+              ld.id !== rawDay.id &&
+              (Number(ld.dayNumber) === Number(rawDay.day_number) ||
+                (Boolean(rawDay.date) && ld.date === rawDay.date))
+          );
+          if (dupLocal) {
+            await remapLocalDayId(dupLocal.id, rawDay.id);
+            await db.itineraryDays.delete(dupLocal.id).catch(() => { });
+            localDay = dupLocal;
+          }
+        }
+        const camelDay = mapCloudItineraryDayToLocal(rawDay, localDay);
         if (!localDay) {
           await db.itineraryDays.put(camelDay);
           syncedCount++;
         } else {
           const remoteUpdated = new Date(rawDay.updated_at || rawDay.created_at).getTime();
           const localUpdated = new Date(localDay.updatedAt || localDay.createdAt).getTime();
-          if (remoteUpdated > localUpdated) {
+          if (remoteUpdated > localUpdated && localDay.id === rawDay.id) {
             await db.itineraryDays.put(camelDay);
+            syncedCount++;
+          } else if (localDay.id !== rawDay.id) {
+            await db.itineraryDays.put(
+              localUpdated > remoteUpdated
+                ? { ...localDay, id: rawDay.id, tripId: rawDay.trip_id }
+                : camelDay
+            );
             syncedCount++;
           }
         }
@@ -1681,16 +1992,15 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
           createdAt: rawItem.created_at || new Date().toISOString(),
           updatedAt: rawItem.updated_at || new Date().toISOString(),
         };
-        if (!localItem) {
-          await db.itineraryItems.put(camelItem);
+        if (await reconcilePulledRecord({
+          entity: 'itineraryItems',
+          localRecord: localItem,
+          cloudRecord: camelItem,
+          unsyncedRecordIds,
+          conflicts,
+          putRecord: (rec) => db.itineraryItems.put(rec),
+        })) {
           syncedCount++;
-        } else {
-          const remoteUpdated = new Date(rawItem.updated_at || rawItem.created_at).getTime();
-          const localUpdated = new Date(localItem.updatedAt || localItem.createdAt).getTime();
-          if (remoteUpdated > localUpdated) {
-            await db.itineraryItems.put(camelItem);
-            syncedCount++;
-          }
         }
       }
     }
@@ -1721,16 +2031,15 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
           createdAt: rawPlace.created_at || new Date().toISOString(),
           updatedAt: rawPlace.updated_at || new Date().toISOString(),
         };
-        if (!localPlace) {
-          await db.places.put(camelPlace);
+        if (await reconcilePulledRecord({
+          entity: 'places',
+          localRecord: localPlace,
+          cloudRecord: camelPlace,
+          unsyncedRecordIds,
+          conflicts,
+          putRecord: (rec) => db.places.put(rec),
+        })) {
           syncedCount++;
-        } else {
-          const remoteUpdated = new Date(rawPlace.updated_at || rawPlace.created_at).getTime();
-          const localUpdated = new Date(localPlace.updatedAt || localPlace.createdAt).getTime();
-          if (remoteUpdated > localUpdated) {
-            await db.places.put(camelPlace);
-            syncedCount++;
-          }
         }
       }
     }
@@ -1757,16 +2066,15 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
           createdAt: rawChk.created_at || new Date().toISOString(),
           updatedAt: rawChk.updated_at || new Date().toISOString(),
         };
-        if (!localChk) {
-          await db.checklists.put(camelChk);
+        if (await reconcilePulledRecord({
+          entity: 'checklists',
+          localRecord: localChk,
+          cloudRecord: camelChk,
+          unsyncedRecordIds,
+          conflicts,
+          putRecord: (rec) => db.checklists.put(rec),
+        })) {
           syncedCount++;
-        } else {
-          const remoteUpdated = new Date(rawChk.updated_at || rawChk.created_at).getTime();
-          const localUpdated = new Date(localChk.updatedAt || localChk.createdAt).getTime();
-          if (remoteUpdated > localUpdated) {
-            await db.checklists.put(camelChk);
-            syncedCount++;
-          }
         }
       }
     }
@@ -1791,16 +2099,15 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
           createdAt: rawNote.created_at || new Date().toISOString(),
           updatedAt: rawNote.updated_at || new Date().toISOString(),
         });
-        if (!localNote) {
-          await db.notes.put(camelNote);
+        if (await reconcilePulledRecord({
+          entity: 'notes',
+          localRecord: localNote,
+          cloudRecord: camelNote,
+          unsyncedRecordIds,
+          conflicts,
+          putRecord: (rec) => db.notes.put(rec),
+        })) {
           syncedCount++;
-        } else {
-          const remoteUpdated = new Date(rawNote.updated_at || rawNote.created_at).getTime();
-          const localUpdated = new Date(localNote.updatedAt || localNote.createdAt).getTime();
-          if (remoteUpdated > localUpdated) {
-            await db.notes.put(camelNote);
-            syncedCount++;
-          }
         }
       }
     }
@@ -1866,10 +2173,22 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
       error: q.error,
     }));
 
-    // If any items are marked failed or queue error occurred, report status 'failed' with reason
+    for (const q of pendingQueueItems) {
+      const lane = classifySyncQueueLane(q);
+      if (q.status === 'failed') {
+        laneStatuses[lane].failed++;
+        if (!laneStatuses[lane].lastError && q.error) {
+          laneStatuses[lane].lastError = q.error;
+        }
+      } else {
+        laneStatuses[lane].pending++;
+      }
+    }
+
+    // If any items are marked failed or queue/import error occurred, report status 'failed' with reason
     const failedQueueItems = pendingQueueItems.filter(q => q.status === 'failed');
-    if (failedQueueItems.length > 0) {
-      const primaryError = queueFailureError || failedQueueItems[0].error || 'One or more operations could not be synchronized to cloud';
+    if (failedQueueItems.length > 0 || initialImportError) {
+      const primaryError = queueFailureError || failedQueueItems[0]?.error || initialImportError || 'One or more operations could not be synchronized to cloud';
       return {
         status: 'failed',
         pendingCount: remainingPending,
@@ -1878,6 +2197,7 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
         lastSyncedAt: syncedIso,
         rowCounts,
         tableDetails,
+        laneStatuses,
         pendingItems: pendingItemsSummary,
         error: primaryError,
         message: `Sync failed: ${primaryError}`,
@@ -1900,6 +2220,7 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
       lastSyncedAt: syncedIso,
       rowCounts,
       tableDetails,
+      laneStatuses,
       pendingItems: pendingItemsSummary,
       message: conflicts.length > 0 ? 'Sync completed with conflict alerts requiring review' : summaryText,
     };
@@ -1966,10 +2287,11 @@ async function syncUserMetadataAndAllTripsWithCloud(
   // 1b. Merge per-trip lifecycle statuses (planning/preparing/active/completed) via user_metadata
   const cloudStatuses: Record<string, { status: string; updatedAt: string }> =
     meta.yatra_trip_statuses && typeof meta.yatra_trip_statuses === 'object' ? { ...meta.yatra_trip_statuses } : {};
+  const statusStorageKey = scopeStorageKey('yatra_trip_statuses', user.id);
   let localStatusMap: Record<string, { status: string; updatedAt: string }> = {};
   if (typeof window !== 'undefined') {
     try {
-      const raw = localStorage.getItem('yatra_trip_statuses');
+      const raw = localStorage.getItem(statusStorageKey);
       if (raw) localStatusMap = JSON.parse(raw);
     } catch { }
   }
@@ -1993,9 +2315,11 @@ async function syncUserMetadataAndAllTripsWithCloud(
       localStatusMapDirty = true;
       if (typeof window !== 'undefined') {
         try {
-          if (localStorage.getItem('yatra_active_trip_id') === t.id) {
+          if (localStorage.getItem(scopeStorageKey('yatra_active_trip_id', user.id)) === t.id) {
             const updatedActive = await db.trips.get(t.id);
-            if (updatedActive) localStorage.setItem('yatra_persisted_trip', JSON.stringify(updatedActive));
+            if (updatedActive) {
+              localStorage.setItem(scopeStorageKey('yatra_persisted_trip', user.id), JSON.stringify(updatedActive));
+            }
           }
         } catch { }
       }
@@ -2011,17 +2335,18 @@ async function syncUserMetadataAndAllTripsWithCloud(
   }
   if (localStatusMapDirty && typeof window !== 'undefined') {
     try {
-      localStorage.setItem('yatra_trip_statuses', JSON.stringify(localStatusMap));
+      localStorage.setItem(statusStorageKey, JSON.stringify(localStatusMap));
     } catch { }
   }
 
   // 1c. Merge per-trip cover images (URL/preset covers <= 4KB) via user_metadata
   const cloudCovers: Record<string, { coverImage: string; updatedAt: string }> =
     meta.yatra_trip_covers && typeof meta.yatra_trip_covers === 'object' ? { ...meta.yatra_trip_covers } : {};
+  const coverStorageKey = scopeStorageKey('yatra_trip_covers', user.id);
   let localCoverMap: Record<string, { coverImage: string; updatedAt: string }> = {};
   if (typeof window !== 'undefined') {
     try {
-      const raw = localStorage.getItem('yatra_trip_covers');
+      const raw = localStorage.getItem(coverStorageKey);
       if (raw) localCoverMap = JSON.parse(raw);
     } catch { }
   }
@@ -2057,7 +2382,7 @@ async function syncUserMetadataAndAllTripsWithCloud(
   }
   if (localCoverMapDirty && typeof window !== 'undefined') {
     try {
-      localStorage.setItem('yatra_trip_covers', JSON.stringify(localCoverMap));
+      localStorage.setItem(coverStorageKey, JSON.stringify(localCoverMap));
     } catch { }
   }
 

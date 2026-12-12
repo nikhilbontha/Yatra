@@ -13,8 +13,8 @@ describe('Phase I-7B: Service Worker Hardening & Offline PWA Asset Audit', () =>
   // 1. Service Worker Source & Required Precache Paths
   // ----------------------------------------------------------------------------
   describe('1. Static Precache Configuration in sw.js', () => {
-    it('defines the hardened cache version name (yatra-shell-v3)', () => {
-      expect(swContent).toMatch(/CACHE_NAME\s*=\s*['"]yatra-shell-v3['"]/);
+    it('defines the hardened cache version name (yatra-shell-v4)', () => {
+      expect(swContent).toMatch(/CACHE_NAME\s*=\s*['"]yatra-shell-v4['"]/);
     });
 
     it('contains all required core static assets in STATIC_ASSETS array', () => {
