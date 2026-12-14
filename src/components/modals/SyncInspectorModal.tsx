@@ -337,7 +337,7 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
         .then((res) => {
           if (active) setStorageBreakdown(res);
         })
-        .catch(() => {});
+        .catch(() => { });
 
       db.notes
         .toArray()
@@ -349,7 +349,7 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
           }
           setNotesMediaTypeMap(map);
         })
-        .catch(() => {});
+        .catch(() => { });
       getDriveConnectionStatus()
         .then((status) => {
           if (!active) return;
@@ -366,7 +366,7 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
             setDriveQuota(null);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
 
       buildDriveAuthHeaders()
         .then((headers) =>
@@ -383,7 +383,7 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
             });
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     };
 
     refreshStorageAndDrive();
@@ -472,7 +472,7 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
       try {
         localStorage.setItem('yatra_auto_sync', String(next));
         window.dispatchEvent(new Event('yatra_app_settings_updated'));
-      } catch {}
+      } catch { }
     }
   };
 
@@ -482,7 +482,7 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
     if (typeof localStorage !== 'undefined') {
       try {
         localStorage.setItem('yatra_auto_trip_backup', String(next));
-      } catch {}
+      } catch { }
     }
   };
 
@@ -493,7 +493,7 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
       try {
         localStorage.setItem('yatra_offline_access', String(next));
         window.dispatchEvent(new Event('yatra_app_settings_updated'));
-      } catch {}
+      } catch { }
     }
   };
 
@@ -598,47 +598,47 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
     tableDetails.length > 0
       ? tableDetails
       : [
-          {
-            name: 'Itinerary Days',
-            synced: cloudUser ? localCounts.itineraryDays : 0,
-            pending: pendingItems.filter(
-              (q) => q.entity === 'itineraryDays' || q.entity === 'itineraryItems'
-            ).length,
-            status: 'synced',
-          },
-          {
-            name: 'Transport',
-            synced: cloudUser ? localCounts.transportLegs : 0,
-            pending: pendingItems.filter((q) => q.entity === 'transportLegs').length,
-            status: 'synced',
-          },
-          {
-            name: 'Stays',
-            synced: cloudUser ? localCounts.accommodations : 0,
-            pending: pendingItems.filter((q) => q.entity === 'accommodations').length,
-            status: 'synced',
-          },
-          {
-            name: 'Documents',
-            synced: cloudUser ? localCounts.documents : 0,
-            pending: pendingItems.filter((q) => q.entity === 'documents').length,
-            status: 'synced',
-          },
-          {
-            name: 'Expenses',
-            synced: cloudUser ? localCounts.expenses : 0,
-            pending: pendingItems.filter((q) => q.entity === 'expenses').length,
-            status: 'synced',
-          },
-          {
-            name: 'Notes & Memories',
-            synced: cloudUser ? localCounts.checklistsNotes : 0,
-            pending: pendingItems.filter(
-              (q) => q.entity === 'checklists' || q.entity === 'notes'
-            ).length,
-            status: 'synced',
-          },
-        ];
+        {
+          name: 'Itinerary Days',
+          synced: cloudUser ? localCounts.itineraryDays : 0,
+          pending: pendingItems.filter(
+            (q) => q.entity === 'itineraryDays' || q.entity === 'itineraryItems'
+          ).length,
+          status: 'synced',
+        },
+        {
+          name: 'Transport',
+          synced: cloudUser ? localCounts.transportLegs : 0,
+          pending: pendingItems.filter((q) => q.entity === 'transportLegs').length,
+          status: 'synced',
+        },
+        {
+          name: 'Stays',
+          synced: cloudUser ? localCounts.accommodations : 0,
+          pending: pendingItems.filter((q) => q.entity === 'accommodations').length,
+          status: 'synced',
+        },
+        {
+          name: 'Documents',
+          synced: cloudUser ? localCounts.documents : 0,
+          pending: pendingItems.filter((q) => q.entity === 'documents').length,
+          status: 'synced',
+        },
+        {
+          name: 'Expenses',
+          synced: cloudUser ? localCounts.expenses : 0,
+          pending: pendingItems.filter((q) => q.entity === 'expenses').length,
+          status: 'synced',
+        },
+        {
+          name: 'Notes & Memories',
+          synced: cloudUser ? localCounts.checklistsNotes : 0,
+          pending: pendingItems.filter(
+            (q) => q.entity === 'checklists' || q.entity === 'notes'
+          ).length,
+          status: 'synced',
+        },
+      ];
 
   const syncedItemsCount = defaultDetails.reduce((acc, d) => acc + (d.synced || 0), 0);
   const actualPending = Math.max(pendingCount, pendingItems.length);
@@ -646,9 +646,9 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
   const completedPct =
     totalItemsDisplay > 0
       ? (() => {
-          const raw = Math.min(100, Math.max(0, Number(((syncedItemsCount / totalItemsDisplay) * 100).toFixed(1))));
-          return (actualPending > 0 || failedItems.length > 0) && raw >= 100 ? 99.9 : raw;
-        })()
+        const raw = Math.min(100, Math.max(0, Number(((syncedItemsCount / totalItemsDisplay) * 100).toFixed(1))));
+        return (actualPending > 0 || failedItems.length > 0) && raw >= 100 ? 99.9 : raw;
+      })()
       : actualPending === 0 && cloudUser && failedItems.length === 0
         ? 100
         : 0;
@@ -902,9 +902,8 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
               type="button"
               onClick={() => setShowSettingsPanel((prev) => !prev)}
               aria-label="Cloud Account & Settings"
-              className={`w-9 h-9 rounded-full backdrop-blur-xs flex items-center justify-center transition-colors cursor-pointer ${
-                showSettingsPanel ? 'bg-amber-400 text-[#062E22]' : 'bg-white/15 hover:bg-white/25 text-white'
-              }`}
+              className={`w-9 h-9 rounded-full backdrop-blur-xs flex items-center justify-center transition-colors cursor-pointer ${showSettingsPanel ? 'bg-amber-400 text-[#062E22]' : 'bg-white/15 hover:bg-white/25 text-white'
+                }`}
             >
               <Settings className="w-4 h-4" />
             </button>
@@ -937,11 +936,10 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`px-1.5 py-1.5 rounded-xl text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors truncate ${
-                activeTab === tab.id
-                  ? 'bg-[#0F5B44] text-white shadow-xs'
-                  : 'text-gray-600 hover:bg-[#F5F4EC]'
-              }`}
+              className={`px-1.5 py-1.5 rounded-xl text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors truncate ${activeTab === tab.id
+                ? 'bg-[#0F5B44] text-white shadow-xs'
+                : 'text-gray-600 hover:bg-[#F5F4EC]'
+                }`}
             >
               {tab.icon}
               <span className="truncate">{tab.label}</span>
@@ -1089,9 +1087,8 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                       Supabase + Drive
                     </span>
                     <ChevronRight
-                      className={`w-4 h-4 text-gray-400 transition-transform ${
-                        showWorkflowInfo ? 'rotate-90' : ''
-                      }`}
+                      className={`w-4 h-4 text-gray-400 transition-transform ${showWorkflowInfo ? 'rotate-90' : ''
+                        }`}
                     />
                   </div>
                 </button>
@@ -1146,18 +1143,16 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setStorageOverviewMode('storage')}
-                      className={`px-2 py-0.5 rounded-md text-[9.5px] font-bold cursor-pointer ${
-                        storageOverviewMode === 'storage' ? 'bg-[#0F5B44] text-white' : 'text-gray-600'
-                      }`}
+                      className={`px-2 py-0.5 rounded-md text-[9.5px] font-bold cursor-pointer ${storageOverviewMode === 'storage' ? 'bg-[#0F5B44] text-white' : 'text-gray-600'
+                        }`}
                     >
                       By Storage
                     </button>
                     <button
                       type="button"
                       onClick={() => setStorageOverviewMode('datatype')}
-                      className={`px-2 py-0.5 rounded-md text-[9.5px] font-bold cursor-pointer ${
-                        storageOverviewMode === 'datatype' ? 'bg-[#0F5B44] text-white' : 'text-gray-600'
-                      }`}
+                      className={`px-2 py-0.5 rounded-md text-[9.5px] font-bold cursor-pointer ${storageOverviewMode === 'datatype' ? 'bg-[#0F5B44] text-white' : 'text-gray-600'
+                        }`}
                     >
                       By Data Type
                     </button>
@@ -1288,13 +1283,12 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                         <div
                           className="h-full flex overflow-hidden rounded-full"
                           style={{
-                            width: `${
-                              driveQuota
-                                ? Math.max(cloudPercentUsed > 0 ? 3 : 0, cloudPercentUsed)
-                                : driveMetrics.totalNikdharaDriveBytes > 0
-                                  ? 100
-                                  : 0
-                            }%`,
+                            width: `${driveQuota
+                              ? Math.max(cloudPercentUsed > 0 ? 3 : 0, cloudPercentUsed)
+                              : driveMetrics.totalNikdharaDriveBytes > 0
+                                ? 100
+                                : 0
+                              }%`,
                           }}
                         >
                           {driveMetrics.totalNikdharaDriveBytes + driveMetrics.otherDriveBytes > 0 ? (
@@ -1545,14 +1539,12 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                     aria-checked={autoSyncEnabled}
                     aria-label="Toggle Auto Sync"
                     onClick={handleToggleAutoSync}
-                    className={`w-10 h-5 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer ${
-                      autoSyncEnabled ? 'bg-[#0F5B44]' : 'bg-gray-300'
-                    }`}
+                    className={`w-10 h-5 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer ${autoSyncEnabled ? 'bg-[#0F5B44]' : 'bg-gray-300'
+                      }`}
                   >
                     <span
-                      className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
-                        autoSyncEnabled ? 'translate-x-5' : 'translate-x-0'
-                      }`}
+                      className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${autoSyncEnabled ? 'translate-x-5' : 'translate-x-0'
+                        }`}
                     />
                   </button>
                 </div>
@@ -1570,14 +1562,12 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                     aria-checked={autoTripBackupEnabled}
                     aria-label="Toggle Auto Trip Backup"
                     onClick={handleToggleAutoTripBackup}
-                    className={`w-10 h-5 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer ${
-                      autoTripBackupEnabled ? 'bg-[#0F5B44]' : 'bg-gray-300'
-                    }`}
+                    className={`w-10 h-5 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer ${autoTripBackupEnabled ? 'bg-[#0F5B44]' : 'bg-gray-300'
+                      }`}
                   >
                     <span
-                      className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
-                        autoTripBackupEnabled ? 'translate-x-5' : 'translate-x-0'
-                      }`}
+                      className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${autoTripBackupEnabled ? 'translate-x-5' : 'translate-x-0'
+                        }`}
                     />
                   </button>
                 </div>
@@ -1646,9 +1636,8 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                   {pendingItems.map((item) => (
                     <div
                       key={item.id}
-                      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border text-[10.5px] ${
-                        item.error ? 'bg-rose-50/70 border-rose-200' : 'bg-[#FAF8F2] border-[#E6E2D6]'
-                      }`}
+                      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border text-[10.5px] ${item.error ? 'bg-rose-50/70 border-rose-200' : 'bg-[#FAF8F2] border-[#E6E2D6]'
+                        }`}
                     >
                       <div className="min-w-0">
                         <p className="font-bold text-[#0B3528] truncate">
@@ -1860,18 +1849,16 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setStorageSortMode('size')}
-                      className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
-                        storageSortMode === 'size' ? 'bg-[#0F5B44] text-white' : 'text-gray-600'
-                      }`}
+                      className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${storageSortMode === 'size' ? 'bg-[#0F5B44] text-white' : 'text-gray-600'
+                        }`}
                     >
                       By Size
                     </button>
                     <button
                       type="button"
                       onClick={() => setStorageSortMode('items')}
-                      className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
-                        storageSortMode === 'items' ? 'bg-[#0F5B44] text-white' : 'text-gray-600'
-                      }`}
+                      className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${storageSortMode === 'items' ? 'bg-[#0F5B44] text-white' : 'text-gray-600'
+                        }`}
                     >
                       By Items
                     </button>
@@ -1923,11 +1910,10 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                   <span className="font-black text-[#0B3528]">Local Device Storage (IndexedDB + Cache)</span>
                   <span className="font-black text-[#0B3528] tabular-nums">
                     {storageBreakdown
-                      ? `${formatStorageBytes(storageBreakdown.totalLocalBytes)}${
-                          storageBreakdown.deviceQuotaBytes
-                            ? ` / ${formatStorageBytes(storageBreakdown.deviceQuotaBytes)}`
-                            : ''
-                        }`
+                      ? `${formatStorageBytes(storageBreakdown.totalLocalBytes)}${storageBreakdown.deviceQuotaBytes
+                        ? ` / ${formatStorageBytes(storageBreakdown.deviceQuotaBytes)}`
+                        : ''
+                      }`
                       : 'Unavailable'}
                   </span>
                 </div>
@@ -1945,14 +1931,12 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                     aria-checked={offlineAccessEnabled}
                     aria-label="Toggle Offline Access"
                     onClick={handleToggleOfflineAccess}
-                    className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer ${
-                      offlineAccessEnabled ? 'bg-[#0F5B44]' : 'bg-gray-300'
-                    }`}
+                    className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer ${offlineAccessEnabled ? 'bg-[#0F5B44]' : 'bg-gray-300'
+                      }`}
                   >
                     <span
-                      className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
-                        offlineAccessEnabled ? 'translate-x-5' : 'translate-x-0'
-                      }`}
+                      className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${offlineAccessEnabled ? 'translate-x-5' : 'translate-x-0'
+                        }`}
                     />
                   </button>
                 </div>
@@ -2013,9 +1997,8 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                 <div className="bg-[#FAF8F2] rounded-xl p-2 border border-[#ECE8DC]">
                   <p className="text-[9px] font-bold uppercase text-gray-500">Last Sync Error</p>
                   <p
-                    className={`text-[11px] font-medium break-words ${
-                      diagnosticLastError === 'None' ? 'text-emerald-700' : 'text-rose-700'
-                    }`}
+                    className={`text-[11px] font-medium break-words ${diagnosticLastError === 'None' ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
                   >
                     {diagnosticLastError}
                   </p>
@@ -2057,18 +2040,16 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setAuthMode('sign_in')}
-                        className={`px-2.5 py-1 rounded-md text-[10px] font-bold cursor-pointer ${
-                          authMode === 'sign_in' ? 'bg-[#0F5B44] text-white' : 'text-gray-600'
-                        }`}
+                        className={`px-2.5 py-1 rounded-md text-[10px] font-bold cursor-pointer ${authMode === 'sign_in' ? 'bg-[#0F5B44] text-white' : 'text-gray-600'
+                          }`}
                       >
                         Sign In
                       </button>
                       <button
                         type="button"
                         onClick={() => setAuthMode('sign_up')}
-                        className={`px-2.5 py-1 rounded-md text-[10px] font-bold cursor-pointer ${
-                          authMode === 'sign_up' ? 'bg-[#0F5B44] text-white' : 'text-gray-600'
-                        }`}
+                        className={`px-2.5 py-1 rounded-md text-[10px] font-bold cursor-pointer ${authMode === 'sign_up' ? 'bg-[#0F5B44] text-white' : 'text-gray-600'
+                          }`}
                       >
                         Create Account
                       </button>

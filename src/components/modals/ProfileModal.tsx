@@ -43,6 +43,7 @@ import {
 } from '@/lib/auth';
 import { scopeStorageKey } from '@/lib/user-isolation';
 import { getDriveConnectionStatus, DriveConnectionStatus } from '@/lib/gdrive-vault';
+import { subscribeSyncProgress, SyncProgressEvent } from '@/lib/sync';
 import {
   AccountSecuritySubScreen,
   BackupsSubScreen,
@@ -109,6 +110,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   trip,
   cloudUser,
   isCloudConnected = false,
+  syncStatus,
   lastSyncedAt,
   onSync,
   onExportBackup,
@@ -155,7 +157,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isSyncingStorage, setIsSyncingStorage] = useState<boolean>(false);
+  const [liveSyncProgress, setLiveSyncProgress] = useState<SyncProgressEvent>({ phase: 'idle', detail: 'Idle' });
   const [showQuestionnaireModal, setShowQuestionnaireModal] = useState<boolean>(false);
+
+  useEffect(() => {
+    return subscribeSyncProgress((evt) => setLiveSyncProgress(evt));
+  }, []);
 
   const [storageInfo, setStorageInfo] = useState<{
     usedFormatted: string;
@@ -764,10 +771,54 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     <HardDrive className="w-4 h-4 text-[#0F5B44]" />
                     <span>{t('storageSyncStatus')}</span>
                   </span>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#E2F5EA] text-[#167946]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#167946]" />
-                    <span>{t('live')}</span>
-                  </span>
+                  {(() => {
+                    const effectiveSyncing =
+                      isSyncingStorage ||
+                      syncStatus === 'syncing' ||
+                      liveSyncProgress.phase === 'checking_auth' ||
+                      liveSyncProgress.phase === 'uploading' ||
+                      liveSyncProgress.phase === 'downloading' ||
+                      liveSyncProgress.phase === 'reconciling' ||
+                      liveSyncProgress.phase === 'verifying';
+                    if (effectiveSyncing) {
+                      return (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                          <span>Syncing</span>
+                        </span>
+                      );
+                    }
+                    if (syncStatus === 'failed') {
+                      return (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
+                          <span>Sync Failed</span>
+                        </span>
+                      );
+                    }
+                    if (syncStatus === 'offline') {
+                      return (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-600" />
+                          <span>Offline</span>
+                        </span>
+                      );
+                    }
+                    if (!isCloudConnected || syncStatus === 'signed_out') {
+                      return (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600 border border-gray-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-gray-400" />
+                          <span>Local Only</span>
+                        </span>
+                      );
+                    }
+                    return (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#E2F5EA] text-[#167946]">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#167946]" />
+                        <span>Synced</span>
+                      </span>
+                    );
+                  })()}
                 </div>
                 <div className="w-full h-2 rounded-full bg-[#EFE7D6] overflow-hidden">
                   <div
@@ -796,14 +847,28 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 <button
                   type="button"
                   onClick={handleManualSyncAndRefresh}
-                  className="w-full pt-1.5 border-t border-[#e2d5bd]/60 flex items-center justify-between text-[11px] font-bold text-[#167946] cursor-pointer"
+                  className={`w-full pt-1.5 border-t border-[#e2d5bd]/60 flex items-center justify-between text-[11px] font-bold cursor-pointer ${
+                    syncStatus === 'failed'
+                      ? 'text-rose-700'
+                      : syncStatus === 'offline'
+                        ? 'text-amber-800'
+                        : 'text-[#167946]'
+                  }`}
                 >
-                  <span className="flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Last Synced: {formattedSyncTime()} • View Sync Info</span>
+                  <span className="flex items-center gap-1.5 truncate">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {isSyncingStorage || syncStatus === 'syncing'
+                        ? liveSyncProgress.detail || 'Syncing with cloud...'
+                        : syncStatus === 'failed'
+                          ? 'Sync failed — Tap to inspect & retry'
+                          : !isCloudConnected || syncStatus === 'signed_out'
+                            ? 'Sign in to sync • View Sync Info'
+                            : `Last Synced: ${formattedSyncTime()} • View Sync Info`}
+                    </span>
                   </span>
                   <RefreshCw
-                    className={`w-3.5 h-3.5 ${isSyncingStorage ? 'animate-spin' : ''}`}
+                    className={`w-3.5 h-3.5 shrink-0 ${isSyncingStorage || syncStatus === 'syncing' ? 'animate-spin' : ''}`}
                   />
                 </button>
               </div>

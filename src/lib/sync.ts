@@ -1,5 +1,5 @@
 import { db, queueOfflineChange, getFullTripData, getUserDeletedStayIds, getUserDeletedTransportIds, CONFIRMED_TRIP_ID } from './db';
-import { scopeStorageKey } from './user-isolation';
+import { getTripsForUser, scopeStorageKey } from './user-isolation';
 import { getSupabaseClient } from './supabase';
 import { ConflictItem, SyncQueueItem, Expense, BookingDocument, AccommodationStay, TransportLeg, ItineraryDay, ItineraryItem, Place, ChecklistItem, TripNote } from '@/types/trip';
 import { SupabaseClient } from '@supabase/supabase-js';
@@ -29,6 +29,50 @@ export interface SyncTableDetail {
 }
 
 export type SyncQueueLane = 'structured' | 'documents' | 'media' | 'archives';
+
+export type SyncProgressPhase =
+  | 'idle'
+  | 'checking_auth'
+  | 'uploading'
+  | 'downloading'
+  | 'reconciling'
+  | 'verifying'
+  | 'completed'
+  | 'partial'
+  | 'failed'
+  | 'offline'
+  | 'unauthenticated';
+
+export interface SyncProgressEvent {
+  phase: SyncProgressPhase;
+  detail: string;
+  uploaded?: number;
+  downloaded?: number;
+}
+
+const syncProgressListeners = new Set<(evt: SyncProgressEvent) => void>();
+let currentSyncProgress: SyncProgressEvent = { phase: 'idle', detail: 'Idle' };
+
+export function getCurrentSyncProgress(): SyncProgressEvent {
+  return currentSyncProgress;
+}
+
+export function subscribeSyncProgress(listener: (evt: SyncProgressEvent) => void): () => void {
+  syncProgressListeners.add(listener);
+  listener(currentSyncProgress);
+  return () => {
+    syncProgressListeners.delete(listener);
+  };
+}
+
+function emitSyncProgress(phase: SyncProgressPhase, detail: string, counts?: { uploaded?: number; downloaded?: number }) {
+  currentSyncProgress = { phase, detail, ...counts };
+  for (const listener of syncProgressListeners) {
+    try {
+      listener(currentSyncProgress);
+    } catch { }
+  }
+}
 
 export interface SyncLaneStatus {
   pending: number;
@@ -261,7 +305,7 @@ export function formatRecordForPostgres(tableName: string, record: Record<string
         safeEndDate = safeStartDate;
       }
       return {
-        id: record.id,
+        id: toDeterministicUUID(record.id),
         user_id: userId,
         title: record.title,
         origin: record.origin,
@@ -1317,6 +1361,7 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
     }
 
     // 3. Check Auth session using getSession() and getUser()
+    emitSyncProgress('checking_auth', 'Verifying cloud account session...');
     const { data: sessionData, error: sessionErr } = await client.auth.getSession();
     if (sessionErr) {
       return {
@@ -1351,11 +1396,14 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
     } catch { }
 
     // 3b. Multi-User Global Sync: sync profile, deleted-trip tombstones, and all user trips
+    emitSyncProgress('reconciling', 'Syncing account trips and profile...');
+    let globalSyncError: string | null = null;
     try {
       const globalCount = await syncUserMetadataAndAllTripsWithCloud(client, user, tripId);
       syncedCount += globalCount;
     } catch (globalErr: any) {
-      console.warn('Global multi-trip/profile sync warning:', globalErr?.message || globalErr);
+      globalSyncError = globalErr?.message || 'Global trip sync failed';
+      console.warn('Global multi-trip/profile sync error:', globalSyncError);
     }
 
     // 4. Initial Import check:
@@ -1450,6 +1498,7 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
     }
 
     // 5. Process pending / failed syncQueue items with bounded exponential backoff
+    emitSyncProgress('uploading', 'Uploading pending local changes...');
     const now = new Date();
     const readyItems = forceImmediate
       ? allPendingOrFailed
@@ -1458,7 +1507,7 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
         return new Date(item.nextRetry) <= now;
       });
 
-    let queueFailureError: string | null = initialImportError;
+    let queueFailureError: string | null = globalSyncError || initialImportError;
     const failedItemDetails: { entity: string; action: string; recordId?: string; title?: string; error?: string }[] = [];
     const remappedDayIds = new Map<string, string>();
     const laneStatuses = createEmptyLaneStatuses();
@@ -1621,6 +1670,7 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
     await db.syncQueue.where('status').equals('synced').and(i => i.timestamp < cutoffTime).delete();
 
     // 6. Pull remote updates for active trip (Pull Phase)
+    emitSyncProgress('downloading', 'Downloading cloud updates...');
     const unsyncedAfterPush = await db.syncQueue.where('status').anyOf(['pending', 'failed']).toArray();
     const unsyncedRecordIds = new Set(unsyncedAfterPush.map(q => q.recordId));
 
@@ -2185,10 +2235,16 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
       }
     }
 
-    // If any items are marked failed or queue/import error occurred, report status 'failed' with reason
+    // If any items are marked failed or queue/import/global error occurred, report status 'failed' with reason
     const failedQueueItems = pendingQueueItems.filter(q => q.status === 'failed');
-    if (failedQueueItems.length > 0 || initialImportError) {
-      const primaryError = queueFailureError || failedQueueItems[0]?.error || initialImportError || 'One or more operations could not be synchronized to cloud';
+    if (failedQueueItems.length > 0 || initialImportError || globalSyncError) {
+      const primaryError =
+        queueFailureError ||
+        failedQueueItems[0]?.error ||
+        globalSyncError ||
+        initialImportError ||
+        'One or more operations could not be synchronized to cloud';
+      emitSyncProgress('failed', primaryError);
       return {
         status: 'failed',
         pendingCount: remainingPending,
@@ -2211,6 +2267,11 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
     }
 
     const summaryText = `Synced: ${rowCounts.itineraryDays} days, ${rowCounts.itineraryItems} activities, ${rowCounts.places} places in Supabase`;
+    emitSyncProgress(
+      conflicts.length > 0 ? 'partial' : 'completed',
+      conflicts.length > 0 ? 'Conflicts need review' : summaryText,
+      { uploaded: syncedCount }
+    );
 
     return {
       status: conflicts.length > 0 ? 'conflict' : 'synced',
@@ -2253,6 +2314,36 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
  * Synchronizes user profile (name/bio/avatar), deleted-trip tombstones, and ALL trips
  * belonging to the signed-in Supabase user across Phone 1, Phone 2, Laptop, and PC.
  */
+async function shrinkAvatarDataUrl(dataUrl: string, maxChars = 28000): Promise<string> {
+  if (!dataUrl) return '';
+  if (dataUrl.length <= maxChars) return dataUrl;
+  if (!dataUrl.startsWith('data:image/') || typeof document === 'undefined' || typeof Image === 'undefined') {
+    return '';
+  }
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Avatar decode failed'));
+      el.src = dataUrl;
+    });
+    const canvas = document.createElement('canvas');
+    const size = 128;
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+    ctx.drawImage(img, 0, 0, size, size);
+    for (const q of [0.75, 0.55, 0.35]) {
+      const compressed = canvas.toDataURL('image/jpeg', q);
+      if (compressed.length <= maxChars) return compressed;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
 async function syncUserMetadataAndAllTripsWithCloud(
   client: SupabaseClient,
   user: { id: string; user_metadata?: Record<string, any> },
@@ -2419,7 +2510,9 @@ async function syncUserMetadataAndAllTripsWithCloud(
         const safeAvatar =
           localProfile.userAvatar && localProfile.userAvatar.length <= 32768
             ? localProfile.userAvatar
-            : cloudProfile?.userAvatar || '';
+            : localProfile.userAvatar
+              ? (await shrinkAvatarDataUrl(localProfile.userAvatar)) || cloudProfile?.userAvatar || ''
+              : cloudProfile?.userAvatar || '';
         nextMetaProfile = {
           userName: localProfile.userName,
           userBio: localProfile.userBio,
@@ -2449,7 +2542,10 @@ async function syncUserMetadataAndAllTripsWithCloud(
   const tripsQuery = client.from('trips').select('*');
   if (typeof tripsQuery?.eq !== 'function') return count;
   const { data: cloudTrips, error: tripsErr } = await tripsQuery.eq('user_id', user.id);
-  if (tripsErr || !Array.isArray(cloudTrips)) return count;
+  if (tripsErr) {
+    throw new Error(`Failed loading cloud trips: ${tripsErr.message} (Code: ${tripsErr.code || 'unknown'})`);
+  }
+  if (!Array.isArray(cloudTrips)) return count;
 
   const cloudTripIds = new Set<string>();
   for (const ct of cloudTrips) {
@@ -2490,13 +2586,18 @@ async function syncUserMetadataAndAllTripsWithCloud(
     }
   }
 
-  // 4. Push any local non-deleted trips that are missing in Supabase
-  const allLocalTrips = await db.trips.toArray();
-  const missingInCloud = allLocalTrips.filter((t) => !mergedDeleted.has(t.id) && !cloudTripIds.has(t.id));
+  // 4. Push any local non-deleted trips owned by user.id that are missing in Supabase
+  const allLocalTrips = getTripsForUser(await db.trips.toArray(), user.id);
+  const missingInCloud = allLocalTrips.filter(
+    (t) => !mergedDeleted.has(t.id) && !cloudTripIds.has(t.id) && !cloudTripIds.has(toDeterministicUUID(t.id))
+  );
   if (missingInCloud.length > 0) {
     const payloads = missingInCloud.map((t) => formatRecordForPostgres('trips', t, user.id));
     const { error: upErr } = await client.from('trips').upsert(payloads, { onConflict: 'id' });
-    if (!upErr) count += payloads.length;
+    if (upErr) {
+      throw new Error(`Failed pushing local trips to cloud: ${upErr.message} (Code: ${upErr.code || 'unknown'})`);
+    }
+    count += payloads.length;
   }
 
   // 5. Pull missing child records for other trips (activeTripId is synced by syncWithCloud)
