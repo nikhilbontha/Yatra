@@ -260,4 +260,92 @@ describe('Multi-Device Sync Repair Verification', () => {
     expect(phases).toContain('downloading');
     expect(phases).toContain('failed');
   });
+
+  it('reclaims local DEFAULT_USER_ID seed trips owned in Supabase and converges to all 7 canonical trips', async () => {
+    // Simulate Android device where 2 canonical trips were locally seeded with DEFAULT_USER_ID and newer updatedAt
+    const canonicalIds = [
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000003',
+      '00000000-0000-4000-8000-000000000004',
+      '2a680090-a279-41f6-a5d8-40b9a7af4125',
+      'eb52b311-42db-4f04-817f-f0829b935b86',
+      'f5422724-435d-4ceb-aa31-3821bd2557e4',
+      'e7a1b32d-9831-4fa2-8b43-10d76ae70000',
+    ];
+
+    await db.trips.put({
+      id: canonicalIds[0],
+      userId: 'default-local-user',
+      title: '2026 Jyotirlinga Yatra',
+      origin: 'Hyderabad',
+      destination: '12 Jyotirlingas',
+      startDate: '2026-10-24',
+      endDate: '2026-11-10',
+      totalBudget: 50000,
+      isActive: false,
+      createdAt: '2026-10-24T00:00:00.000Z',
+      updatedAt: '2026-12-31T00:00:00.000Z', // newer than cloud
+    } as any);
+
+    await db.trips.put({
+      id: canonicalIds[2],
+      userId: 'default-local-user',
+      title: 'June 2026 — North & East India Pilgrimage',
+      origin: 'Hyderabad',
+      destination: 'North & East India',
+      startDate: '2026-06-30',
+      endDate: '2026-07-15',
+      totalBudget: 40000,
+      isActive: false,
+      createdAt: '2026-06-30T12:00:00.000Z',
+      updatedAt: '2026-12-31T00:00:00.000Z', // newer than cloud
+    } as any);
+
+    const cloudRows = canonicalIds.map((id, i) => ({
+      id,
+      user_id: userId,
+      title: `Trip ${i + 1}`,
+      origin: 'Khammam',
+      destination: 'India',
+      start_date: '2026-11-01',
+      end_date: '2026-11-05',
+      total_budget: 10000,
+      is_active: i === 6,
+      created_at: '2026-11-01T00:00:00.000Z',
+      updated_at: '2026-12-01T00:00:00.000Z',
+    }));
+
+    mockSupabaseRef.current = {
+      auth: {
+        getSession: async () => ({
+          data: { session: { user: { id: userId, email: 'nikhil@example.com', user_metadata: {} } } },
+          error: null,
+        }),
+        getUser: async () => ({
+          data: { user: { id: userId, email: 'nikhil@example.com', user_metadata: {} } },
+          error: null,
+        }),
+      },
+      from(table: string) {
+        const chain: any = {
+          select() { return chain; },
+          eq() { return chain; },
+          maybeSingle() { return Promise.resolve({ data: null, error: null }); },
+          then(resolve: any, reject: any) {
+            return Promise.resolve({ data: table === 'trips' ? cloudRows : [], error: null }).then(resolve, reject);
+          },
+          upsert() { return Promise.resolve({ error: null }); },
+        };
+        return chain;
+      },
+    };
+
+    const res = await syncWithCloud(canonicalIds[6], true);
+    expect(res.status).toBe('synced');
+
+    const allStored = await db.trips.toArray();
+    const userOwned = allStored.filter((t) => t.userId === userId);
+    expect(userOwned).toHaveLength(7);
+    expect(new Set(userOwned.map((t) => t.id))).toEqual(new Set(canonicalIds));
+  });
 });

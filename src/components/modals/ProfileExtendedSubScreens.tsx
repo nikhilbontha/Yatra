@@ -68,8 +68,11 @@ interface DeviceSessionRow {
   appVersion?: string;
   isTrusted: boolean;
   firstRegisteredAt: string;
+  firstLoginAt?: string;
   lastLoginAt: string;
+  lastLogoutAt?: string;
   lastActiveAt: string;
+  currentStatus?: 'active' | 'inactive' | 'revoked';
   sessionStatus: 'active' | 'inactive';
   isCurrent?: boolean;
 }
@@ -103,19 +106,23 @@ function renderDeviceIcon(category: string, os: string) {
 function formatEventLabel(type: string): string {
   switch (type) {
     case 'device_registered':
-      return 'New Device Registered';
+      return 'Device Registered';
     case 'login':
-      return 'Signed In';
+    case 'login_success':
+      return 'Login successful';
+    case 'logout':
+    case 'logout_success':
+      return 'Logout successful';
+    case 'session_expired':
+      return 'Session expired';
     case 'device_renamed':
       return 'Device Renamed';
     case 'trusted_updated':
       return 'Trusted Status Updated';
     case 'session_revoked':
-      return 'Device Signed Out';
+      return 'Device Removed & Revoked';
     case 'revoked_others':
       return 'Signed Out All Other Devices';
-    case 'logout':
-      return 'Signed Out';
     default:
       return type;
   }
@@ -194,6 +201,7 @@ export const ConnectedDevicesSubScreen: React.FC<{
   const [showRevokeOthersConfirm, setShowRevokeOthersConfirm] = useState<boolean>(false);
   const [revoking, setRevoking] = useState<boolean>(false);
   const [showHistory, setShowHistory] = useState<boolean>(true);
+  const [expandedHistoryByDevice, setExpandedHistoryByDevice] = useState<Record<string, boolean>>({});
 
   const [usingLocalFallback, setUsingLocalFallback] = useState<boolean>(false);
 
@@ -332,9 +340,17 @@ export const ConnectedDevicesSubScreen: React.FC<{
               appVersion: m.appVersion,
               isTrusted: Boolean(m.isTrusted),
               firstRegisteredAt: m.firstRegisteredAt,
+              firstLoginAt: m.firstLoginAt,
               lastLoginAt: m.lastLoginAt,
+              lastLogoutAt: m.lastLogoutAt,
               lastActiveAt: m.lastActiveAt,
-              sessionStatus: isCurrent || diffMs < 15 * 60 * 1000 ? 'active' : 'inactive',
+              currentStatus: m.currentStatus,
+              sessionStatus:
+                m.currentStatus === 'inactive' && !isCurrent
+                  ? 'inactive'
+                  : isCurrent || m.currentStatus === 'active' || diffMs < 15 * 60 * 1000
+                    ? 'active'
+                    : 'inactive',
               isCurrent,
             });
           }
@@ -375,9 +391,17 @@ export const ConnectedDevicesSubScreen: React.FC<{
               appVersion: m.appVersion,
               isTrusted: Boolean(m.isTrusted),
               firstRegisteredAt: m.firstRegisteredAt,
+              firstLoginAt: m.firstLoginAt,
               lastLoginAt: m.lastLoginAt,
+              lastLogoutAt: m.lastLogoutAt,
               lastActiveAt: m.lastActiveAt,
-              sessionStatus: isCurrent || diffMs < 15 * 60 * 1000 ? 'active' : 'inactive',
+              currentStatus: m.currentStatus,
+              sessionStatus:
+                m.currentStatus === 'inactive' && !isCurrent
+                  ? 'inactive'
+                  : isCurrent || m.currentStatus === 'active' || diffMs < 15 * 60 * 1000
+                    ? 'active'
+                    : 'inactive',
               isCurrent,
             };
           });
@@ -767,11 +791,48 @@ export const ConnectedDevicesSubScreen: React.FC<{
                   <span className="text-[#167946] font-bold">Active now</span>
                 </p>
                 <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 mt-1.5 text-[10px] text-[#556960] bg-[#FAF6ED] p-2 rounded-xl border border-[#e2d5bd]/60">
-                  <span>Device ID: <strong className="text-[#0B3528] font-mono">{currentDevice.deviceId.slice(0, 12)}…</strong></span>
-                  <span>Cloud Sync: <strong className="text-[#167946]">Authorized</strong></span>
                   <span>First registered: <strong className="text-[#0B3528]">{new Date(currentDevice.firstRegisteredAt).toLocaleDateString('en-IN')}</strong></span>
+                  <span>Last seen: <strong className="text-[#167946]">Active now</strong></span>
                   <span>Last login: <strong className="text-[#0B3528]">{new Date(currentDevice.lastLoginAt).toLocaleString('en-IN')}</strong></span>
+                  <span>Last logout: <strong className="text-[#0B3528]">{currentDevice.lastLogoutAt ? new Date(currentDevice.lastLogoutAt).toLocaleString('en-IN') : '—'}</strong></span>
                 </div>
+                {(() => {
+                  const devEvents = events.filter((e) => e.deviceId === currentDevice.deviceId);
+                  const isExp = Boolean(expandedHistoryByDevice[currentDevice.deviceId]);
+                  return (
+                    <div className="mt-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedHistoryByDevice((prev) => ({
+                            ...prev,
+                            [currentDevice.deviceId]: !prev[currentDevice.deviceId],
+                          }))
+                        }
+                        className="text-[10.5px] font-bold text-[#0F5B44] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <History className="w-3 h-3" />
+                        <span>
+                          {isExp ? 'Hide' : 'View'} Activity History ({devEvents.length})
+                        </span>
+                      </button>
+                      {isExp && (
+                        <div className="mt-1.5 space-y-1 pl-2 border-l-2 border-[#e2d5bd]">
+                          {devEvents.length === 0 ? (
+                            <p className="text-[10px] text-[#556960]">No activity events recorded yet.</p>
+                          ) : (
+                            devEvents.slice(0, 10).map((evt) => (
+                              <div key={evt.id} className="text-[10px] text-[#455a51] flex items-center justify-between gap-2">
+                                <span className="font-semibold text-[#0B3528]">{formatEventLabel(evt.eventType)}</span>
+                                <span className="text-[#556960] shrink-0">{new Date(evt.eventTimestamp).toLocaleString('en-IN')}</span>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -884,6 +945,47 @@ export const ConnectedDevicesSubScreen: React.FC<{
                         {dev.os} • {dev.browser} • {formatRelativeActive(dev.lastActiveAt)} (
                         {new Date(dev.lastActiveAt).toLocaleString('en-IN')})
                       </p>
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 mt-1 text-[10px] text-[#556960] bg-white/80 p-1.5 rounded-lg border border-[#e2d5bd]/60">
+                        <span>First registered: <strong className="text-[#0B3528]">{new Date(dev.firstRegisteredAt).toLocaleDateString('en-IN')}</strong></span>
+                        <span>Last login: <strong className="text-[#0B3528]">{new Date(dev.lastLoginAt).toLocaleString('en-IN')}</strong></span>
+                        <span>Last logout: <strong className="text-[#0B3528]">{dev.lastLogoutAt ? new Date(dev.lastLogoutAt).toLocaleString('en-IN') : '—'}</strong></span>
+                        <span>Status: <strong className="text-[#0B3528] capitalize">{dev.sessionStatus}</strong></span>
+                      </div>
+                      {(() => {
+                        const devEvents = events.filter((e) => e.deviceId === dev.deviceId);
+                        const isExp = Boolean(expandedHistoryByDevice[dev.deviceId]);
+                        return (
+                          <div className="mt-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedHistoryByDevice((prev) => ({
+                                  ...prev,
+                                  [dev.deviceId]: !prev[dev.deviceId],
+                                }))
+                              }
+                              className="text-[10px] font-bold text-[#0F5B44] inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <History className="w-3 h-3" />
+                              <span>{isExp ? 'Hide' : 'View'} Activity History ({devEvents.length})</span>
+                            </button>
+                            {isExp && (
+                              <div className="mt-1 space-y-1 pl-2 border-l-2 border-[#e2d5bd]">
+                                {devEvents.length === 0 ? (
+                                  <p className="text-[10px] text-[#556960]">No activity events recorded yet.</p>
+                                ) : (
+                                  devEvents.slice(0, 10).map((evt) => (
+                                    <div key={evt.id} className="text-[10px] text-[#455a51] flex items-center justify-between gap-2">
+                                      <span className="font-semibold text-[#0B3528]">{formatEventLabel(evt.eventType)}</span>
+                                      <span className="text-[#556960] shrink-0">{new Date(evt.eventTimestamp).toLocaleString('en-IN')}</span>
+                                    </div>
+                                  ))
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -911,7 +1013,7 @@ export const ConnectedDevicesSubScreen: React.FC<{
                     onClick={() => setPendingRevokeDevice(dev)}
                     className="ml-auto px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-700 cursor-pointer"
                   >
-                    Sign Out Device
+                    Remove Device
                   </button>
                 </div>
               </div>

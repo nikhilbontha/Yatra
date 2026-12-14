@@ -70,6 +70,7 @@ import {
 } from '@/lib/trip-archive';
 import { MediaMigrationPanel } from './MediaMigrationPanel';
 import { TripArchiverPanel } from './TripArchiverPanel';
+import { getSupabaseClient } from '@/lib/supabase';
 
 export interface PendingQueueItemDetail {
   id: string;
@@ -261,6 +262,7 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
       legacyMedia: { count: number; bytes: number };
     };
   } | null>(null);
+  const [supabaseStatusError, setSupabaseStatusError] = useState<string | null>(null);
   const [driveConnected, setDriveConnected] = useState(false);
   const [driveEmail, setDriveEmail] = useState<string | null>(null);
 
@@ -370,20 +372,109 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
 
       buildDriveAuthHeaders()
         .then((headers) =>
-          fetch(resolveDriveApiUrl('/api/supabase/storage-status'), { headers })
+          fetch(resolveDriveApiUrl('/api/supabase/storage-status'), {
+            headers,
+            credentials: headers.Authorization ? 'omit' : 'include',
+          })
         )
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
+        .then(async (res) => {
+          if (!res.ok) {
+            return { ok: false, error: `Unavailable (HTTP ${res.status})` };
+          }
+          return res.json();
+        })
+        .then(async (data) => {
           if (!active) return;
           if (data?.ok && data?.categories) {
+            setSupabaseStatusError(null);
             setSupabaseStorageStatus({
               totalRecords: Number(data.totalRecords || 0),
               totalBytes: Number(data.totalBytes || 0),
               categories: data.categories,
             });
+            return;
+          }
+          // Fallback: query Supabase directly from the authenticated client (avoids localhost HTTP 431 on oversized JWTs)
+          const sb = getSupabaseClient();
+          const uid = cloudUser?.id;
+          if (sb && uid) {
+            try {
+              const { data: trips, error: tripsErr } = await sb.from('trips').select('*').eq('user_id', uid);
+              if (!tripsErr && Array.isArray(trips)) {
+                const tripIds = trips.map((t: any) => t.id);
+                const jsonLen = (rows: any[] | null | undefined) =>
+                  rows && rows.length ? new TextEncoder().encode(JSON.stringify(rows)).length : 0;
+                let tripDataCount = trips.length;
+                let tripDataBytes = jsonLen(trips);
+                let notesCount = 0;
+                let notesBytes = 0;
+                let placesCount = 0;
+                let placesBytes = 0;
+                let docsCount = 0;
+                let docsBytes = 0;
+                if (tripIds.length > 0) {
+                  const [dRes, iRes, tRes, sRes, eRes, bRes, cRes, bkRes, nRes, pRes, docRes] = await Promise.all([
+                    sb.from('itinerary_days').select('*').in('trip_id', tripIds),
+                    sb.from('itinerary_items').select('*').in('trip_id', tripIds),
+                    sb.from('transport_legs').select('*').in('trip_id', tripIds),
+                    sb.from('accommodation_stays').select('*').in('trip_id', tripIds),
+                    sb.from('expenses').select('*').in('trip_id', tripIds),
+                    sb.from('budget_categories').select('*').in('trip_id', tripIds),
+                    sb.from('checklist_items').select('*').in('trip_id', tripIds),
+                    sb.from('bookings').select('*').in('trip_id', tripIds),
+                    sb.from('trip_notes').select('*').in('trip_id', tripIds),
+                    sb.from('places').select('*').in('trip_id', tripIds),
+                    sb.from('booking_documents').select('*').in('trip_id', tripIds),
+                  ]);
+                  for (const r of [dRes, iRes, tRes, sRes, eRes, bRes, cRes, bkRes]) {
+                    if (Array.isArray(r.data)) {
+                      tripDataCount += r.data.length;
+                      tripDataBytes += jsonLen(r.data);
+                    }
+                  }
+                  if (Array.isArray(nRes.data)) {
+                    notesCount = nRes.data.length;
+                    notesBytes = jsonLen(nRes.data);
+                  }
+                  if (Array.isArray(pRes.data)) {
+                    placesCount = pRes.data.length;
+                    placesBytes = jsonLen(pRes.data);
+                  }
+                  if (Array.isArray(docRes.data)) {
+                    docsCount = docRes.data.length;
+                    docsBytes = jsonLen(docRes.data);
+                  }
+                }
+                const totalRecords = tripDataCount + notesCount + placesCount + docsCount;
+                const totalBytes = tripDataBytes + notesBytes + placesBytes + docsBytes;
+                if (active) {
+                  setSupabaseStatusError(null);
+                  setSupabaseStorageStatus({
+                    totalRecords,
+                    totalBytes,
+                    categories: {
+                      tripData: { count: tripDataCount, bytes: tripDataBytes },
+                      documents: { count: docsCount, bytes: docsBytes },
+                      notes: { count: notesCount, bytes: notesBytes },
+                      places: { count: placesCount, bytes: placesBytes },
+                      archives: { count: 0, bytes: 0 },
+                      legacyMedia: { count: 0, bytes: 0 },
+                    },
+                  });
+                }
+                return;
+              }
+            } catch {
+              // Fall through to honest Unavailable error
+            }
+          }
+          if (active && data?.error) {
+            setSupabaseStatusError(String(data.error));
           }
         })
-        .catch(() => { });
+        .catch((err: any) => {
+          if (active) setSupabaseStatusError(err?.message || 'Unavailable');
+        });
     };
 
     refreshStorageAndDrive();
@@ -640,10 +731,14 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
         },
       ];
 
-  const syncedItemsCount = defaultDetails.reduce((acc, d) => acc + (d.synced || 0), 0);
+  const activeTripSyncedCount = defaultDetails.reduce((acc, d) => acc + (d.synced || 0), 0);
+  const syncedItemsCount =
+    cloudUser && supabaseStorageStatus && supabaseStorageStatus.totalRecords > 0
+      ? Math.max(activeTripSyncedCount, supabaseStorageStatus.totalRecords)
+      : activeTripSyncedCount;
   const actualPending = Math.max(pendingCount, pendingItems.length);
   const totalItemsDisplay = syncedItemsCount + actualPending + failedItems.length;
-  const completedPct =
+  const completedPctRaw =
     totalItemsDisplay > 0
       ? (() => {
         const raw = Math.min(100, Math.max(0, Number(((syncedItemsCount / totalItemsDisplay) * 100).toFixed(1))));
@@ -683,8 +778,9 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
   const sessionProgressPct = isSyncing
     ? effectiveSessionTotal > 0
       ? Math.min(99, Math.max(8, Math.round((succeededInSession / effectiveSessionTotal) * 100)))
-      : 45
-    : completedPct;
+      : Math.min(90, Math.max(15, 15 + Math.min(75, elapsedSec * 12)))
+    : completedPctRaw;
+  const completedPct = isSyncing ? Math.min(99, Math.round(sessionProgressPct)) : completedPctRaw;
 
   const etaSeconds =
     isSyncing && succeededInSession > 0 && actualPending > 0 && elapsedSec > 0
@@ -1169,7 +1265,9 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                           <span>Supabase (Database &amp; Storage)</span>
                         </span>
                         <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 font-black text-[#0B3528] text-[10px] tabular-nums shrink-0">
-                          {formatStorageBytes(supabaseMetrics.totalMeasuredBytes)} • {supabaseMetrics.totalRecords} records
+                          {supabaseStatusError && !supabaseStorageStatus
+                            ? supabaseStatusError
+                            : `${formatStorageBytes(supabaseMetrics.totalMeasuredBytes)} • ${supabaseMetrics.totalRecords} records`}
                         </span>
                       </div>
                       <div className="w-full h-2.5 bg-gray-200 rounded-full overflow-hidden flex">
@@ -1503,14 +1601,6 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                   })}
                 </div>
               </div>
-
-              {/* REDESIGNED TRIP ARCHIVER WORKSPACE */}
-              <TripArchiverPanel
-                activeTripId={tripId || ''}
-                archives={archives}
-                driveConnected={driveConnected}
-                onRefreshArchives={refreshArchives}
-              />
 
               {/* BOTTOM ROW: LAST COMPLETED SYNC + AUTO SYNC + AUTO TRIP BACKUP */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">

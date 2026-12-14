@@ -145,7 +145,28 @@ export function hydrateTripNoteFromCloud<T extends Partial<TripNote>>(note: T): 
   };
 }
 
+function isUsableUrl(url?: string): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('blob:')) return false;
+  return true;
+}
+
+export function hasActualMediaAttachment(note: TripNote): boolean {
+  const { meta } = parseMemoryMeta(note);
+  if (Array.isArray(note.photos) && note.photos.some((p) => isUsableUrl(p))) return true;
+  if (isUsableUrl(note.mediaDataUrl)) return true;
+  if (isUsableUrl(note.thumbnailUrl) || isUsableUrl(meta.thumbnailUrl)) return true;
+  if (isUsableUrl(note.originalMediaUrl) || isUsableUrl(meta.originalMediaUrl)) return true;
+  if (extractDriveFileId(note)) return true;
+  return false;
+}
+
 export function inferMediaType(note: TripNote): 'photo' | 'video' | 'story' {
+  const hasMedia = hasActualMediaAttachment(note);
+  if (!hasMedia) {
+    return 'story';
+  }
   if (note.mediaType) return note.mediaType;
   if (
     note.mediaDataUrl?.startsWith('data:video/') ||
@@ -154,17 +175,46 @@ export function inferMediaType(note: TripNote): 'photo' | 'video' | 'story' {
   ) {
     return 'video';
   }
-  if ((note.photos && note.photos.length > 0) || note.mediaDataUrl || note.thumbnailUrl) {
-    return 'photo';
-  }
-  return 'story';
+  return 'photo';
 }
 
-function isUsableUrl(url?: string): boolean {
-  if (!url) return false;
-  const trimmed = url.trim();
-  if (!trimmed || trimmed.startsWith('blob:')) return false;
-  return true;
+export interface MemoryCountsBreakdown {
+  total: number;
+  photos: number;
+  videos: number;
+  withMedia: number;
+  textOnly: number;
+  trashed: number;
+}
+
+export function computeMemoryStats(notes: TripNote[]): MemoryCountsBreakdown {
+  let total = 0;
+  let photos = 0;
+  let videos = 0;
+  let withMedia = 0;
+  let textOnly = 0;
+  let trashed = 0;
+
+  for (const n of notes) {
+    const { meta } = parseMemoryMeta(n);
+    if (n.localDeleted || meta.deletedAt) {
+      trashed++;
+      continue;
+    }
+    total++;
+    const kind = inferMediaType(n);
+    if (kind === 'photo') {
+      photos++;
+      withMedia++;
+    } else if (kind === 'video') {
+      videos++;
+      withMedia++;
+    } else {
+      textOnly++;
+    }
+  }
+
+  return { total, photos, videos, withMedia, textOnly, trashed };
 }
 
 export function extractDriveFileId(note: TripNote): string | null {

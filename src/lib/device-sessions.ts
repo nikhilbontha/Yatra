@@ -40,14 +40,28 @@ export interface CloudDeviceMetadataEntry {
   appVersion: string;
   isTrusted: boolean;
   firstRegisteredAt: string;
+  firstLoginAt?: string;
   lastLoginAt: string;
+  lastLogoutAt?: string;
   lastActiveAt: string;
+  currentStatus?: 'active' | 'inactive' | 'revoked';
   revokedAt?: string;
 }
 
 export async function syncDeviceToSupabaseMetadata(
   info: ClientDeviceInfo,
-  options?: { isLoginEvent?: boolean; force?: boolean; patch?: { deviceId: string; deviceName?: string; isTrusted?: boolean; revokedAt?: string; revokeOthersExcept?: string } }
+  options?: {
+    isLoginEvent?: boolean;
+    isLogoutEvent?: boolean;
+    force?: boolean;
+    patch?: {
+      deviceId: string;
+      deviceName?: string;
+      isTrusted?: boolean;
+      revokedAt?: string;
+      revokeOthersExcept?: string;
+    };
+  }
 ): Promise<CloudDeviceMetadataEntry[] | null> {
   if (typeof window === 'undefined') return null;
   try {
@@ -72,7 +86,7 @@ export async function syncDeviceToSupabaseMetadata(
       if (p.revokeOthersExcept) {
         nextList = nextList.map((d) =>
           d.deviceId !== p.revokeOthersExcept && !d.revokedAt
-            ? { ...d, revokedAt: now }
+            ? { ...d, revokedAt: now, currentStatus: 'revoked' as const }
             : d
         );
         changed = true;
@@ -84,7 +98,7 @@ export async function syncDeviceToSupabaseMetadata(
             ...d,
             ...(typeof p.deviceName === 'string' ? { deviceName: p.deviceName } : {}),
             ...(typeof p.isTrusted === 'boolean' ? { isTrusted: p.isTrusted } : {}),
-            ...(p.revokedAt ? { revokedAt: p.revokedAt } : {}),
+            ...(p.revokedAt ? { revokedAt: p.revokedAt, currentStatus: 'revoked' as const } : {}),
             lastActiveAt: now,
           };
         });
@@ -94,7 +108,15 @@ export async function syncDeviceToSupabaseMetadata(
       if (idx >= 0) {
         const cur = nextList[idx];
         const ageMs = Date.now() - new Date(cur.lastActiveAt || 0).getTime();
-        if (options?.force || options?.isLoginEvent || ageMs > 5 * 60 * 1000) {
+        if (options?.isLogoutEvent) {
+          nextList[idx] = {
+            ...cur,
+            lastLogoutAt: now,
+            lastActiveAt: now,
+            currentStatus: 'inactive',
+          };
+          changed = true;
+        } else if (options?.force || options?.isLoginEvent || ageMs > 5 * 60 * 1000) {
           nextList[idx] = {
             ...cur,
             deviceCategory: info.deviceCategory,
@@ -102,11 +124,14 @@ export async function syncDeviceToSupabaseMetadata(
             os: info.os,
             appVersion: info.appVersion,
             lastActiveAt: now,
+            firstLoginAt: cur.firstLoginAt || cur.lastLoginAt || now,
             lastLoginAt: options?.isLoginEvent ? now : cur.lastLoginAt || now,
+            currentStatus: 'active',
+            revokedAt: options?.isLoginEvent ? undefined : cur.revokedAt,
           };
           changed = true;
         }
-      } else {
+      } else if (!options?.isLogoutEvent) {
         nextList.unshift({
           deviceId: info.deviceId,
           userId: user.id,
@@ -117,8 +142,10 @@ export async function syncDeviceToSupabaseMetadata(
           appVersion: info.appVersion,
           isTrusted: false,
           firstRegisteredAt: now,
+          firstLoginAt: now,
           lastLoginAt: now,
           lastActiveAt: now,
+          currentStatus: 'active',
         });
         changed = true;
       }
@@ -142,7 +169,8 @@ let lastHeartbeatAt = 0;
 
 export async function registerDeviceHeartbeat(
   userId: string,
-  isLoginEvent = false
+  isLoginEvent = false,
+  sessionReference?: string
 ): Promise<void> {
   if (typeof window === 'undefined' || !userId) return;
   const now = Date.now();
@@ -160,13 +188,69 @@ export async function registerDeviceHeartbeat(
         headers,
         body: JSON.stringify({
           userId,
+          action: isLoginEvent ? 'login' : 'heartbeat',
           isLoginEvent,
+          sessionReference,
           ...info,
         }),
       });
     })(),
     syncDeviceToSupabaseMetadata(info, { isLoginEvent }),
   ]);
+}
+
+export async function recordDeviceLogin(
+  userId: string,
+  sessionReference?: string
+): Promise<void> {
+  return registerDeviceHeartbeat(userId, true, sessionReference);
+}
+
+export async function recordDeviceLogout(
+  userId: string,
+  sessionReference?: string
+): Promise<void> {
+  if (typeof window === 'undefined' || !userId) return;
+  lastHeartbeatKey = '';
+  lastHeartbeatAt = 0;
+  const info = detectClientDeviceInfo();
+  await Promise.allSettled([
+    (async () => {
+      const headers = await buildSessionAuthHeaders();
+      await fetch(getSessionsApiUrl(), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          userId,
+          action: 'logout',
+          sessionReference,
+          ...info,
+        }),
+      });
+    })(),
+    syncDeviceToSupabaseMetadata(info, { isLogoutEvent: true }),
+  ]);
+}
+
+export async function recordDeviceSessionExpired(
+  userId: string,
+  sessionReference?: string
+): Promise<void> {
+  if (typeof window === 'undefined' || !userId) return;
+  const info = detectClientDeviceInfo();
+  try {
+    const headers = await buildSessionAuthHeaders();
+    await fetch(getSessionsApiUrl(), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        userId,
+        action: 'session_expired',
+        sessionReference,
+        ...info,
+      }),
+    });
+  } catch {}
 }
 
 export interface ClientDeviceInfo {
@@ -183,7 +267,10 @@ export function getOrCreateInstallationDeviceId(): string {
   const key = 'nikdhara_device_id';
   let id = localStorage.getItem(key);
   if (!id) {
-    id = `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    id =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     localStorage.setItem(key, id);
   }
   return id;

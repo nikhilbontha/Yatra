@@ -43,6 +43,14 @@ import {
 } from '@/lib/auth';
 import { scopeStorageKey } from '@/lib/user-isolation';
 import { getDriveConnectionStatus, DriveConnectionStatus } from '@/lib/gdrive-vault';
+import {
+  DEFAULT_NOTIFICATION_PREFS,
+  getNotificationDeliveryCapabilities,
+  loadNotificationPreferences,
+  NotificationPreferences,
+  requestBrowserNotificationPermission,
+  saveNotificationPreferences,
+} from '@/lib/notifications';
 import { subscribeSyncProgress, SyncProgressEvent } from '@/lib/sync';
 import {
   AccountSecuritySubScreen,
@@ -148,10 +156,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     return true;
   });
   const [language, setLanguage] = useState<SupportedLanguage>('en');
-  const notifPrefsKey = scopeStorageKey('nikdhara_notif_prefs', activeUserId);
-  const [notifTrips, setNotifTrips] = useState<boolean>(true);
-  const [notifSync, setNotifSync] = useState<boolean>(true);
-  const [notifCommunity, setNotifCommunity] = useState<boolean>(true);
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFS);
+  const [notifCaps, setNotifCaps] = useState(() => getNotificationDeliveryCapabilities());
   const [driveStatus, setDriveStatus] = useState<DriveConnectionStatus | null>(null);
   const [showSignOutConfirm, setShowSignOutConfirm] = useState<boolean>(false);
 
@@ -210,19 +216,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         setUserAvatar(storedAvatar || '/images/flow/user-avatar-hq.jpg');
         if (storedOffline !== null) setOfflineAccess(storedOffline === 'true');
         setLanguage(getSavedLanguage(activeUserId));
-        try {
-          const rawNotifs = localStorage.getItem(notifPrefsKey);
-          if (rawNotifs) {
-            const parsed = JSON.parse(rawNotifs) as Partial<{
-              trips: boolean;
-              sync: boolean;
-              community: boolean;
-            }>;
-            if (typeof parsed.trips === 'boolean') setNotifTrips(parsed.trips);
-            if (typeof parsed.sync === 'boolean') setNotifSync(parsed.sync);
-            if (typeof parsed.community === 'boolean') setNotifCommunity(parsed.community);
-          }
-        } catch {}
+        setNotifPrefs(loadNotificationPreferences(activeUserId));
+        setNotifCaps(getNotificationDeliveryCapabilities());
       }
     };
     loadProfileFromStorage();
@@ -1049,45 +1044,180 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               showToast={showToast}
             />
           ) : activeScreen === 'notifications' ? (
-            <div className="space-y-3 bg-[#FFFDF9] rounded-2xl border border-[#e2d5bd] p-4 text-xs">
-              <h3 className="text-sm font-black text-[#0B3528] font-serif">Notification Preferences</h3>
-              {[
-                { key: 'trips' as const, label: 'Trip & Itinerary Reminders', val: notifTrips, set: setNotifTrips },
-                { key: 'sync' as const, label: 'Cloud Sync & Backup Alerts', val: notifSync, set: setNotifSync },
-                { key: 'community' as const, label: 'Community & Group Updates', val: notifCommunity, set: setNotifCommunity },
-              ].map((item) => (
-                <div key={item.label} className="flex items-center justify-between py-1">
-                  <span className="font-bold text-[#0B3528]">{item.label}</span>
+            <div className="space-y-3 text-xs">
+              <div className="bg-[#FFFDF9] rounded-2xl border border-[#e2d5bd] p-4 space-y-2.5">
+                <h3 className="text-sm font-black text-[#0B3528] font-serif">Notification Categories</h3>
+                {(
+                  [
+                    { key: 'tripReminders', label: 'Trip Departure Reminders' },
+                    { key: 'itineraryReminders', label: 'Itinerary & Day Activity Reminders' },
+                    { key: 'transportReminders', label: 'Train & Transport Reminders' },
+                    { key: 'bookingAlerts', label: 'Booking & Accommodation Updates' },
+                    { key: 'syncAlerts', label: 'Cloud Sync & Backup Alerts' },
+                    { key: 'groupAlerts', label: 'Group Invitations & Activity' },
+                    { key: 'memoriesAlerts', label: 'Memories Sharing & Comments' },
+                    { key: 'securityAlerts', label: 'Security & Account Alerts' },
+                  ] as const
+                ).map((item) => {
+                  const val = notifPrefs[item.key];
+                  return (
+                    <div key={item.key} className="flex items-center justify-between py-1">
+                      <span className="font-bold text-[#0B3528]">{item.label}</span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={val}
+                        aria-label={item.label}
+                        onClick={() => {
+                          const next = { ...notifPrefs, [item.key]: !val };
+                          setNotifPrefs(next);
+                          void saveNotificationPreferences(next, activeUserId);
+                          showToast('Notification preference updated');
+                        }}
+                        className={`w-10 h-5.5 rounded-full transition-colors cursor-pointer ${
+                          val ? 'bg-[#167946]' : 'bg-gray-300'
+                        }`}
+                      >
+                        <span
+                          className={`block w-4.5 h-4.5 rounded-full bg-white shadow-sm transform transition-transform ${
+                            val ? 'translate-x-5' : 'translate-x-0.5'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="bg-[#FFFDF9] rounded-2xl border border-[#e2d5bd] p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-black text-[#0B3528] font-serif">Quiet Hours</h4>
+                    <p className="text-[11px] text-[#556960]">Pause non-critical alerts during rest hours</p>
+                  </div>
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={item.val}
-                    aria-label={item.label}
+                    aria-checked={notifPrefs.quietHoursEnabled}
+                    aria-label="Enable Quiet Hours"
                     onClick={() => {
-                      const nextVal = !item.val;
-                      item.set(nextVal);
-                      if (typeof window !== 'undefined') {
-                        const nextPrefs = {
-                          trips: item.key === 'trips' ? nextVal : notifTrips,
-                          sync: item.key === 'sync' ? nextVal : notifSync,
-                          community: item.key === 'community' ? nextVal : notifCommunity,
-                        };
-                        localStorage.setItem(notifPrefsKey, JSON.stringify(nextPrefs));
-                      }
-                      showToast('Notification preference updated');
+                      const next = { ...notifPrefs, quietHoursEnabled: !notifPrefs.quietHoursEnabled };
+                      setNotifPrefs(next);
+                      void saveNotificationPreferences(next, activeUserId);
+                      showToast('Quiet hours updated');
                     }}
                     className={`w-10 h-5.5 rounded-full transition-colors cursor-pointer ${
-                      item.val ? 'bg-[#167946]' : 'bg-gray-300'
+                      notifPrefs.quietHoursEnabled ? 'bg-[#167946]' : 'bg-gray-300'
                     }`}
                   >
                     <span
                       className={`block w-4.5 h-4.5 rounded-full bg-white shadow-sm transform transition-transform ${
-                        item.val ? 'translate-x-5' : 'translate-x-0.5'
+                        notifPrefs.quietHoursEnabled ? 'translate-x-5' : 'translate-x-0.5'
                       }`}
                     />
                   </button>
                 </div>
-              ))}
+                {notifPrefs.quietHoursEnabled && (
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <label className="block">
+                      <span className="text-[10px] font-bold text-[#556960]">From</span>
+                      <input
+                        type="time"
+                        value={notifPrefs.quietStart}
+                        onChange={(e) => {
+                          const next = { ...notifPrefs, quietStart: e.target.value };
+                          setNotifPrefs(next);
+                          void saveNotificationPreferences(next, activeUserId);
+                        }}
+                        className="mt-0.5 w-full rounded-xl border border-[#e2d5bd] bg-white px-2.5 py-1.5 text-xs font-bold text-[#0B3528]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] font-bold text-[#556960]">To</span>
+                      <input
+                        type="time"
+                        value={notifPrefs.quietEnd}
+                        onChange={(e) => {
+                          const next = { ...notifPrefs, quietEnd: e.target.value };
+                          setNotifPrefs(next);
+                          void saveNotificationPreferences(next, activeUserId);
+                        }}
+                        className="mt-0.5 w-full rounded-xl border border-[#e2d5bd] bg-white px-2.5 py-1.5 text-xs font-bold text-[#0B3528]"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-[#FFFDF9] rounded-2xl border border-[#e2d5bd] p-4 space-y-2.5">
+                <h4 className="text-sm font-black text-[#0B3528] font-serif">Delivery Channels</h4>
+                <div className="flex items-center justify-between py-1">
+                  <span className="font-bold text-[#0B3528]">In-App Notification Center</span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-[#167946] font-bold text-[10px] border border-emerald-200">
+                    Active
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-1 gap-2">
+                  <div>
+                    <p className="font-bold text-[#0B3528]">Browser / Local Alerts</p>
+                    <p className="text-[10px] text-[#556960] capitalize">
+                      Permission: {notifCaps.browserLocalPermission}
+                    </p>
+                  </div>
+                  {notifCaps.browserLocalPermission === 'granted' ? (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={notifPrefs.localEnabled}
+                      aria-label="Enable Browser Alerts"
+                      onClick={() => {
+                        const next = { ...notifPrefs, localEnabled: !notifPrefs.localEnabled };
+                        setNotifPrefs(next);
+                        void saveNotificationPreferences(next, activeUserId);
+                      }}
+                      className={`w-10 h-5.5 rounded-full transition-colors cursor-pointer ${
+                        notifPrefs.localEnabled ? 'bg-[#167946]' : 'bg-gray-300'
+                      }`}
+                    >
+                      <span
+                        className={`block w-4.5 h-4.5 rounded-full bg-white shadow-sm transform transition-transform ${
+                          notifPrefs.localEnabled ? 'translate-x-5' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                  ) : notifCaps.browserLocalPermission === 'default' ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const perm = await requestBrowserNotificationPermission();
+                        setNotifCaps(getNotificationDeliveryCapabilities());
+                        if (perm === 'granted') {
+                          const next = { ...notifPrefs, localEnabled: true };
+                          setNotifPrefs(next);
+                          void saveNotificationPreferences(next, activeUserId);
+                          showToast('Browser notifications enabled');
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-xl bg-[#0B3528] text-white text-[10px] font-bold cursor-pointer"
+                    >
+                      Allow Alerts
+                    </button>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 font-bold text-[10px]">
+                      {notifCaps.browserLocalPermission}
+                    </span>
+                  )}
+                </div>
+                <div className="pt-1 border-t border-[#efe5d1] flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-[#0B3528]">Remote Push Notifications</p>
+                    <p className="text-[10px] text-[#556960]">{notifCaps.remotePushStatusReason}</p>
+                  </div>
+                  <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[10px]">
+                    Not configured
+                  </span>
+                </div>
+              </div>
             </div>
           ) : activeScreen === 'help' ? (
             <SupportWorkflowSection

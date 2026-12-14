@@ -23,6 +23,7 @@ import { Trip, TripNote } from '@/types/trip';
 import { getCanonicalDestinations } from '@/lib/destination-classification';
 import { getEffectiveDestinationImageUrl } from '@/lib/destination-image-engine';
 import { db } from '@/lib/db';
+import { computeMemoryStats, MemoryCountsBreakdown } from '@/lib/memories-helpers';
 import { loadUserDestinationMarks } from './ExploreIndiaView';
 
 export interface TravelLifeViewProps {
@@ -42,21 +43,28 @@ export const TravelLifeView: React.FC<TravelLifeViewProps> = ({
     visitedIds: [],
     wishlistIds: [],
   });
-  const [dbNotesCount, setDbNotesCount] = useState<number>(notes.length);
+  const [memoryStats, setMemoryStats] = useState<MemoryCountsBreakdown>(() => computeMemoryStats(notes));
+  const dbNotesCount = memoryStats.total;
   const [showAllTimeline, setShowAllTimeline] = useState(false);
   const [showAllAchievements, setShowAllAchievements] = useState(false);
 
   useEffect(() => {
     setMarks(loadUserDestinationMarks());
     if (notes.length > 0) {
-      setDbNotesCount(notes.length);
+      setMemoryStats(computeMemoryStats(notes));
     } else {
+      const allowedTripIds = new Set(trips.map((t) => t.id));
       db.notes
-        .count()
-        .then((cnt: number) => setDbNotesCount(cnt))
+        .toArray()
+        .then((all: TripNote[]) => {
+          const scoped = allowedTripIds.size > 0
+            ? all.filter((n) => n.tripId && allowedTripIds.has(n.tripId))
+            : [];
+          setMemoryStats(computeMemoryStats(scoped));
+        })
         .catch(() => {});
     }
-  }, [notes.length]);
+  }, [notes, trips]);
 
   const canonicalDestinations = useMemo(() => getCanonicalDestinations(), []);
 
@@ -191,7 +199,7 @@ export const TravelLifeView: React.FC<TravelLifeViewProps> = ({
           { label: 'Completed Trips', val: completedTrips.length, icon: Flag },
           { label: 'Visited Places', val: marks.visitedIds.length, icon: MapPin },
           { label: 'States Explored', val: visitedStates.length, icon: MapIcon },
-          { label: 'Saved Memories', val: dbNotesCount, icon: ImageIcon },
+          { label: 'Saved Memories', val: `${dbNotesCount} (${memoryStats.photos}📷 ${memoryStats.videos}🎬 ${memoryStats.textOnly}📝)`, icon: ImageIcon },
           { label: 'Planned Budget', val: `₹${totalBudget.toLocaleString('en-IN')}`, icon: IndianRupee },
         ].map((st) => {
           const Icon = st.icon;

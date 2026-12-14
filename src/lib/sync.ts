@@ -1268,6 +1268,13 @@ export async function safeInitialCloudImport(
 
 // Concurrency guard to coalesce overlapping sync runs onto the active promise
 let activeCloudSyncPromise: Promise<SyncResult> | null = null;
+let lastFreshUserFetch: { userId: string; fetchedAt: number; user: any } | null = null;
+const hydratedInactiveTrips = new Set<string>();
+
+export function clearSyncMemoryCaches(): void {
+  lastFreshUserFetch = null;
+  hydratedInactiveTrips.clear();
+}
 
 /**
  * Execute comprehensive two-way synchronization between local IndexedDB and private Supabase cloud.
@@ -1385,13 +1392,18 @@ async function runSyncWithCloudInternal(tripId: string, forceImmediate: boolean 
       };
     }
 
-    // Fetch fresh user_metadata from Supabase Auth server so cross-device updates
-    // (trip statuses, covers, profile, deleted-trip tombstones) are always seen immediately
+    // Fetch fresh user_metadata from Supabase Auth server (deduplicated within 15s to avoid duplicate /auth/v1/user calls)
     let user = sessionUser;
     try {
-      if (typeof client.auth?.getUser === 'function') {
+      const nowMs = Date.now();
+      if (lastFreshUserFetch && lastFreshUserFetch.userId === sessionUser.id && nowMs - lastFreshUserFetch.fetchedAt < 15_000) {
+        user = lastFreshUserFetch.user;
+      } else if (typeof client.auth?.getUser === 'function') {
         const { data: freshData } = await client.auth.getUser();
-        if (freshData?.user) user = freshData.user;
+        if (freshData?.user) {
+          user = freshData.user;
+          lastFreshUserFetch = { userId: sessionUser.id, fetchedAt: nowMs, user: freshData.user };
+        }
       }
     } catch { }
 
@@ -2352,11 +2364,14 @@ async function syncUserMetadataAndAllTripsWithCloud(
   let count = 0;
   const meta = user.user_metadata || {};
 
-  // 1. Merge deleted-trip tombstones between localStorage and Supabase user_metadata
+  // 1. Merge deleted-trip tombstones between user-scoped localStorage and Supabase user_metadata
   const localDeleted = new Set<string>();
+  const scopedDeletedKey = scopeStorageKey('yatra_deleted_trip_ids', user.id);
   if (typeof window !== 'undefined') {
     try {
-      const raw = localStorage.getItem('yatra_deleted_trip_ids');
+      const rawScoped = localStorage.getItem(scopedDeletedKey);
+      const rawLegacy = rawScoped ? null : localStorage.getItem('yatra_deleted_trip_ids');
+      const raw = rawScoped || rawLegacy;
       if (raw) {
         const arr = JSON.parse(raw);
         if (Array.isArray(arr)) arr.forEach((id) => typeof id === 'string' && localDeleted.add(id));
@@ -2371,7 +2386,7 @@ async function syncUserMetadataAndAllTripsWithCloud(
   }
   if (typeof window !== 'undefined' && mergedDeleted.size > 0) {
     try {
-      localStorage.setItem('yatra_deleted_trip_ids', JSON.stringify(Array.from(mergedDeleted)));
+      localStorage.setItem(scopedDeletedKey, JSON.stringify(Array.from(mergedDeleted)));
     } catch { }
   }
 
@@ -2580,7 +2595,11 @@ async function syncUserMetadataAndAllTripsWithCloud(
       const rTs = new Date(mapped.updatedAt).getTime();
       const lTs = new Date(localTrip.updatedAt || localTrip.createdAt).getTime();
       if (rTs > lTs) {
-        await db.trips.put({ ...localTrip, ...mapped });
+        await db.trips.put({ ...localTrip, ...mapped, userId: user.id });
+        count++;
+      } else if (localTrip.userId !== user.id) {
+        // Cloud confirms user.id owns this canonical trip ID: reclaim local seed/offline record for this user
+        await db.trips.update(localTrip.id, { userId: user.id });
         count++;
       }
     }
@@ -2600,7 +2619,7 @@ async function syncUserMetadataAndAllTripsWithCloud(
     count += payloads.length;
   }
 
-  // 5. Pull missing child records for other trips (activeTripId is synced by syncWithCloud)
+  // 5. Hydrate missing child records for other trips in background in parallel (never block initial trip list!)
   const childTables: Array<{ pg: string; dexie: any }> = [
     { pg: 'itinerary_days', dexie: db.itineraryDays },
     { pg: 'itinerary_items', dexie: db.itineraryItems },
@@ -2613,30 +2632,43 @@ async function syncUserMetadataAndAllTripsWithCloud(
     { pg: 'trip_notes', dexie: db.notes },
   ];
 
-  for (const cid of cloudTripIds) {
-    if (cid === activeTripId) continue;
-    for (const tbl of childTables) {
-      const localCount = await tbl.dexie.where('tripId').equals(cid).count().catch(() => 0);
-      if (localCount > 0) continue;
-      const q = client.from(tbl.pg).select('*');
-      if (typeof q?.eq !== 'function') continue;
-      const { data: rows } = await q.eq('trip_id', cid);
-      if (Array.isArray(rows) && rows.length > 0) {
-        for (const row of rows) {
-          const baseRow = {
-            ...row,
-            tripId: row.trip_id || cid,
-            dayId: row.day_id || undefined,
-            createdAt: row.created_at || new Date().toISOString(),
-            updatedAt: row.updated_at || new Date().toISOString(),
-          };
-          const finalRow =
-            tbl.pg === 'trip_notes' ? hydrateTripNoteFromCloud(baseRow) : baseRow;
-          await tbl.dexie.put(finalRow).catch(() => { });
-        }
-        count += rows.length;
-      }
-    }
+  const tripsToHydrate = Array.from(cloudTripIds).filter(
+    (cid) => cid !== activeTripId && !hydratedInactiveTrips.has(`${user.id}:${cid}`)
+  );
+
+  if (tripsToHydrate.length > 0) {
+    void Promise.all(
+      tripsToHydrate.map(async (cid) => {
+        hydratedInactiveTrips.add(`${user.id}:${cid}`);
+        await Promise.all(
+          childTables.map(async (tbl) => {
+            try {
+              const localCount = await tbl.dexie.where('tripId').equals(cid).count().catch(() => 0);
+              if (localCount > 0) return;
+              const q = client.from(tbl.pg).select('*');
+              if (typeof q?.eq !== 'function') return;
+              const { data: rows } = await q.eq('trip_id', cid);
+              if (Array.isArray(rows) && rows.length > 0) {
+                for (const row of rows) {
+                  const baseRow = {
+                    ...row,
+                    tripId: row.trip_id || cid,
+                    dayId: row.day_id || undefined,
+                    createdAt: row.created_at || new Date().toISOString(),
+                    updatedAt: row.updated_at || new Date().toISOString(),
+                  };
+                  const finalRow =
+                    tbl.pg === 'trip_notes' ? hydrateTripNoteFromCloud(baseRow) : baseRow;
+                  await tbl.dexie.put(finalRow).catch(() => { });
+                }
+              }
+            } catch {
+              // Ignore isolated background hydration errors
+            }
+          })
+        );
+      })
+    ).catch(() => { });
   }
 
   return count;

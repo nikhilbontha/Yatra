@@ -34,6 +34,9 @@ export type DeviceCategory =
 
 export type SecurityEventType =
   | 'login'
+  | 'login_success'
+  | 'logout_success'
+  | 'session_expired'
   | 'device_registered'
   | 'device_renamed'
   | 'trusted_updated'
@@ -48,11 +51,16 @@ export interface DeviceSessionRecord {
   deviceCategory: DeviceCategory;
   browser: string;
   os: string;
+  platform?: string;
   appVersion?: string;
   isTrusted: boolean;
   firstRegisteredAt: string;
+  firstLoginAt?: string;
   lastLoginAt: string;
+  lastLogoutAt?: string;
   lastActiveAt: string;
+  currentStatus?: 'active' | 'inactive' | 'revoked';
+  activeSessionCount?: number;
   createdAt: string;
   revokedAt?: string;
 }
@@ -64,6 +72,7 @@ export interface SecurityEventRecord {
   deviceName: string;
   eventType: SecurityEventType;
   eventTimestamp: string;
+  sessionReference?: string;
   status: 'success' | 'revoked' | 'alert';
 }
 
@@ -133,7 +142,7 @@ export async function GET(req: NextRequest) {
             .select('*')
             .eq('user_id', auth.userId)
             .order('event_timestamp', { ascending: false })
-            .limit(25);
+            .limit(50);
 
           const currentRow = rows.find((r) => r.device_id === currentDeviceId);
           const currentRevoked = Boolean(currentRow?.revoked_at);
@@ -143,7 +152,13 @@ export async function GET(req: NextRequest) {
             .map((r) => {
               const diffMs = nowMs - new Date(r.last_active_at).getTime();
               const isCurrent = Boolean(currentDeviceId && r.device_id === currentDeviceId);
-              const sessionStatus = isCurrent || diffMs < 15 * 60 * 1000 ? 'active' : 'inactive';
+              const explicitStatus = r.current_status as 'active' | 'inactive' | 'revoked' | undefined;
+              const sessionStatus =
+                explicitStatus === 'inactive' && !isCurrent
+                  ? 'inactive'
+                  : isCurrent || explicitStatus === 'active' || diffMs < 15 * 60 * 1000
+                    ? 'active'
+                    : 'inactive';
               return {
                 deviceId: r.device_id,
                 userId: r.user_id,
@@ -151,11 +166,16 @@ export async function GET(req: NextRequest) {
                 deviceCategory: r.device_category || 'Web Browser',
                 browser: r.browser,
                 os: r.os,
+                platform: r.platform || r.device_category || 'Web Browser',
                 appVersion: r.app_version || 'Web 2.0',
                 isTrusted: Boolean(r.is_trusted),
                 firstRegisteredAt: r.first_registered_at,
+                firstLoginAt: r.first_login_at || r.last_login_at || r.first_registered_at,
                 lastLoginAt: r.last_login_at,
+                lastLogoutAt: r.last_logout_at || undefined,
                 lastActiveAt: r.last_active_at,
+                currentStatus: sessionStatus,
+                activeSessionCount: typeof r.active_session_count === 'number' ? r.active_session_count : sessionStatus === 'active' ? 1 : 0,
                 sessionStatus,
                 isCurrent,
               };
@@ -202,7 +222,12 @@ export async function GET(req: NextRequest) {
     .map((s) => {
       const diffMs = nowMs - new Date(s.lastActiveAt).getTime();
       const isCurrent = Boolean(currentDeviceId && s.deviceId === currentDeviceId);
-      const sessionStatus = isCurrent || diffMs < 15 * 60 * 1000 ? 'active' : 'inactive';
+      const sessionStatus =
+        s.currentStatus === 'inactive' && !isCurrent
+          ? 'inactive'
+          : isCurrent || s.currentStatus === 'active' || diffMs < 15 * 60 * 1000
+            ? 'active'
+            : 'inactive';
       return {
         deviceId: s.deviceId,
         userId: s.userId,
@@ -210,11 +235,16 @@ export async function GET(req: NextRequest) {
         deviceCategory: s.deviceCategory || 'Web Browser',
         browser: s.browser,
         os: s.os,
+        platform: s.platform || s.deviceCategory || 'Web Browser',
         appVersion: s.appVersion || 'Web 2.0',
         isTrusted: Boolean(s.isTrusted),
         firstRegisteredAt: s.firstRegisteredAt || s.createdAt,
+        firstLoginAt: s.firstLoginAt || s.lastLoginAt || s.createdAt,
         lastLoginAt: s.lastLoginAt || s.createdAt,
+        lastLogoutAt: s.lastLogoutAt,
         lastActiveAt: s.lastActiveAt,
+        currentStatus: sessionStatus,
+        activeSessionCount: typeof s.activeSessionCount === 'number' ? s.activeSessionCount : sessionStatus === 'active' ? 1 : 0,
         sessionStatus,
         isCurrent,
       };
@@ -222,7 +252,7 @@ export async function GET(req: NextRequest) {
 
   const userEvents = store.events
     .filter((e) => e.userId === userId)
-    .slice(0, 25);
+    .slice(0, 50);
 
   const summary = {
     totalDevices: activeSessions.length,
@@ -245,7 +275,11 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as Partial<DeviceSessionRecord> & { isLoginEvent?: boolean };
+    const body = (await req.json()) as Partial<DeviceSessionRecord> & {
+      isLoginEvent?: boolean;
+      action?: 'heartbeat' | 'login' | 'logout' | 'session_expired';
+      sessionReference?: string;
+    };
     const auth = await resolveAuthenticatedRequestUser(req);
     const userId = auth?.isVerifiedSupabase ? auth.userId : body.userId?.trim();
     const deviceId = body.deviceId?.trim();
@@ -253,6 +287,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'userId and deviceId are required' }, { status: 400 });
     }
 
+    const action = body.action || (body.isLoginEvent ? 'login' : 'heartbeat');
     const now = new Date().toISOString();
 
     if (auth?.isVerifiedSupabase && auth.accessToken) {
@@ -267,12 +302,51 @@ export async function POST(req: NextRequest) {
             .maybeSingle();
 
           if (!selErr) {
-            if (existing?.revoked_at) {
+            if (action === 'logout' || action === 'session_expired') {
+              if (existing) {
+                const prevCount = typeof existing.active_session_count === 'number' ? existing.active_session_count : 1;
+                const nextCount = Math.max(0, prevCount - 1);
+                const nextStatus = nextCount > 0 ? 'active' : 'inactive';
+                const { error: upErr } = await sb
+                  .from('user_device_sessions')
+                  .update({
+                    last_logout_at: action === 'logout' ? now : existing.last_logout_at,
+                    last_active_at: now,
+                    current_status: nextStatus,
+                    active_session_count: nextCount,
+                    updated_at: now,
+                  })
+                  .eq('user_id', auth.userId)
+                  .eq('device_id', deviceId);
+                if (upErr) {
+                  // Fallback if migration 012 columns not yet applied
+                  await sb
+                    .from('user_device_sessions')
+                    .update({ last_active_at: now, updated_at: now })
+                    .eq('user_id', auth.userId)
+                    .eq('device_id', deviceId);
+                }
+                await sb.from('user_security_events').insert({
+                  id: `evt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                  user_id: auth.userId,
+                  device_id: deviceId,
+                  device_name: existing.device_name,
+                  event_type: action === 'logout' ? 'logout_success' : 'session_expired',
+                  event_timestamp: now,
+                  status: action === 'logout' ? 'success' : 'alert',
+                });
+                return NextResponse.json({ ok: true, currentStatus: nextStatus, lastLogoutAt: now });
+              }
+              return NextResponse.json({ ok: true, currentStatus: 'inactive' });
+            }
+
+            if (existing?.revoked_at && action !== 'login') {
               return NextResponse.json(
                 { revoked: true, error: 'This device session has been revoked. Please sign in again.' },
                 { status: 401 }
               );
             }
+
             const isNewDevice = !existing;
             const cleanName = (
               existing?.device_name ||
@@ -280,36 +354,70 @@ export async function POST(req: NextRequest) {
               `${body.browser || 'Browser'} on ${body.os || 'Device'}`
             ).slice(0, 48);
 
-            const { error: upErr } = await sb.from('user_device_sessions').upsert(
+            const nextSessionCount =
+              action === 'login'
+                ? existing && existing.current_status === 'active'
+                  ? (existing.active_session_count || 1) + 1
+                  : 1
+                : existing?.active_session_count || 1;
+
+            const basePayload = {
+              user_id: auth.userId,
+              device_id: deviceId,
+              device_name: cleanName,
+              device_category: body.deviceCategory || existing?.device_category || 'Web Browser',
+              browser: body.browser || existing?.browser || 'Browser',
+              os: body.os || existing?.os || 'Unknown OS',
+              app_version: body.appVersion || existing?.app_version || 'Web 2.0',
+              is_trusted: existing ? Boolean(existing.is_trusted) : false,
+              first_registered_at: existing?.first_registered_at || now,
+              last_login_at: action === 'login' || !existing ? now : existing.last_login_at || now,
+              last_active_at: now,
+              revoked_at: action === 'login' ? null : existing?.revoked_at || null,
+              updated_at: now,
+            };
+
+            let { error: upErr } = await sb.from('user_device_sessions').upsert(
               {
-                user_id: auth.userId,
-                device_id: deviceId,
-                device_name: cleanName,
-                device_category: body.deviceCategory || existing?.device_category || 'Web Browser',
-                browser: body.browser || existing?.browser || 'Browser',
-                os: body.os || existing?.os || 'Unknown OS',
-                app_version: body.appVersion || existing?.app_version || 'Web 2.0',
-                is_trusted: existing ? Boolean(existing.is_trusted) : false,
-                first_registered_at: existing?.first_registered_at || now,
-                last_login_at: body.isLoginEvent || !existing ? now : existing.last_login_at || now,
-                last_active_at: now,
-                updated_at: now,
+                ...basePayload,
+                first_login_at: existing?.first_login_at || existing?.last_login_at || now,
+                current_status: 'active',
+                active_session_count: nextSessionCount,
+                platform: body.platform || body.deviceCategory || existing?.platform || 'Web Browser',
               },
               { onConflict: 'user_id,device_id' }
             );
+            if (upErr) {
+              // Fallback if migration 012 columns not yet applied
+              const retry = await sb.from('user_device_sessions').upsert(basePayload, {
+                onConflict: 'user_id,device_id',
+              });
+              upErr = retry.error;
+            }
             if (!upErr) {
-              if (isNewDevice || body.isLoginEvent) {
+              if (isNewDevice) {
                 await sb.from('user_security_events').insert({
                   id: `evt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
                   user_id: auth.userId,
                   device_id: deviceId,
                   device_name: cleanName,
-                  event_type: isNewDevice ? 'device_registered' : 'login',
+                  event_type: 'device_registered',
                   event_timestamp: now,
-                  status: isNewDevice ? 'alert' : 'success',
+                  status: 'alert',
                 });
               }
-              return NextResponse.json({ ok: true, isNewDevice, lastActiveAt: now });
+              if (isNewDevice || action === 'login') {
+                await sb.from('user_security_events').insert({
+                  id: `evt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                  user_id: auth.userId,
+                  device_id: deviceId,
+                  device_name: cleanName,
+                  event_type: 'login_success',
+                  event_timestamp: now,
+                  status: 'success',
+                });
+              }
+              return NextResponse.json({ ok: true, isNewDevice, lastActiveAt: now, currentStatus: 'active' });
             }
           }
         } catch {}
@@ -320,28 +428,68 @@ export async function POST(req: NextRequest) {
     const idx = store.sessions.findIndex((s) => s.userId === userId && s.deviceId === deviceId);
     let isNewDevice = false;
 
+    if (action === 'logout' || action === 'session_expired') {
+      if (idx >= 0) {
+        const cur = store.sessions[idx];
+        const prevCount = typeof cur.activeSessionCount === 'number' ? cur.activeSessionCount : 1;
+        const nextCount = Math.max(0, prevCount - 1);
+        const nextStatus = nextCount > 0 ? 'active' : 'inactive';
+        store.sessions[idx] = {
+          ...cur,
+          lastLogoutAt: action === 'logout' ? now : cur.lastLogoutAt,
+          lastActiveAt: now,
+          currentStatus: nextStatus,
+          activeSessionCount: nextCount,
+        };
+        appendEvent(store, {
+          userId,
+          deviceId,
+          deviceName: cur.deviceName,
+          eventType: action === 'logout' ? 'logout_success' : 'session_expired',
+          sessionReference: body.sessionReference,
+          status: action === 'logout' ? 'success' : 'alert',
+        });
+        writeStore(store);
+        return NextResponse.json({ ok: true, currentStatus: nextStatus, lastLogoutAt: now });
+      }
+      return NextResponse.json({ ok: true, currentStatus: 'inactive' });
+    }
+
     if (idx >= 0) {
-      if (store.sessions[idx].revokedAt) {
+      if (store.sessions[idx].revokedAt && action !== 'login') {
         return NextResponse.json(
           { revoked: true, error: 'This device session has been revoked. Please sign in again.' },
           { status: 401 }
         );
       }
+      const cur = store.sessions[idx];
+      const nextCount =
+        action === 'login'
+          ? cur.currentStatus === 'active'
+            ? (cur.activeSessionCount || 1) + 1
+            : 1
+          : cur.activeSessionCount || 1;
       store.sessions[idx] = {
-        ...store.sessions[idx],
-        deviceCategory: body.deviceCategory || store.sessions[idx].deviceCategory || 'Web Browser',
-        browser: body.browser || store.sessions[idx].browser,
-        os: body.os || store.sessions[idx].os,
-        appVersion: body.appVersion || store.sessions[idx].appVersion,
+        ...cur,
+        deviceCategory: body.deviceCategory || cur.deviceCategory || 'Web Browser',
+        browser: body.browser || cur.browser,
+        os: body.os || cur.os,
+        platform: body.platform || body.deviceCategory || cur.platform,
+        appVersion: body.appVersion || cur.appVersion,
+        firstLoginAt: cur.firstLoginAt || cur.lastLoginAt || now,
         lastActiveAt: now,
-        lastLoginAt: body.isLoginEvent ? now : store.sessions[idx].lastLoginAt || now,
+        lastLoginAt: action === 'login' ? now : cur.lastLoginAt || now,
+        currentStatus: 'active',
+        activeSessionCount: nextCount,
+        revokedAt: action === 'login' ? undefined : cur.revokedAt,
       };
-      if (body.isLoginEvent) {
+      if (action === 'login') {
         appendEvent(store, {
           userId,
           deviceId,
           deviceName: store.sessions[idx].deviceName,
-          eventType: 'login',
+          eventType: 'login_success',
+          sessionReference: body.sessionReference,
           status: 'success',
         });
       }
@@ -355,11 +503,15 @@ export async function POST(req: NextRequest) {
         deviceCategory: body.deviceCategory || 'Web Browser',
         browser: body.browser || 'Browser',
         os: body.os || 'Unknown OS',
+        platform: body.platform || body.deviceCategory || 'Web Browser',
         appVersion: body.appVersion || 'Web 2.0',
         isTrusted: false,
         firstRegisteredAt: now,
+        firstLoginAt: now,
         lastLoginAt: now,
         lastActiveAt: now,
+        currentStatus: 'active',
+        activeSessionCount: 1,
         createdAt: now,
       });
       appendEvent(store, {
@@ -367,12 +519,21 @@ export async function POST(req: NextRequest) {
         deviceId,
         deviceName: cleanName,
         eventType: 'device_registered',
+        sessionReference: body.sessionReference,
         status: 'alert',
+      });
+      appendEvent(store, {
+        userId,
+        deviceId,
+        deviceName: cleanName,
+        eventType: 'login_success',
+        sessionReference: body.sessionReference,
+        status: 'success',
       });
     }
 
     writeStore(store);
-    return NextResponse.json({ ok: true, isNewDevice, lastActiveAt: now });
+    return NextResponse.json({ ok: true, isNewDevice, lastActiveAt: now, currentStatus: 'active' });
   } catch {
     return NextResponse.json({ error: 'Invalid session payload' }, { status: 400 });
   }
