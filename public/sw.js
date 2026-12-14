@@ -3,7 +3,7 @@
 // Offline App Shell Caching with Strict Privacy Protection & Resilient Fallback
 // ==============================================================================
 
-const CACHE_NAME = 'yatra-shell-v3';
+const CACHE_NAME = 'yatra-shell-v4';
 
 // Core static assets required for the offline application shell
 const STATIC_ASSETS = [

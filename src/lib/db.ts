@@ -2629,9 +2629,10 @@ export async function createCustomTrip(params: CreateCustomTripParams): Promise<
     updatedAt: now,
   }));
 
+  const createUid = newTrip.userId || getActiveUserId();
   await db.transaction('rw', [db.trips, db.itineraryDays, db.places, db.meta, db.syncQueue], async () => {
-    // Deactivate previous active trips
-    const existing = await db.trips.toArray();
+    // Deactivate previous active trips for this user only
+    const existing = getTripsForUser(await db.trips.toArray(), createUid);
     for (const t of existing) {
       if (t.isActive) {
         await db.trips.update(t.id, { isActive: false, updatedAt: now });
@@ -2650,7 +2651,7 @@ export async function createCustomTrip(params: CreateCustomTripParams): Promise<
       });
     }
     await db.meta.put({
-      key: 'activeTripId',
+      key: scopeStorageKey('activeTripId', createUid),
       value: newTripId,
       updatedAt: now,
     });
@@ -2658,8 +2659,8 @@ export async function createCustomTrip(params: CreateCustomTripParams): Promise<
 
   if (typeof window !== 'undefined') {
     try {
-      localStorage.setItem('yatra_active_trip_id', newTripId);
-      localStorage.setItem('yatra_persisted_trip', JSON.stringify(newTrip));
+      localStorage.setItem(scopeStorageKey('yatra_active_trip_id', createUid), newTripId);
+      localStorage.setItem(scopeStorageKey('yatra_persisted_trip', createUid), JSON.stringify(newTrip));
     } catch { }
   }
 
@@ -2700,12 +2701,18 @@ export async function deleteCustomTrip(tripId: string): Promise<boolean> {
     await db.notes.where('tripId').equals(tripId).delete();
 
     // Check if active trip was deleted
-    const currentActive = await db.meta.get('activeTripId');
+    const delUid = getActiveUserId();
+    const activeMetaKey = scopeStorageKey('activeTripId', delUid);
+    const currentActive = await db.meta.get(activeMetaKey);
     if (currentActive?.value === tripId) {
-      await db.trips.update(CONFIRMED_TRIP_ID, { isActive: true, updatedAt: new Date().toISOString() });
+      const remaining = getTripsForUser(await db.trips.toArray(), delUid);
+      const fallbackTripId = remaining[0]?.id || (delUid === DEFAULT_USER_ID ? CONFIRMED_TRIP_ID : '');
+      if (fallbackTripId) {
+        await db.trips.update(fallbackTripId, { isActive: true, updatedAt: new Date().toISOString() }).catch(() => { });
+      }
       await db.meta.put({
-        key: 'activeTripId',
-        value: CONFIRMED_TRIP_ID,
+        key: activeMetaKey,
+        value: fallbackTripId,
         updatedAt: new Date().toISOString(),
       });
     }
@@ -2713,17 +2720,27 @@ export async function deleteCustomTrip(tripId: string): Promise<boolean> {
 
   if (typeof window !== 'undefined') {
     try {
-      const rawDel = localStorage.getItem('yatra_deleted_trip_ids');
+      const delUid = getActiveUserId();
+      const delKey = scopeStorageKey('yatra_deleted_trip_ids', delUid);
+      const rawDel = localStorage.getItem(delKey);
       const delArr: string[] = rawDel ? JSON.parse(rawDel) : [];
       if (!delArr.includes(tripId)) {
         delArr.push(tripId);
-        localStorage.setItem('yatra_deleted_trip_ids', JSON.stringify(delArr));
+        localStorage.setItem(delKey, JSON.stringify(delArr));
       }
-      const current = localStorage.getItem('yatra_active_trip_id');
+      const activeLsKey = scopeStorageKey('yatra_active_trip_id', delUid);
+      const persistedLsKey = scopeStorageKey('yatra_persisted_trip', delUid);
+      const current = localStorage.getItem(activeLsKey);
       if (current === tripId) {
-        localStorage.setItem('yatra_active_trip_id', CONFIRMED_TRIP_ID);
-        const jTrip = await db.trips.get(CONFIRMED_TRIP_ID);
-        if (jTrip) localStorage.setItem('yatra_persisted_trip', JSON.stringify(jTrip));
+        const remaining = getTripsForUser(await db.trips.toArray(), delUid);
+        const fallbackTrip = remaining[0] || (delUid === DEFAULT_USER_ID ? await db.trips.get(CONFIRMED_TRIP_ID) : undefined);
+        if (fallbackTrip) {
+          localStorage.setItem(activeLsKey, fallbackTrip.id);
+          localStorage.setItem(persistedLsKey, JSON.stringify(fallbackTrip));
+        } else {
+          localStorage.removeItem(activeLsKey);
+          localStorage.removeItem(persistedLsKey);
+        }
       }
     } catch { }
   }
@@ -2740,14 +2757,16 @@ export async function updateTripStatus(tripId: string, status: TripLifecycleStat
 
   if (typeof window !== 'undefined') {
     try {
-      const activeId = localStorage.getItem('yatra_active_trip_id');
+      const uid = updated.userId || getActiveUserId();
+      const activeId = localStorage.getItem(scopeStorageKey('yatra_active_trip_id', uid));
       if (activeId === tripId) {
-        localStorage.setItem('yatra_persisted_trip', JSON.stringify(updated));
+        localStorage.setItem(scopeStorageKey('yatra_persisted_trip', uid), JSON.stringify(updated));
       }
-      const rawStatuses = localStorage.getItem('yatra_trip_statuses');
+      const statusKey = scopeStorageKey('yatra_trip_statuses', uid);
+      const rawStatuses = localStorage.getItem(statusKey);
       const statusMap = rawStatuses ? JSON.parse(rawStatuses) : {};
       statusMap[tripId] = { status, updatedAt: now };
-      localStorage.setItem('yatra_trip_statuses', JSON.stringify(statusMap));
+      localStorage.setItem(statusKey, JSON.stringify(statusMap));
     } catch { }
   }
 
@@ -2767,14 +2786,16 @@ export async function updateCustomTripDetails(tripId: string, updates: Partial<T
 
   if (typeof window !== 'undefined') {
     try {
-      const activeId = localStorage.getItem('yatra_active_trip_id');
+      const uid = updated.userId || getActiveUserId();
+      const activeId = localStorage.getItem(scopeStorageKey('yatra_active_trip_id', uid));
       if (activeId === tripId) {
-        localStorage.setItem('yatra_persisted_trip', JSON.stringify(updated));
+        localStorage.setItem(scopeStorageKey('yatra_persisted_trip', uid), JSON.stringify(updated));
       }
-      const rawStatuses = localStorage.getItem('yatra_trip_statuses');
+      const statusKey = scopeStorageKey('yatra_trip_statuses', uid);
+      const rawStatuses = localStorage.getItem(statusKey);
       const statusMap = rawStatuses ? JSON.parse(rawStatuses) : {};
       statusMap[tripId] = { status, updatedAt: now };
-      localStorage.setItem('yatra_trip_statuses', JSON.stringify(statusMap));
+      localStorage.setItem(statusKey, JSON.stringify(statusMap));
     } catch { }
   }
 

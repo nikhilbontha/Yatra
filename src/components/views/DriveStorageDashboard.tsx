@@ -32,6 +32,7 @@ import {
   listDriveBackups,
   loadDriveBackupSettings,
   MigrationQueueItem,
+  openDriveOAuthUrl,
   packVersionedEncryptedVault,
   resolveDriveApiUrl,
   runIdempotentDriveMigration,
@@ -318,9 +319,16 @@ export function DriveStorageDashboard({ trip, notes }: DriveStorageDashboardProp
         setActionErr(`Google Drive OAuth error: ${res.error}`);
       }
     });
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        refreshAll();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
     return () => {
       authSub?.data?.subscription?.unsubscribe();
       unreg();
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, [refreshAll]);
 
@@ -401,16 +409,10 @@ export function DriveStorageDashboard({ trip, notes }: DriveStorageDashboardProp
     try {
       const res = await startDriveOAuthConnect({ switchAccount });
       if (res.authUrl) {
-        if (isCapacitorNative()) {
-          const nativeBridge = (window as unknown as {
-            NikdharaNativeDownloader?: { openExternalBrowser?: (u: string) => boolean };
-          })?.NikdharaNativeDownloader;
-          if (nativeBridge?.openExternalBrowser?.(res.authUrl)) {
-            setBackupMsg('Opening Google Sign-In in your browser. Complete authorization to return to NIKDHARA.');
-            return;
-          }
+        const { openedExternally } = openDriveOAuthUrl(res.authUrl);
+        if (openedExternally) {
+          setBackupMsg('Opening Google Sign-In in your browser. Complete authorization to return to NIKDHARA.');
         }
-        window.location.href = res.authUrl;
       } else {
         setActionErr(
           res.error ||

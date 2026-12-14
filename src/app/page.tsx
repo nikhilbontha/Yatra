@@ -70,6 +70,7 @@ import {
 import { generateUUID } from '@/lib/uuid';
 import { calculateBudget } from '@/lib/calculations';
 import { syncWithCloud, resolveConflict, CloudRowCounts } from '@/lib/sync';
+import { startRealtimeSync, stopRealtimeSync } from '@/lib/realtime';
 import { executeCleanDataReset, CLEAN_EMPTY_TRIP } from '@/lib/clean-reset';
 import { TAMIL_NADU_2026_TRIP } from '@/lib/tamil-nadu-2026-seed';
 import { JUNE_2026_TRIP } from '@/lib/june-2026-seed';
@@ -102,6 +103,7 @@ import { TripOverviewView } from '@/components/views/TripOverviewView';
 import { TripSwitcherView } from '@/components/views/TripSwitcherView';
 import { TripHistoryView, ManualTripCreationPayload } from '@/components/views/TripHistoryView';
 import { SyncInspectorModal } from '@/components/modals/SyncInspectorModal';
+import { createCompletedTripArchive } from '@/lib/trip-archive';
 import { SyncFailureModal } from '@/components/modals/SyncFailureModal';
 import { ConfirmModal, ConfirmModalProps } from '@/components/modals/ConfirmModal';
 import { AlertModal, AlertModalProps } from '@/components/modals/AlertModal';
@@ -455,6 +457,12 @@ export default function YatraApp() {
   const [syncMessage, setSyncMessage] = useState<string>('Operating locally in IndexedDB');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [cloudRowCounts, setCloudRowCounts] = useState<CloudRowCounts | null>(null);
+  const [pendingLogoutGuard, setPendingLogoutGuard] = useState<{
+    pendingCount: number;
+    failedCount: number;
+    syncing?: boolean;
+    error?: string;
+  } | null>(null);
 
   // Modal dialog states
   const [isTripSettingsOpen, setIsTripSettingsOpen] = useState(false);
@@ -668,6 +676,36 @@ export default function YatraApp() {
     }
   }, [cloudUser?.id, isOnline]);
 
+  useEffect(() => {
+    if (!cloudUser?.id || !isOnline) {
+      stopRealtimeSync();
+      return;
+    }
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const stop = startRealtimeSync({
+      client,
+      userId: cloudUser.id,
+      activeTripId: trip?.id || null,
+      onDataApplied: () => {
+        if (refreshTimer) clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(() => {
+          refreshLocalData(activeTripIdRef.current, true).catch(() => { });
+        }, 200);
+      },
+      onReconnectReconcile: () => {
+        handleCloudSyncRef.current?.(true).catch(() => { });
+      },
+    });
+
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      stop();
+    };
+  }, [cloudUser?.id, isOnline, trip?.id]);
+
   const cloudSyncDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const triggerImmediateCloudSync = () => {
     if (!cloudUserRef.current || !isOnlineRef.current) return;
@@ -702,7 +740,10 @@ export default function YatraApp() {
       const result = await syncWithCloud(targetTripId);
       setPendingSyncCount(result.pendingCount);
       if (result.tableDetails) setSyncTableDetails(result.tableDetails);
-      if (result.status === 'synced') {
+      if (result.status === 'syncing') {
+        setSyncStatus('syncing');
+        setSyncMessage(result.message || 'Synchronization already in progress...');
+      } else if (result.status === 'synced') {
         setSyncStatus('synced');
         setSyncMessage(result.message || 'Synced with private cloud');
         if (result.lastSyncedAt) setLastSyncedAt(result.lastSyncedAt);
@@ -1251,7 +1292,7 @@ export default function YatraApp() {
     await queueOfflineChange('trips', 'update', newTrip.id, newTrip);
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem('yatra_persisted_trip', JSON.stringify(newTrip));
+        localStorage.setItem(scopeStorageKey('yatra_persisted_trip'), JSON.stringify(newTrip));
       } catch { }
     }
     setTrip(newTrip);
@@ -2556,11 +2597,13 @@ export default function YatraApp() {
     }
   };
 
-  const handleCloudSignOut = async () => {
+  const executeSafeSignOut = async () => {
+    setPendingLogoutGuard(null);
+    stopRealtimeSync();
     await signOutUser();
     setCloudUser(null);
     setSyncStatus('signed_out');
-    setSyncMessage('Signed out. All saved trip data is safely preserved.');
+    setSyncMessage('Signed out. All saved trip data and pending offline changes are safely preserved.');
     setCloudRowCounts(null);
     setLastSyncedAt(null);
     if (typeof window !== 'undefined') {
@@ -2572,7 +2615,22 @@ export default function YatraApp() {
       const fallbackTripId = await getActiveTripId();
       await refreshLocalData(fallbackTripId, true);
     } catch { }
-    showToast('Signed out safely. Your saved trips & memories remain intact.');
+    showToast('Signed out safely. Your saved trips & offline queue remain intact.');
+  };
+
+  const handleCloudSignOut = async () => {
+    try {
+      const unsynced = await db.syncQueue.where('status').anyOf(['pending', 'failed']).toArray();
+      if (unsynced.length > 0) {
+        const failedCount = unsynced.filter((item) => item.status === 'failed').length;
+        setPendingLogoutGuard({
+          pendingCount: unsynced.length - failedCount,
+          failedCount,
+        });
+        return;
+      }
+    } catch { }
+    await executeSafeSignOut();
   };
 
   const handleResolveConflict = async (conflict: ConflictItem, choice: 'keep_local' | 'keep_cloud') => {
@@ -2751,6 +2809,21 @@ export default function YatraApp() {
               setAllTrips((prev) => prev.map((t) => (t.id === trip.id ? updated : t)));
               pushLocalChangeToServer(trip.id, 'trip', 'update', updated).catch(() => { });
               triggerImmediateCloudSync();
+              if (
+                newStatus === 'completed' &&
+                (typeof localStorage === 'undefined' ||
+                  localStorage.getItem('yatra_auto_trip_backup') !== 'false')
+              ) {
+                createCompletedTripArchive({ tripId: trip.id })
+                  .then((arch) => {
+                    if (arch.status === 'completed' || arch.status === 'partial') {
+                      showToast('Completed-trip ZIP archive saved to Google Drive!');
+                    } else if (arch.status === 'failed' && arch.lastError) {
+                      showToast(`Trip archive queued (${arch.lastError})`);
+                    }
+                  })
+                  .catch(() => {});
+              }
               showToast(
                 `Trip progress updated to ${newStatus === 'completed'
                   ? 'Completed (100%)'
@@ -3024,6 +3097,21 @@ export default function YatraApp() {
                       setAllTrips((prev) => prev.map((t) => (t.id === trip.id ? updated : t)));
                       pushLocalChangeToServer(trip.id, 'trip', 'update', updated).catch(() => { });
                       triggerImmediateCloudSync();
+                      if (
+                        newStatus === 'completed' &&
+                        (typeof localStorage === 'undefined' ||
+                          localStorage.getItem('yatra_auto_trip_backup') !== 'false')
+                      ) {
+                        createCompletedTripArchive({ tripId: trip.id })
+                          .then((arch) => {
+                            if (arch.status === 'completed' || arch.status === 'partial') {
+                              showToast('Completed-trip ZIP archive saved to Google Drive!');
+                            } else if (arch.status === 'failed' && arch.lastError) {
+                              showToast(`Trip archive queued (${arch.lastError})`);
+                            }
+                          })
+                          .catch(() => {});
+                      }
                       showToast(
                         `Trip progress updated to ${newStatus === 'completed'
                           ? 'Completed (100%)'
@@ -3381,6 +3469,9 @@ export default function YatraApp() {
         tableDetails={syncTableDetails}
         pendingItems={syncPendingItems}
         cloudUser={cloudUser}
+        tripId={trip.id}
+        tripTitle={trip.title}
+        onTripRestored={(restoredId) => handleSwitchTrip(restoredId)}
         onSyncNow={handleHeaderSync}
         onConnectCloud={handleSaveCloudSettings}
         onSignOutCloud={handleCloudSignOut}
@@ -3445,6 +3536,85 @@ export default function YatraApp() {
         }}
         onSignOut={handleCloudSignOut}
       />
+
+      {/* Safe Logout Guard when unsynced local changes exist */}
+      {pendingLogoutGuard && (
+        <div className="fixed inset-0 z-120 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white border border-[#E6E2D6] p-5 shadow-2xl space-y-3">
+            <h3 className="text-base font-black text-[#0B3528]">Unsynchronized Changes</h3>
+            <p className="text-xs text-gray-600 leading-relaxed">
+              You have{' '}
+              <span className="font-bold text-[#0B3528]">
+                {pendingLogoutGuard.pendingCount} pending
+              </span>
+              {pendingLogoutGuard.failedCount > 0 && (
+                <>
+                  {' '}and{' '}
+                  <span className="font-bold text-rose-700">
+                    {pendingLogoutGuard.failedCount} failed
+                  </span>
+                </>
+              )}{' '}
+              local change(s) not yet confirmed in Supabase.
+            </p>
+            {pendingLogoutGuard.error && (
+              <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-2">
+                {pendingLogoutGuard.error}
+              </p>
+            )}
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                disabled={pendingLogoutGuard.syncing || !isOnline}
+                onClick={async () => {
+                  setPendingLogoutGuard((prev) => (prev ? { ...prev, syncing: true, error: undefined } : prev));
+                  try {
+                    const res = await syncWithCloud(trip.id, true);
+                    const remaining = await db.syncQueue.where('status').anyOf(['pending', 'failed']).count();
+                    if (remaining === 0 && res.status !== 'failed') {
+                      await executeSafeSignOut();
+                    } else {
+                      setPendingLogoutGuard((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              syncing: false,
+                              pendingCount: remaining,
+                              error: res.error || 'Some changes could not sync yet.',
+                            }
+                          : prev
+                      );
+                    }
+                  } catch (err: any) {
+                    setPendingLogoutGuard((prev) =>
+                      prev ? { ...prev, syncing: false, error: err?.message || 'Sync failed.' } : prev
+                    );
+                  }
+                }}
+                className="w-full py-2.5 rounded-xl bg-[#0F5B44] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {pendingLogoutGuard.syncing ? 'Syncing Changes...' : isOnline ? 'Sync First & Sign Out' : 'Offline — Cannot Sync Now'}
+              </button>
+              <button
+                type="button"
+                disabled={pendingLogoutGuard.syncing}
+                onClick={() => executeSafeSignOut()}
+                className="w-full py-2.5 rounded-xl bg-amber-50 text-amber-900 border border-amber-200 text-xs font-bold cursor-pointer"
+              >
+                Sign Out &amp; Keep Local Data
+              </button>
+              <button
+                type="button"
+                disabled={pendingLogoutGuard.syncing}
+                onClick={() => setPendingLogoutGuard(null)}
+                className="w-full py-2 rounded-xl bg-gray-100 text-gray-700 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

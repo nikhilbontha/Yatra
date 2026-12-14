@@ -246,6 +246,7 @@ describe('Resurrection Prevention & User Requests 1-5 Verification', () => {
     const html = renderToStaticMarkup(
       React.createElement(SyncInspectorModal, {
         isOpen: true,
+        initialTab: 'queue',
         isSyncing: false,
         syncStatus: 'idle',
         syncMessage: 'Offline · Local Queue Active',
@@ -258,26 +259,33 @@ describe('Resurrection Prevention & User Requests 1-5 Verification', () => {
     );
 
     // Modal title & headers
-    expect(html).toContain('Cloud Sync Inspector');
-    expect(html).toContain('Pending Operations Queue');
+    expect(html).toContain('Sync, Backup &amp; Storage');
+    expect(html).toContain('Pending Operations');
 
-    // Human-readable titles & action badges
+    // Human-readable titles
     expect(html).toContain('Hyderabad / Secunderabad → Shirdi');
     expect(html).toContain('Shri Sai Baba Sansthan Trust Bhaktaniwas');
     expect(html).toContain('₹350 Lunch at Shirdi Bhavan');
-    expect(html).toContain('Delete');
-    expect(html).toContain('Added');
+    expect(html).toContain('NIKDHARA Cloud Account');
 
-    // Data Tables Breakdown
-    expect(html).toContain('Data Tables Breakdown');
-    expect(html).toContain('Device vs Cloud');
-    expect(html).toContain('Transport');
-    expect(html).toContain('Accommodations');
-    expect(html).toContain('Expenses');
-
-    // Multi-Device Cloud Sync login form
-    expect(html).toContain('Multi-Device Cloud Sync');
-    expect(html).toContain('Connect Account');
+    // Storage tab renders Cloud Storage Overview, Storage by Data Type & Offline Access
+    const storageHtml = renderToStaticMarkup(
+      React.createElement(SyncInspectorModal, {
+        isOpen: true,
+        initialTab: 'storage',
+        isSyncing: false,
+        syncStatus: 'idle',
+        syncMessage: 'Offline · Local Queue Active',
+        pendingCount: mockQueue.length,
+        pendingItems: mockQueue,
+        cloudUser: null,
+        onSyncNow: () => {},
+        onClose: () => {},
+      })
+    );
+    expect(storageHtml).toContain('Cloud Storage Overview');
+    expect(storageHtml).toContain('Storage by Data Type');
+    expect(storageHtml).toContain('Offline Access');
   });
 
   it('4. Tickets, Documents, and Transport are 3 clean distinct pages without cross-view clutter', () => {

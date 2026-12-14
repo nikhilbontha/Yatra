@@ -8,6 +8,7 @@ import {
 } from './db';
 import { isCapacitorNative } from './capacitor-native';
 import { safeParseJson } from './safe-json';
+import { DEFAULT_USER_ID, getActiveUserId, scopeStorageKey } from './user-isolation';
 
 export const DEFAULT_PC_SYNC_ORIGIN = 'http://192.168.31.76:3000';
 export const FALLBACK_PC_SYNC_ORIGINS = ['http://10.218.136.167:3000', 'http://10.64.80.167:3000', 'http://10.0.2.2:3000'];
@@ -74,6 +75,7 @@ function readLocalProfileFromStorage(): UserProfileSync | null {
  */
 export async function pushLocalProfileToServer(partial?: Partial<UserProfileSync>): Promise<void> {
   if (typeof window === 'undefined') return;
+  if (getActiveUserId() !== DEFAULT_USER_ID) return;
   try {
     const now = new Date().toISOString();
     const stored = readLocalProfileFromStorage() || {};
@@ -120,6 +122,7 @@ export async function pushLocalChangeToServer(
   itemOrId: any
 ): Promise<void> {
   if (typeof window === 'undefined') return;
+  if (getActiveUserId() !== DEFAULT_USER_ID) return;
   try {
     const safeItem =
       action !== 'delete' && entity === 'notes'
@@ -151,6 +154,7 @@ export async function pushLocalChangeToServer(
  */
 export async function pushFullLocalStateToServer(tripId: string): Promise<string | null> {
   if (typeof window === 'undefined') return null;
+  if (getActiveUserId() !== DEFAULT_USER_ID) return null;
   try {
     const full = await getFullTripData(tripId);
     const itineraryItems = await db.itineraryItems.where('tripId').equals(tripId).toArray();
@@ -202,6 +206,7 @@ export async function pullLocalServerUpdates(
   sinceTimestamp?: string | null
 ): Promise<LocalSyncPullResult> {
   if (typeof window === 'undefined') return { updated: false };
+  if (getActiveUserId() !== DEFAULT_USER_ID) return { updated: false };
   try {
     const queryPath = `/api/sync?tripId=${encodeURIComponent(tripId)}${sinceTimestamp ? `&since=${encodeURIComponent(sinceTimestamp)}` : ''}`;
     const baseUrl = getLocalSyncBaseUrl();
@@ -277,9 +282,10 @@ export async function pullLocalServerUpdates(
 
     // 0b. Apply deletedTripIds tombstones & merge allTrips summaries/records
     const deletedTripIdSet = new Set<string>(Array.isArray(json.deletedTripIds) ? json.deletedTripIds : []);
+    const scopedDeletedKey = scopeStorageKey('yatra_deleted_trip_ids');
     if (typeof window !== 'undefined') {
       try {
-        const localDel = localStorage.getItem('yatra_deleted_trip_ids');
+        const localDel = localStorage.getItem(scopedDeletedKey);
         if (localDel) {
           for (const id of JSON.parse(localDel)) deletedTripIdSet.add(id);
         }
@@ -290,7 +296,7 @@ export async function pullLocalServerUpdates(
     }
     if (typeof window !== 'undefined' && deletedTripIdSet.size > 0) {
       try {
-        localStorage.setItem('yatra_deleted_trip_ids', JSON.stringify(Array.from(deletedTripIdSet)));
+        localStorage.setItem(scopedDeletedKey, JSON.stringify(Array.from(deletedTripIdSet)));
       } catch {}
     }
 
@@ -334,7 +340,7 @@ export async function pullLocalServerUpdates(
         };
         await db.trips.put(mergedTrip);
         try {
-          localStorage.setItem('yatra_persisted_trip', JSON.stringify(mergedTrip));
+          localStorage.setItem(scopeStorageKey('yatra_persisted_trip'), JSON.stringify(mergedTrip));
         } catch { }
       }
     }
