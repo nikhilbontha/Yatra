@@ -76,6 +76,7 @@ import { DriveStorageDashboard } from './DriveStorageDashboard';
 import {
   downloadDriveBackupFile,
   getDriveConnectionStatus,
+  openDriveOAuthUrl,
   startDriveOAuthConnect,
   uploadBlobToNikdharaDrive,
 } from '@/lib/gdrive-vault';
@@ -1583,7 +1584,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                 try {
                   const res = await startDriveOAuthConnect();
                   if (res.authUrl) {
-                    window.location.href = res.authUrl;
+                    openDriveOAuthUrl(res.authUrl);
                     return;
                   }
                 } catch {

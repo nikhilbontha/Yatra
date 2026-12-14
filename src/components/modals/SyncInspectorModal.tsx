@@ -46,8 +46,11 @@ import { db } from '@/lib/db';
 import {
   buildDriveAuthHeaders,
   getDriveConnectionStatus,
+  openDriveOAuthUrl,
   resolveDriveApiUrl,
+  startDriveOAuthConnect,
 } from '@/lib/gdrive-vault';
+import { registerCapacitorDriveDeepLink } from '@/lib/capacitor-native';
 import { downloadBlobCrossPlatform } from '@/lib/budget-export';
 import {
   computePendingByCategory,
@@ -168,6 +171,8 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
   const [lastAttemptedSyncAt, setLastAttemptedSyncAt] = useState<string | null>(null);
   const [deviceId, setDeviceId] = useState<string>('unknown');
 
+  const [driveActionMsg, setDriveActionMsg] = useState<string | null>(null);
+
   useEffect(() => {
     const unsub = subscribeRealtimeStatus((s) => setRealtimeStatus(s));
     try {
@@ -181,6 +186,46 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
       .catch(() => { });
     return () => unsub();
   }, [isOpen, lastSyncedAt, syncStatus]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const refreshDriveStatus = () => {
+      getDriveConnectionStatus()
+        .then((status) => {
+          setDriveConnected(Boolean(status.connected));
+          setDriveEmail(status.email || null);
+          if (status.quota) {
+            const totalBytes = Number(status.quota.limit || 0);
+            const usedBytes = Number(status.quota.usage || 0);
+            setDriveQuota({
+              totalBytes,
+              usedBytes,
+              availableBytes: Math.max(0, totalBytes - usedBytes),
+              percentUsed: totalBytes > 0 ? Math.min(100, Math.round((usedBytes / totalBytes) * 100)) : 0,
+            });
+          }
+        })
+        .catch(() => { });
+    };
+    const unregDeep = registerCapacitorDriveDeepLink((res) => {
+      if (res.connected) {
+        setDriveActionMsg(res.email ? `Connected Google Drive: ${res.email}` : 'Google Drive connected.');
+      } else if (res.error) {
+        setDriveActionMsg(res.error);
+      }
+      refreshDriveStatus();
+    });
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        refreshDriveStatus();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      unregDeep();
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [isOpen]);
 
   // Real device/IndexedDB & Cloud Drive metrics
   const [storageBreakdown, setStorageBreakdown] = useState<RealStorageBreakdown | null>(null);
@@ -1677,10 +1722,36 @@ export const SyncInspectorModal: React.FC<SyncInspectorModalProps> = ({
                     <Cloud className="w-4 h-4 text-[#0F5B44]" />
                     <h3 className="text-xs font-black text-[#0B3528]">Cloud Storage Overview</h3>
                   </div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[#0F5B44] text-[10px] font-black">
-                    {driveConnected ? 'Google Drive' : 'Drive Disconnected'}
-                  </span>
+                  {driveConnected ? (
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[#0F5B44] text-[10px] font-black">
+                      Google Drive
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setDriveActionMsg(null);
+                        const res = await startDriveOAuthConnect();
+                        if (res.authUrl) {
+                          const { openedExternally } = openDriveOAuthUrl(res.authUrl);
+                          if (openedExternally) {
+                            setDriveActionMsg('Opening Google Sign-In in your browser. Return to NIKDHARA after authorizing.');
+                          }
+                        } else {
+                          setDriveActionMsg(res.error || 'Could not start Google Drive connection.');
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-full bg-[#0F5B44] text-white text-[10px] font-black cursor-pointer"
+                    >
+                      Connect Drive
+                    </button>
+                  )}
                 </div>
+                {driveActionMsg && (
+                  <p className="text-[11px] font-medium text-[#0F5B44] bg-emerald-50 border border-emerald-200 rounded-xl px-2.5 py-1.5">
+                    {driveActionMsg}
+                  </p>
+                )}
 
                 <div className="flex items-center gap-4">
                   <div className="relative w-20 h-20 shrink-0 flex items-center justify-center">

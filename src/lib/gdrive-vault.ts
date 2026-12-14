@@ -458,6 +458,26 @@ export async function getDriveConnectionStatus(): Promise<DriveConnectionStatus>
   return primary.body;
 }
 
+export function openDriveOAuthUrl(authUrl: string): { openedExternally: boolean } {
+  if (typeof window === 'undefined' || !authUrl) {
+    return { openedExternally: false };
+  }
+  if (isCapacitorNative()) {
+    const nativeBridge = (window as unknown as {
+      NikdharaNativeDownloader?: { openExternalBrowser?: (u: string) => boolean };
+    })?.NikdharaNativeDownloader;
+    if (nativeBridge?.openExternalBrowser?.(authUrl)) {
+      return { openedExternally: true };
+    }
+    const opened = window.open(authUrl, '_system');
+    if (opened) {
+      return { openedExternally: true };
+    }
+  }
+  window.location.href = authUrl;
+  return { openedExternally: false };
+}
+
 export async function startDriveOAuthConnect(options?: {
   switchAccount?: boolean;
 }): Promise<{
@@ -490,6 +510,12 @@ export async function startDriveOAuthConnect(options?: {
       missingKeys?: string[];
       error?: string;
     }>(res);
+    if (res.status === 401) {
+      return {
+        configured: false,
+        error: parsed?.error || 'Please sign in to your NIKDHARA account first, then connect Google Drive.',
+      };
+    }
     return (
       parsed || {
         configured: false,

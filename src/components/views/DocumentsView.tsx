@@ -80,6 +80,7 @@ import {
 } from '@/lib/document-intelligence';
 import {
   getDriveConnectionStatus,
+  openDriveOAuthUrl,
   startDriveOAuthConnect,
   disconnectGoogleDrive,
   DriveConnectionStatus,
@@ -2738,7 +2739,10 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                   onClick={async () => {
                     const res = await startDriveOAuthConnect();
                     if (res.authUrl && typeof window !== 'undefined') {
-                      window.location.href = res.authUrl;
+                      const { openedExternally } = openDriveOAuthUrl(res.authUrl);
+                      if (openedExternally) {
+                        showToast('Opening Google Sign-In in your browser. Return to NIKDHARA after authorizing.');
+                      }
                     } else {
                       showToast(res.error || 'OAuth setup required in server environment');
                     }
