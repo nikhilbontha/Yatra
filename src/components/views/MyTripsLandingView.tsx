@@ -45,6 +45,7 @@ import { ExploreNavDrawer, ExploreNavPageId } from '@/components/ExploreNavDrawe
 import { ExploreIndiaView } from './ExploreIndiaView';
 import { India3DMapView } from './India3DMapView';
 import { AiAssistantView } from './AiAssistantView';
+import { AiTripImportView } from './AiTripImportView';
 import { GroupsView } from './GroupsView';
 import { CommunityView } from './CommunityView';
 import { TravelLifeView } from './V2EcosystemViews';
@@ -471,6 +472,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
     'explore-bharat': 'Explore Bharat',
     'india-3d-map': 'Bharat 3D Interactive Map',
     'pilgrimage-journeys': 'Pilgrimage & Spiritual Journeys',
+    'ai-trip-import': 'AI Trip Import',
     'plan-trip': 'Plan a Trip',
     'travel-resources': 'Travel Resources',
     'travel-tools': 'Travel Tools & Safety SOS',
@@ -570,6 +572,16 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
           )}
           {activeNavPage === 'travel-resources' && <TravelResourcesView activeTripId={activeTripId} />}
           {activeNavPage === 'travel-tools' && <TravelToolsView />}
+          {activeNavPage === 'ai-trip-import' && (
+            <AiTripImportView
+              existingTrips={nonArchivedTrips}
+              onTripCreated={async (newTripId) => {
+                await notifyTripsUpdated();
+                setActiveNavPage('my-trips');
+                onOpenTripOverview(newTripId);
+              }}
+            />
+          )}
           {activeNavPage === 'ai-assistant' && (
             <AiAssistantView
               onTripCreated={async (newTripId) => {

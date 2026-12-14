@@ -18,6 +18,7 @@ import {
   MapPin,
   MessageSquare,
   Search,
+  Sparkles,
   Users,
   Wrench,
   X,
@@ -49,6 +50,7 @@ export type ExploreNavPageId =
   | 'explore-bharat'
   | 'india-3d-map'
   | 'pilgrimage-journeys'
+  | 'ai-trip-import'
   | 'plan-trip'
   | 'travel-resources'
   | 'travel-tools'
@@ -109,6 +111,13 @@ const NAV_CATEGORIES: NavCategory[] = [
     id: 'plan',
     title: 'PLAN & TRAVEL',
     items: [
+      {
+        id: 'ai-trip-import',
+        label: 'Create trip from AI plan',
+        icon: Sparkles,
+        badge: 'NEW',
+        keywords: 'ai trip import chatgpt prompt paste itinerary',
+      },
       {
         id: 'plan-trip',
         label: 'Plan a Trip',
