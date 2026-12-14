@@ -1,5 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { db, recordDeletedStay, recordDeletedTransport } from './db';
+import { getActiveUserId, scopeStorageKey } from './user-isolation';
 import { hydrateTripNoteFromCloud } from './memories-helpers';
 import { toCamelCase } from './sync';
 
@@ -130,6 +131,34 @@ export async function applyRealtimeChangeToLocal(
       };
     }
   } catch { }
+
+  if (tableName === 'trips' && payload.eventType !== 'DELETE' && typeof window !== 'undefined') {
+    try {
+      const uid = String(record?.user_id || getActiveUserId());
+      const rawDel =
+        localStorage.getItem(scopeStorageKey('yatra_deleted_trip_ids', uid)) ||
+        localStorage.getItem('yatra_deleted_trip_ids');
+      if (rawDel) {
+        const delIds = JSON.parse(rawDel);
+        if (Array.isArray(delIds) && delIds.includes(recordId)) {
+          return { table: tableName, eventType: payload.eventType, recordId, applied: false };
+        }
+      }
+    } catch { }
+  }
+
+  if (tableName === 'trip_notes' && payload.eventType !== 'DELETE' && typeof window !== 'undefined') {
+    try {
+      const uid = getActiveUserId();
+      const rawDel = localStorage.getItem(scopeStorageKey('yatra_deleted_note_ids', uid));
+      if (rawDel) {
+        const delIds = JSON.parse(rawDel);
+        if (Array.isArray(delIds) && delIds.includes(recordId)) {
+          return { table: tableName, eventType: payload.eventType, recordId, applied: false };
+        }
+      }
+    } catch { }
+  }
 
   if (payload.eventType === 'DELETE') {
     if (tableName === 'accommodation_stays') {

@@ -60,6 +60,7 @@ import {
   DailyTimelineEntry,
   MemoryMood,
   buildMemoryBookPdfBlob,
+  computeMemoryStats,
   encodeMemoryContent,
   extractDriveFileId,
   generateSmartTravelStory,
@@ -409,21 +410,22 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   }, []);
 
   const stats = useMemo(() => {
-    const photos = activeMemories.filter((n) => inferMediaType(n) === 'photo').length;
-    const videos = activeMemories.filter((n) => inferMediaType(n) === 'video').length;
+    const counts = computeMemoryStats(notes);
     const favorites = activeMemories.filter((n) => n.isFavorite || n.isPinned).length;
     const uniquePlaces = new Set(
       activeMemories.map((n) => n.location?.trim()).filter(Boolean)
     ).size;
     return {
-      total: activeMemories.length,
+      total: counts.total,
       days: days.length,
-      photos,
-      videos,
+      photos: counts.photos,
+      videos: counts.videos,
+      withMedia: counts.withMedia,
+      textOnly: counts.textOnly,
       places: Math.max(uniquePlaces, places.filter((p) => p.isVisited).length),
       favorites,
     };
-  }, [activeMemories, days.length, places]);
+  }, [notes, activeMemories, days.length, places]);
 
   const daySummaries = useMemo(
     () => groupMemoriesByDay(activeMemories, days),

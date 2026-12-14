@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Bell, ArrowLeft } from 'lucide-react';
+import { getUnreadNotificationCount, subscribeNotificationsUpdated } from '@/lib/notifications';
 
 interface YatraTopBarProps {
   onBack?: () => void;
@@ -15,6 +16,15 @@ export const YatraTopBar: React.FC<YatraTopBarProps> = ({
   onOpenNotifications,
 }) => {
   const [userAvatar, setUserAvatar] = useState<string>('/images/flow/user-avatar-hq.jpg');
+  const [unreadCount, setUnreadCount] = useState<number>(0);
+
+  useEffect(() => {
+    const refresh = () => {
+      setUnreadCount(getUnreadNotificationCount());
+    };
+    refresh();
+    return subscribeNotificationsUpdated(refresh);
+  }, []);
 
   useEffect(() => {
     const loadAvatar = () => {
@@ -73,8 +83,26 @@ export const YatraTopBar: React.FC<YatraTopBarProps> = ({
           </span>
         </div>
 
-        {/* Right Action: Full Profile Avatar */}
-        <div className="flex items-center justify-end w-16">
+        {/* Right Action: Notification Bell & Full Profile Avatar */}
+        <div className="flex items-center justify-end gap-2 min-w-16">
+          {onOpenNotifications && (
+            <button
+              type="button"
+              onClick={onOpenNotifications}
+              aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
+              className="relative w-9 h-9 rounded-full hover:bg-[#EFE7D6]/70 flex items-center justify-center text-[#0c4030] cursor-pointer"
+            >
+              <Bell className="w-4.5 h-4.5" />
+              {unreadCount > 0 && (
+                <span
+                  data-testid="topbar-notif-unread-badge"
+                  className="absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center ring-2 ring-[#FAF5EA]"
+                >
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
+            </button>
+          )}
           <div
             className="w-10 h-10 rounded-full overflow-hidden border-2 border-[#d4af37] shadow-sm cursor-pointer bg-amber-900 active:scale-95 transition-transform shrink-0"
             title="Pilgrim Profile & Settings"

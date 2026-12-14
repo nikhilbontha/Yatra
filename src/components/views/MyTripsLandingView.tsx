@@ -53,6 +53,8 @@ import { TravelResourcesView, TravelToolsView } from './TravelResourcesAndTools'
 import { OfflineDownloadsView, SavedBookmarksView } from './DiscoveriesViews';
 import { AtlasDestination } from '@/lib/atlas-data';
 import { getCurrentSessionUser, signOutUser, StoredAuthAccount } from '@/lib/auth';
+import { getUnreadNotificationCount, subscribeNotificationsUpdated } from '@/lib/notifications';
+import { NotificationCenterModal } from '@/components/modals/NotificationCenterModal';
 
 interface MyTripsLandingViewProps {
   trips: Trip[];
@@ -63,7 +65,9 @@ interface MyTripsLandingViewProps {
   onOpenTripHistory: () => void;
   onOpenTripOverview: (tripId: string) => void;
   onOpenProfile?: () => void;
+  onOpenNotifications?: () => void;
   cloudUser?: any;
+  isGuestMode?: boolean;
   onOpenCloudSync?: () => void;
   onTripsChanged?: () => Promise<void>;
   onScrollKeyChange?: (subKey: string) => void;
@@ -79,7 +83,9 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
   onOpenTripHistory,
   onOpenTripOverview,
   onOpenProfile,
+  onOpenNotifications,
   cloudUser,
+  isGuestMode = false,
   onTripsChanged,
   onScrollKeyChange,
 }) => {
@@ -94,6 +100,24 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [onboardingAccount, setOnboardingAccount] = useState<StoredAuthAccount | null>(null);
   const [sessionUser, setSessionUser] = useState(() => getCurrentSessionUser());
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [isNotifModalOpen, setIsNotifModalOpen] = useState(false);
+
+  useEffect(() => {
+    const refreshUnread = () => {
+      setUnreadNotifCount(getUnreadNotificationCount(cloudUser?.id));
+    };
+    refreshUnread();
+    return subscribeNotificationsUpdated(refreshUnread);
+  }, [cloudUser?.id]);
+
+  const handleNotificationsClick = () => {
+    if (onOpenNotifications) {
+      onOpenNotifications();
+    } else {
+      setIsNotifModalOpen(true);
+    }
+  };
   const [filter, setFilter] = useState<TripFilter>('all');
   const [isNavDrawerOpen, setIsNavDrawerOpen] = useState(false);
   const [activeNavPage, setActiveNavPage] = useState<ExploreNavPageId>(() => {
@@ -525,12 +549,19 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={handleProfileClick}
-                aria-label="Notifications and Account"
+                onClick={handleNotificationsClick}
+                aria-label={unreadNotifCount > 0 ? `Notifications (${unreadNotifCount} unread)` : 'Notifications'}
                 className="relative w-8 h-8 rounded-full hover:bg-[#EFE7D6]/70 flex items-center justify-center text-[#0B3528] cursor-pointer"
               >
                 <Bell className="w-4.5 h-4.5" />
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-[#FAF5EA]" />
+                {unreadNotifCount > 0 && (
+                  <span
+                    data-testid="notif-unread-badge"
+                    className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center ring-2 ring-[#FAF5EA]"
+                  >
+                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                  </span>
+                )}
               </button>
             </div>
           </div>
@@ -681,12 +712,19 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={handleProfileClick}
-                aria-label="Notifications and Account"
+                onClick={handleNotificationsClick}
+                aria-label={unreadNotifCount > 0 ? `Notifications (${unreadNotifCount} unread)` : 'Notifications'}
                 className="relative w-8 h-8 rounded-full hover:bg-[#EFE7D6]/70 flex items-center justify-center text-[#0B3528] cursor-pointer"
               >
                 <Bell className="w-4.5 h-4.5" />
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-[#FAF5EA]" />
+                {unreadNotifCount > 0 && (
+                  <span
+                    data-testid="notif-unread-badge"
+                    className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center ring-2 ring-[#FAF5EA]"
+                  >
+                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                  </span>
+                )}
               </button>
               <div
                 className="w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden border-2 border-[#d4af37] shadow-sm cursor-pointer bg-[#0B3528] active:scale-95 transition-transform"
@@ -785,15 +823,38 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
           <div className="flex justify-center">
             <button
               type="button"
-              onClick={onOpenCreateTrip}
+              onClick={() => (isGuestMode ? setShowAuthModal(true) : onOpenCreateTrip())}
               aria-label="Plan a New Journey"
               className="w-full max-w-[300px] py-3 px-6 rounded-full bg-gradient-to-b from-[#0C4A38] to-[#073225] hover:from-[#105B45] hover:to-[#093D2D] text-white border border-[#d4a359] shadow-[0_8px_22px_-4px_rgba(8,56,42,0.45)] flex items-center justify-center gap-2 text-sm font-black tracking-wide transition-all active:scale-98 cursor-pointer touch-manipulation"
             >
               <Plus className="w-4.5 h-4.5 text-[#f0c97a] stroke-[2.8]" />
-              <span className="font-serif">New Trip</span>
+              <span className="font-serif">{isGuestMode ? 'Sign In to Plan Trip' : 'New Trip'}</span>
               <span className="sr-only">+ NEW TRIP</span>
             </button>
           </div>
+
+          {isGuestMode && (
+            <div className="rounded-2xl bg-gradient-to-r from-[#EFF5F1] via-white to-[#FAF6ED] border border-[#C6DEC9] p-3.5 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded-full bg-[#0F5B44] text-white text-[10px] font-black tracking-wide">
+                    GUEST MODE • DEMO
+                  </span>
+                  <span className="text-xs font-black text-[#0B3528]">Explore Sample Trips</span>
+                </div>
+                <p className="text-[11px] text-[#4b6057] mt-1">
+                  Discover what your travel dashboard can do. Sign in to access your personal trips — your account data remains private.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAuthModal(true)}
+                className="px-3.5 py-2 rounded-full bg-[#0F5B44] hover:bg-[#0B4634] text-white text-xs font-black shrink-0 cursor-pointer"
+              >
+                Sign In to Access Personal Trips
+              </button>
+            </div>
+          )}
 
           {/* Your Trips Header + Filter Tabs */}
           <section className="space-y-3 pt-1">
@@ -801,7 +862,7 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
               <div className="flex items-center gap-2">
                 <span className="w-1 h-5 rounded-full bg-[#0B3528]" />
                 <h2 className="text-base sm:text-lg font-black text-[#0B3528] font-serif">
-                  Your Trips
+                  {isGuestMode ? 'Explore Sample Trips' : 'Your Trips'}
                 </h2>
                 <span className="sr-only">Recent Journeys</span>
               </div>
@@ -1449,6 +1510,11 @@ export const MyTripsLandingView: React.FC<MyTripsLandingViewProps> = ({
           </div>
         </div>
       )}
+      <NotificationCenterModal
+        isOpen={isNotifModalOpen}
+        onClose={() => setIsNotifModalOpen(false)}
+        userId={cloudUser?.id}
+      />
     </div>
   );
 };

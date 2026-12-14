@@ -2700,6 +2700,14 @@ export async function deleteCustomTrip(tripId: string): Promise<boolean> {
     await db.checklists.where('tripId').equals(tripId).delete();
     await db.notes.where('tripId').equals(tripId).delete();
 
+    // Cancel any pending insert/update mutations for this deleted trip so stale queue items cannot resurrect it
+    await db.syncQueue
+      .where('recordId')
+      .equals(tripId)
+      .and((q) => q.action !== 'delete')
+      .delete()
+      .catch(() => { });
+
     // Check if active trip was deleted
     const delUid = getActiveUserId();
     const activeMetaKey = scopeStorageKey('activeTripId', delUid);
@@ -2765,8 +2773,20 @@ export async function updateTripStatus(tripId: string, status: TripLifecycleStat
       const statusKey = scopeStorageKey('yatra_trip_statuses', uid);
       const rawStatuses = localStorage.getItem(statusKey);
       const statusMap = rawStatuses ? JSON.parse(rawStatuses) : {};
-      statusMap[tripId] = { status, updatedAt: now };
+      statusMap[tripId] = { status: updated.status || 'planning', updatedAt: now };
       localStorage.setItem(statusKey, JSON.stringify(statusMap));
+      // Keep cached trip list synchronized immediately
+      const allTripsKey = scopeStorageKey('yatra_persisted_all_trips', uid);
+      const rawAll = localStorage.getItem(allTripsKey);
+      if (rawAll) {
+        const arr = JSON.parse(rawAll);
+        if (Array.isArray(arr)) {
+          localStorage.setItem(
+            allTripsKey,
+            JSON.stringify(arr.map((t: any) => (t?.id === tripId ? updated : t)))
+          );
+        }
+      }
     } catch { }
   }
 
@@ -2794,8 +2814,20 @@ export async function updateCustomTripDetails(tripId: string, updates: Partial<T
       const statusKey = scopeStorageKey('yatra_trip_statuses', uid);
       const rawStatuses = localStorage.getItem(statusKey);
       const statusMap = rawStatuses ? JSON.parse(rawStatuses) : {};
-      statusMap[tripId] = { status, updatedAt: now };
+      statusMap[tripId] = { status: updated.status || 'planning', updatedAt: now };
       localStorage.setItem(statusKey, JSON.stringify(statusMap));
+      // Keep cached trip list synchronized immediately
+      const allTripsKey = scopeStorageKey('yatra_persisted_all_trips', uid);
+      const rawAll = localStorage.getItem(allTripsKey);
+      if (rawAll) {
+        const arr = JSON.parse(rawAll);
+        if (Array.isArray(arr)) {
+          localStorage.setItem(
+            allTripsKey,
+            JSON.stringify(arr.map((t: any) => (t?.id === tripId ? updated : t)))
+          );
+        }
+      }
     } catch { }
   }
 
