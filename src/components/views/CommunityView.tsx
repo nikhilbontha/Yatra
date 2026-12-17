@@ -320,8 +320,29 @@ export const CommunityView: React.FC<{ currentUserName?: string }> = ({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               <div className="lg:col-span-8 space-y-4">
                 {visiblePosts.length === 0 ? (
-                  <div className="bg-white rounded-2xl border border-[#E5DEC9] p-8 text-center text-sm text-[#5B6D65]">
-                    No posts match this filter yet.
+                  <div className="bg-white rounded-2xl border border-[#E5DEC9] p-8 text-center space-y-3">
+                    <div className="w-12 h-12 rounded-full bg-[#FAF6ED] border border-[#E5DEC9] mx-auto flex items-center justify-center text-[#0F5B44]">
+                      <Mountain className="w-6 h-6" />
+                    </div>
+                    <div className="space-y-1">
+                      <h2 className="text-base font-black text-[#0B3528]">
+                        Your travel community starts here.
+                      </h2>
+                      <p className="text-xs text-[#5B6D65]">
+                        Share your first journey with Bharat.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreatePostType('photo');
+                        setNavTab('create');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0F5B44] text-white text-xs font-bold shadow-xs hover:bg-[#0B3528] cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Create Your First Post
+                    </button>
                   </div>
                 ) : (
                   visiblePosts.map((post) => {
@@ -431,13 +452,33 @@ export const CommunityView: React.FC<{ currentUserName?: string }> = ({
                           </div>
                         </div>
 
-                        {/* Full-Bleed Photo + Carousel Counter */}
-                        <div className="relative bg-[#EFE8D6] h-64 sm:h-80">
-                          <img
-                            src={activeCover}
-                            alt={post.altText || post.title}
-                            className="w-full h-full object-cover"
-                          />
+                        {/* Full-Bleed Photo / Video + Double-Tap Like + Carousel Counter */}
+                        <div
+                          className="relative bg-[#EFE8D6] h-64 sm:h-80 select-none"
+                          onDoubleClick={() => {
+                            if (!post.likedByMe) {
+                              updateState((s) => ({
+                                ...s,
+                                stories: togglePostLike(s.stories, post.id),
+                              }));
+                            }
+                          }}
+                        >
+                          {post.videoUrl || activeCover.startsWith('data:video/') ? (
+                            <video
+                              src={post.videoUrl || activeCover}
+                              poster={post.cover && !post.cover.startsWith('data:video/') ? post.cover : undefined}
+                              controls
+                              playsInline
+                              className="w-full h-full object-cover bg-black"
+                            />
+                          ) : (
+                            <img
+                              src={activeCover}
+                              alt={post.altText || post.title}
+                              className="w-full h-full object-cover"
+                            />
+                          )}
                           {slideUrls.length > 1 && (
                             <>
                               <button

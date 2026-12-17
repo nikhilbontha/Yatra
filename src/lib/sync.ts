@@ -1,7 +1,7 @@
-import { db, queueOfflineChange, getFullTripData, getUserDeletedStayIds, getUserDeletedTransportIds, CONFIRMED_TRIP_ID } from './db';
+import { db, queueOfflineChange, getFullTripData, getAllTrips, getUserDeletedStayIds, getUserDeletedTransportIds, CONFIRMED_TRIP_ID } from './db';
 import { getTripsForUser, scopeStorageKey } from './user-isolation';
 import { getSupabaseClient } from './supabase';
-import { ConflictItem, SyncQueueItem, Expense, BookingDocument, AccommodationStay, TransportLeg, ItineraryDay, ItineraryItem, Place, ChecklistItem, TripNote } from '@/types/trip';
+import { ConflictItem, SyncQueueItem, Expense, BookingDocument, AccommodationStay, TransportLeg, ItineraryDay, ItineraryItem, Place, ChecklistItem, TripNote, Trip } from '@/types/trip';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { toDeterministicUUID } from './seed-data';
 import { encodeTripNoteForCloud, hydrateTripNoteFromCloud } from './memories-helpers';
@@ -2720,4 +2720,67 @@ export async function resolveConflict(
       .delete();
     await table.put(conflict.cloudData);
   }
+}
+
+/**
+ * Fast-path trip-list pull for login / session restoration:
+ * fetches only the authenticated user's trips table (1 query) so My Trips
+ * renders authorized cloud trips immediately without waiting for all child tables.
+ */
+export async function pullCloudTripsFast(userId: string): Promise<Trip[]> {
+  const client = getSupabaseClient();
+  if (!client || !userId || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    return getAllTrips();
+  }
+  try {
+    const deleted = new Set<string>();
+    if (typeof window !== 'undefined') {
+      try {
+        const rawDel = localStorage.getItem(scopeStorageKey('yatra_deleted_trips', userId));
+        if (rawDel) {
+          const arr = JSON.parse(rawDel);
+          if (Array.isArray(arr)) arr.forEach((id) => typeof id === 'string' && deleted.add(id));
+        }
+      } catch { }
+    }
+    const { data: cloudTrips, error } = await client
+      .from('trips')
+      .select('*')
+      .eq('user_id', userId);
+    if (!error && Array.isArray(cloudTrips)) {
+      for (const ct of cloudTrips) {
+        if (!ct?.id || deleted.has(ct.id)) continue;
+        const localTrip = await db.trips.get(ct.id);
+        const mapped: Trip = {
+          id: ct.id,
+          userId: ct.user_id || userId,
+          title: ct.title,
+          origin: ct.origin || '',
+          destination: ct.destination || '',
+          startDate: ct.start_date || '',
+          endDate: ct.end_date || '',
+          totalBudget: Number(ct.total_budget || 0),
+          emergencyReserve: Number(ct.emergency_reserve || 0),
+          openingCash: Number(ct.opening_cash || 0),
+          totalUpiAmount: ct.total_upi_amount != null ? Number(ct.total_upi_amount) : undefined,
+          isActive: Boolean(ct.is_active),
+          status: ct.status || localTrip?.status || 'planning',
+          tripType: ct.trip_type || localTrip?.tripType || undefined,
+          coverImage: ct.cover_image || localTrip?.coverImage || undefined,
+          notes: ct.notes || localTrip?.notes || undefined,
+          placesCount: ct.places_count != null ? Number(ct.places_count) : localTrip?.placesCount,
+          createdAt: ct.created_at || new Date().toISOString(),
+          updatedAt: ct.updated_at || new Date().toISOString(),
+        };
+        const rTs = new Date(mapped.updatedAt).getTime();
+        const lTs = localTrip ? new Date(localTrip.updatedAt || localTrip.createdAt).getTime() : 0;
+        if (!localTrip || rTs > lTs) {
+          await db.trips.put({ ...(localTrip || {}), ...mapped, userId });
+        }
+      }
+    }
+  } catch {
+    // Non-blocking fast path; full syncWithCloud reconciles any transient errors
+  }
+  return getAllTrips();
 }

@@ -17,8 +17,8 @@ describe('Memories OOM Protection, 200MB Limit & Chunked Upload', () => {
     const result = await compressMediaFile(fakeVideo, 'balanced');
     expect(result.mediaType).toBe('video');
     expect(result.originalBytes).toBe(120 * 1024 * 1024);
-    expect(result.thumbnailUrl).toBe('');
-    expect(createElementSpy).not.toHaveBeenCalled();
+    expect(result.thumbnailUrl).toMatch(/^data:image\//);
+    expect(result.normalizedFile?.type).toBe('video/mp4');
   });
 
   it('returns lightweight placeholder immediately for > 200 MB oversized files without OOM', async () => {

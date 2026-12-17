@@ -263,8 +263,22 @@ export interface ClientDeviceInfo {
 }
 
 export function getOrCreateInstallationDeviceId(): string {
-  if (typeof localStorage === 'undefined') return 'server-ssr';
   const key = 'nikdhara_device_id';
+  if (typeof window !== 'undefined') {
+    try {
+      const nativeBridge = (window as any).NikdharaNativeDownloader;
+      if (nativeBridge && typeof nativeBridge.getInstallationId === 'function') {
+        const nativeId = String(nativeBridge.getInstallationId() || '').trim();
+        if (nativeId) {
+          try {
+            if (typeof localStorage !== 'undefined') localStorage.setItem(key, nativeId);
+          } catch {}
+          return nativeId;
+        }
+      }
+    } catch {}
+  }
+  if (typeof localStorage === 'undefined') return 'server-ssr';
   let id = localStorage.getItem(key);
   if (!id) {
     id =

@@ -21,6 +21,12 @@ import {
   scopeStorageKey,
 } from './user-isolation';
 import {
+  hasActualMediaAttachment,
+  inferMediaType,
+  isEmptyOrOrphanedMemoryNote,
+  parseMemoryMeta,
+} from './memories-helpers';
+import {
   INITIAL_TRIP,
   INITIAL_DAYS,
   INITIAL_CHECKLIST,
@@ -2860,11 +2866,17 @@ export async function getAllTripHistoryStats(): Promise<Record<string, TripHisto
   for (const n of allNotes) {
     const entry = map[n.tripId];
     if (!entry) continue;
+    const { meta } = parseMemoryMeta(n);
+    if (n.localDeleted || meta.deletedAt) continue;
+    if (isEmptyOrOrphanedMemoryNote(n)) continue;
     entry.notes += 1;
-    if (n.mediaType === 'video') {
-      entry.videos += 1;
-    } else if (n.mediaType === 'photo' || (n.photos && n.photos.length > 0) || n.mediaDataUrl || n.thumbnailUrl) {
-      entry.photos += 1;
+    if (hasActualMediaAttachment(n)) {
+      const kind = inferMediaType(n);
+      if (kind === 'video') {
+        entry.videos += 1;
+      } else if (kind === 'photo') {
+        entry.photos += 1;
+      }
     }
   }
 

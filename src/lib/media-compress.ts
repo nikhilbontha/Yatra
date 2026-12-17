@@ -10,6 +10,7 @@ export interface CompressedMediaResult {
   thumbnailUrl: string;
   optimizedDataUrl: string;
   videoDuration?: string;
+  normalizedFile?: File;
 }
 
 const QUALITY_MAP: Record<CompressionQuality, { maxDim: number; jpegQuality: number }> = {
@@ -256,6 +257,114 @@ export async function convertHeicBlobToJpeg(blob: Blob, quality = 0.85): Promise
   return next;
 }
 
+function buildNormalizedJpegFile(dataUrl: string, originalName: string, fallback: File): File {
+  const baseName = (originalName || 'photo').replace(/\.[^.]+$/, '') || 'photo';
+  if (dataUrl && dataUrl.startsWith('data:image/jpeg')) {
+    try {
+      const blob = dataUrlToBlob(dataUrl);
+      return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' });
+    } catch {
+      // fall through
+    }
+  }
+  if (fallback.type === 'image/jpeg' && /\.jpe?g$/i.test(fallback.name)) {
+    return fallback;
+  }
+  return new File([fallback], `${baseName}.jpg`, { type: 'image/jpeg' });
+}
+
+export async function normalizeVideoToMp4(file: File): Promise<File> {
+  const baseName = (file.name || 'video').replace(/\.[^.]+$/, '') || 'video';
+  const targetName = `${baseName}.mp4`;
+  if (file.type === 'video/mp4' && /\.mp4$/i.test(file.name)) {
+    return file;
+  }
+  // Transcode non-MP4 clips (e.g. webm/3gp/ogg) up to 25 MB when browser/WebView supports MP4 MediaRecorder
+  const isAlreadyMp4Container =
+    file.type === 'video/mp4' || /\.(mp4|m4v)$/i.test(file.name || '');
+  if (
+    !isAlreadyMp4Container &&
+    file.size <= 25 * 1024 * 1024 &&
+    typeof window !== 'undefined' &&
+    typeof MediaRecorder !== 'undefined' &&
+    typeof document !== 'undefined'
+  ) {
+    const mp4Mime = ['video/mp4;codecs=avc1', 'video/mp4'].find((m) => {
+      try {
+        return MediaRecorder.isTypeSupported(m);
+      } catch {
+        return false;
+      }
+    });
+    if (mp4Mime) {
+      const url = URL.createObjectURL(file);
+      const vid = document.createElement('video');
+      try {
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.src = url;
+        await new Promise<void>((resolve, reject) => {
+          const t = setTimeout(() => reject(new Error('timeout')), 8000);
+          vid.onloadeddata = () => {
+            clearTimeout(t);
+            resolve();
+          };
+          vid.onerror = () => {
+            clearTimeout(t);
+            reject(new Error('decode error'));
+          };
+        });
+        const w = Math.min(1280, vid.videoWidth || 640);
+        const h = Math.min(720, vid.videoHeight || 360);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx && typeof canvas.captureStream === 'function') {
+          const stream = canvas.captureStream(24);
+          const chunks: BlobPart[] = [];
+          const rec = new MediaRecorder(stream, { mimeType: mp4Mime });
+          rec.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) chunks.push(e.data);
+          };
+          const done = new Promise<Blob>((resolve) => {
+            rec.onstop = () => resolve(new Blob(chunks, { type: 'video/mp4' }));
+          });
+          rec.start(250);
+          await vid.play().catch(() => {});
+          let rafId = 0;
+          const draw = () => {
+            if (vid.paused || vid.ended) return;
+            ctx.drawImage(vid, 0, 0, w, h);
+            rafId = requestAnimationFrame(draw);
+          };
+          draw();
+          await new Promise<void>((resolve) => {
+            const maxWait = setTimeout(() => resolve(), Math.min(45000, Math.max(5000, (vid.duration || 10) * 1200)));
+            vid.onended = () => {
+              clearTimeout(maxWait);
+              resolve();
+            };
+          });
+          cancelAnimationFrame(rafId);
+          if (rec.state !== 'inactive') rec.stop();
+          const outBlob = await done;
+          if (outBlob.size > 0) {
+            return new File([outBlob], targetName, { type: 'video/mp4' });
+          }
+        }
+      } catch {
+        // Fallback below to container/extension normalization
+      } finally {
+        vid.removeAttribute('src');
+        vid.load();
+        URL.revokeObjectURL(url);
+      }
+    }
+  }
+  return new File([file], targetName, { type: 'video/mp4' });
+}
+
 export async function compressMediaFile(
   file: File,
   quality: CompressionQuality = 'balanced'
@@ -266,40 +375,30 @@ export async function compressMediaFile(
 
   // 200 MB limit guard
   if (originalBytes > 200 * 1024 * 1024) {
+    const poster = isVid ? generateVideoPosterFallback(file.name, 'Video') : '';
     return {
       mediaType: isVid ? 'video' : 'photo',
       originalBytes,
       optimizedBytes: 24000,
       savingsPercent: 99,
-      thumbnailUrl: '',
-      optimizedDataUrl: '',
+      thumbnailUrl: poster,
+      optimizedDataUrl: poster,
       videoDuration: isVid ? 'Video' : undefined,
+      normalizedFile: isVid
+        ? new File([file], `${(file.name || 'video').replace(/\.[^.]+$/, '')}.mp4`, { type: 'video/mp4' })
+        : undefined,
     };
   }
 
   if (isVid) {
-    // Extract lightweight 480px poster thumbnail + duration cleanly (guard >50 MB files against OOM)
-    if (originalBytes > 50 * 1024 * 1024) {
-      const thumbBytes = 24000;
-      const savingsPercent =
-        originalBytes > 0
-          ? Math.max(0, Math.min(99, Math.round(((originalBytes - thumbBytes) / originalBytes) * 100)))
-          : 0;
-      return {
-        mediaType: 'video',
-        originalBytes,
-        optimizedBytes: thumbBytes,
-        savingsPercent,
-        thumbnailUrl: '',
-        optimizedDataUrl: '',
-        videoDuration: 'Video',
-      };
-    }
-
-    const objectUrl = typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(file) : '';
+    const normalizedVideo = await normalizeVideoToMp4(file);
+    const objectUrl =
+      typeof URL !== 'undefined' && URL.createObjectURL
+        ? URL.createObjectURL(normalizedVideo)
+        : '';
     const video = typeof document !== 'undefined' ? document.createElement('video') : null;
     if (!objectUrl || !video) {
-      const poster = generateVideoPosterFallback(file.name, 'Video');
+      const poster = generateVideoPosterFallback(normalizedVideo.name, 'Video');
       return {
         mediaType: 'video',
         originalBytes,
@@ -308,6 +407,7 @@ export async function compressMediaFile(
         thumbnailUrl: poster,
         optimizedDataUrl: poster,
         videoDuration: 'Video',
+        normalizedFile: normalizedVideo,
       };
     }
     try {
@@ -351,18 +451,21 @@ export async function compressMediaFile(
           const ss = String(secs % 60).padStart(2, '0');
           const durationStr = secs > 0 ? `${mm}:${ss}` : 'Video';
           const seekTarget = secs > 1 ? Math.min(1, video.duration * 0.1) : 0;
+          video.onloadeddata = () => {
+            if (seekTarget <= 0) {
+              captureFrame(durationStr);
+            }
+          };
           if (seekTarget > 0) {
             video.currentTime = seekTarget;
             video.onseeked = () => captureFrame(durationStr);
-          } else {
-            video.onloadeddata = () => captureFrame(durationStr);
           }
         };
 
         video.onerror = () => finish('', 'Video');
       });
 
-      const resolvedThumb = meta.thumb || generateVideoPosterFallback(file.name, meta.duration);
+      const resolvedThumb = meta.thumb || generateVideoPosterFallback(normalizedVideo.name, meta.duration);
       const thumbBytes = estimateDataUrlBytes(resolvedThumb);
       const savingsPercent =
         originalBytes > 0
@@ -371,8 +474,8 @@ export async function compressMediaFile(
 
       // Only inline tiny clips (<= 2 MB) as base64; larger MP4s stream directly via File/Drive without RAM bloat
       let playableDataUrl = resolvedThumb;
-      if (originalBytes <= 2 * 1024 * 1024) {
-        const readUrl = await readFileAsDataUrl(file);
+      if (normalizedVideo.size <= 2 * 1024 * 1024) {
+        const readUrl = await readFileAsDataUrl(normalizedVideo);
         if (readUrl) playableDataUrl = readUrl;
       }
 
@@ -384,6 +487,7 @@ export async function compressMediaFile(
         thumbnailUrl: resolvedThumb,
         optimizedDataUrl: playableDataUrl,
         videoDuration: meta.duration,
+        normalizedFile: normalizedVideo,
       };
     } finally {
       video.removeAttribute('src');
@@ -407,6 +511,7 @@ export async function compressMediaFile(
       savingsPercent,
       thumbnailUrl: nativeBitmapResult.thumbnailUrl,
       optimizedDataUrl: nativeBitmapResult.optimizedDataUrl,
+      normalizedFile: buildNormalizedJpegFile(nativeBitmapResult.optimizedDataUrl, file.name, file),
     };
   }
 
@@ -434,6 +539,7 @@ export async function compressMediaFile(
           savingsPercent,
           thumbnailUrl: convertedBitmap.thumbnailUrl,
           optimizedDataUrl: convertedBitmap.optimizedDataUrl,
+          normalizedFile: buildNormalizedJpegFile(convertedBitmap.optimizedDataUrl, file.name, workingFile),
         };
       }
     } catch {
@@ -472,6 +578,7 @@ export async function compressMediaFile(
             savingsPercent,
             thumbnailUrl,
             optimizedDataUrl,
+            normalizedFile: buildNormalizedJpegFile(optimizedDataUrl, file.name, workingFile),
           };
         }
       } catch {
@@ -500,6 +607,7 @@ export async function compressMediaFile(
             savingsPercent,
             thumbnailUrl: retryBitmap.thumbnailUrl,
             optimizedDataUrl: retryBitmap.optimizedDataUrl,
+            normalizedFile: buildNormalizedJpegFile(retryBitmap.optimizedDataUrl, file.name, jpegFile),
           };
         }
       } catch {
@@ -532,6 +640,7 @@ export async function compressMediaFile(
           savingsPercent,
           thumbnailUrl,
           optimizedDataUrl,
+          normalizedFile: buildNormalizedJpegFile(optimizedDataUrl, file.name, workingFile),
         };
       } catch {
         // Ignore if fallbackDataUrl cannot be decoded into Image

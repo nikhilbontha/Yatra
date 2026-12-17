@@ -70,6 +70,7 @@ import {
   groupMemoriesByPlace,
   groupMemoriesByTimePeriod,
   inferMediaType,
+  isEmptyOrOrphanedMemoryNote,
   parseMemoryMeta,
 } from '@/lib/memories-helpers';
 import { MemoriesScrapbookTab } from './MemoriesScrapbookTab';
@@ -320,7 +321,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
       const { meta } = parseMemoryMeta(n);
       if (n.localDeleted || meta.deletedAt) {
         trashed.push(n);
-      } else {
+      } else if (!isEmptyOrOrphanedMemoryNote(n)) {
         active.push(n);
       }
     }
@@ -641,6 +642,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
       let doneCount = 0;
       for (const file of files) {
         const compressed = await compressMediaFile(file, 'balanced');
+        const normalized = compressed.normalizedFile || file;
         const previewSrc = compressed.optimizedDataUrl || compressed.thumbnailUrl;
         const thumbSrc = compressed.thumbnailUrl || compressed.optimizedDataUrl;
         if (previewSrc || thumbSrc || compressed.mediaType === 'video') {
@@ -649,11 +651,11 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
             mediaType: compressed.mediaType,
             previewSrc: previewSrc || thumbSrc,
             thumbSrc: thumbSrc || previewSrc,
-            name: file.name.replace(/\.[^.]+$/, ''),
+            name: normalized.name.replace(/\.[^.]+$/, ''),
             originalBytes: compressed.originalBytes,
             optimizedBytes: compressed.optimizedBytes,
             savingsPercent: compressed.savingsPercent,
-            file,
+            file: normalized,
           });
         }
         doneCount++;
@@ -972,13 +974,14 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
         slice.map(async (file) => {
           try {
             const id = generateUUID();
-            if (isVideoFile(file)) {
-              saveLocalVideoToCache(id, file).catch(() => {});
-            }
             const compressed = await compressMediaFile(file, 'balanced');
+            const normalizedFile = compressed.normalizedFile || file;
+            if (compressed.mediaType === 'video') {
+              saveLocalVideoToCache(id, normalizedFile).catch(() => {});
+            }
             let originalMediaUrl: string | undefined;
             if (serverReachable) {
-              const up = await uploadOriginalMediaToServer(id, file);
+              const up = await uploadOriginalMediaToServer(id, normalizedFile);
               if (up?.url) originalMediaUrl = up.url;
             }
             if (driveConn.connected) {
@@ -987,12 +990,12 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                 const dayLabel = `Day_${String(dayNum).padStart(2, '0')}`;
                 const uploadBlob =
                   compressed.mediaType === 'video'
-                    ? file
+                    ? normalizedFile
                     : compressed.optimizedDataUrl?.startsWith('data:')
                       ? dataUrlToBlob(compressed.optimizedDataUrl)
-                      : file;
+                      : normalizedFile;
                 const ext = compressed.mediaType === 'video' ? 'mp4' : 'jpg';
-                const safeName = `${(file.name.replace(/\.[^.]+$/, '') || 'memory').replace(/[^a-zA-Z0-9_-]+/g, '_')}.${ext}`;
+                const safeName = `${(normalizedFile.name.replace(/\.[^.]+$/, '') || 'memory').replace(/[^a-zA-Z0-9_-]+/g, '_')}.${ext}`;
                 const driveRes = await uploadBlobToNikdharaDrive({
                   blob: uploadBlob,
                   fileName: safeName,
@@ -1280,8 +1283,12 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
     const hasDriveImg = Boolean(driveBlobUrl && !failedDriveThumbIds[note.id]);
     const imgSrc = hasImgThumb ? rawThumb : type !== 'video' && hasDriveImg ? driveBlobUrl : '';
     const isUsingDriveImg = !hasImgThumb && hasDriveImg && type !== 'video';
-    const videoPreviewSrc =
+    const rawVideoCandidate =
       type === 'video' && !hasImgThumb ? getMemoryViewerSrc(note, isOnline).src || driveBlobUrl : '';
+    const videoPreviewSrc =
+      rawVideoCandidate && !rawVideoCandidate.startsWith('gdrive:') && !rawVideoCandidate.startsWith('data:image/')
+        ? rawVideoCandidate
+        : '';
     const { cleanContent, meta } = parseMemoryMeta(note);
     const isSelected = selectedIds.includes(note.id);
 

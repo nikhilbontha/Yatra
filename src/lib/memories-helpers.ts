@@ -187,6 +187,13 @@ export interface MemoryCountsBreakdown {
   trashed: number;
 }
 
+export function isEmptyOrOrphanedMemoryNote(note: TripNote): boolean {
+  if (hasActualMediaAttachment(note)) return false;
+  const { cleanContent } = parseMemoryMeta(note);
+  const hasText = Boolean(cleanContent.trim() || (note.title || '').trim());
+  return !hasText;
+}
+
 export function computeMemoryStats(notes: TripNote[]): MemoryCountsBreakdown {
   let total = 0;
   let photos = 0;
@@ -199,6 +206,9 @@ export function computeMemoryStats(notes: TripNote[]): MemoryCountsBreakdown {
     const { meta } = parseMemoryMeta(n);
     if (n.localDeleted || meta.deletedAt) {
       trashed++;
+      continue;
+    }
+    if (isEmptyOrOrphanedMemoryNote(n)) {
       continue;
     }
     total++;

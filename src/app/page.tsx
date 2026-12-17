@@ -73,7 +73,7 @@ import {
 } from '@/lib/itinerary-data';
 import { generateUUID } from '@/lib/uuid';
 import { calculateBudget } from '@/lib/calculations';
-import { syncWithCloud, resolveConflict, CloudRowCounts, clearSyncMemoryCaches } from '@/lib/sync';
+import { syncWithCloud, resolveConflict, CloudRowCounts, clearSyncMemoryCaches, pullCloudTripsFast } from '@/lib/sync';
 import { isCloudConfigured } from '@/lib/supabase';
 import {
   GUEST_SAMPLE_TRIPS,
@@ -577,7 +577,24 @@ export default function YatraApp() {
       );
       return;
     }
-    const full = await getFullTripData(tripId);
+    const tripsListRaw = await getAllTrips();
+    const tripsList = cloudUserRef.current
+      ? tripsListRaw.filter((t) => !isGuestSampleTripId(t.id))
+      : tripsListRaw;
+
+    const resolvedTripId =
+      cloudUserRef.current && (!tripId || isGuestSampleTripId(tripId))
+        ? tripsList[0]?.id || ''
+        : tripId;
+
+    if (!resolvedTripId) {
+      activeTripIdRef.current = '';
+      setAllTrips(tripsList);
+      setIsInitialHydrated(true);
+      return;
+    }
+
+    const full = await getFullTripData(resolvedTripId);
     activeTripIdRef.current = full.trip?.id || '';
     if (full.trip?.id) {
       if (typeof window !== 'undefined') {
@@ -597,7 +614,6 @@ export default function YatraApp() {
     setChecklists(full.checklists);
     setNotes(full.notes);
 
-    const tripsList = await getAllTrips();
     setAllTrips(tripsList);
     if (typeof window !== 'undefined') {
       try {
@@ -751,9 +767,9 @@ export default function YatraApp() {
     if (uid && isOnline) {
       if (cloudUser?.id && prevDeviceUserRef.current !== cloudUser.id) {
         prevDeviceUserRef.current = cloudUser.id;
-        recordDeviceLogin(cloudUser.id).catch(() => {});
+        recordDeviceLogin(cloudUser.id).catch(() => { });
       } else {
-        registerDeviceHeartbeat(uid).catch(() => {});
+        registerDeviceHeartbeat(uid).catch(() => { });
       }
     }
     if (!cloudUser?.id) {
@@ -1119,6 +1135,7 @@ export default function YatraApp() {
       // Check Supabase client and restore session (reuse initialSession — no duplicate getSession call)
       if (client) {
         const user = initialSession?.user ?? null;
+        cloudUserRef.current = user;
         setCloudUser(user);
 
         const runBackgroundCloudSync = (targetUserTripId: string, showResultToast = false) => {
@@ -1153,7 +1170,15 @@ export default function YatraApp() {
         };
 
         if (user) {
-          // Non-blocking background sync: cached trips are already visible from refreshLocalData above
+          // Fast-path: fetch user's cloud trips list immediately, then reconcile child tables in background
+          void pullCloudTripsFast(user.id).then(async (fastTrips) => {
+            const cleanFast = fastTrips.filter((t) => !isGuestSampleTripId(t.id));
+            setAllTrips(cleanFast);
+            const resolvedId = activeTrip.id || cleanFast[0]?.id || '';
+            if (resolvedId) {
+              await refreshLocalData(resolvedId, true);
+            }
+          });
           const userTripId = activeTrip.id || (await getActiveTripId());
           runBackgroundCloudSync(userTripId, false);
         } else {
@@ -1167,6 +1192,7 @@ export default function YatraApp() {
 
         const { data: authListener } = client.auth.onAuthStateChange(async (event, newSession) => {
           const newUser = newSession?.user ?? null;
+          cloudUserRef.current = newUser;
           setCloudUser(newUser);
 
           if (event === 'PASSWORD_RECOVERY') {
@@ -1182,11 +1208,26 @@ export default function YatraApp() {
             lastHandledSignInUserId = newUser.id;
             lastHandledSignInAt = now;
 
+            // Immediately purge any guest sample trips from state on login
+            setAllTrips((prev) => prev.filter((t) => !isGuestSampleTripId(t.id)));
+            if (isGuestSampleTripId(activeTripIdRef.current)) {
+              activeTripIdRef.current = '';
+            }
+
             syncSessionFromSupabaseUser(newUser);
-            const userTripId = await getActiveTripId();
-            // Immediately render user-scoped cached trips before cloud reconciliation completes
-            await refreshLocalData(userTripId, true);
-            runBackgroundCloudSync(userTripId, true);
+            const cachedTripId = await getActiveTripId();
+            const safeCachedTripId = isGuestSampleTripId(cachedTripId) ? '' : cachedTripId;
+            await refreshLocalData(safeCachedTripId, true);
+
+            // Fast-path cloud trips pull so authorized trips appear right away on APK/new device
+            const fastTrips = await pullCloudTripsFast(newUser.id);
+            const cleanFast = fastTrips.filter((t) => !isGuestSampleTripId(t.id));
+            setAllTrips(cleanFast);
+            const targetTripId = safeCachedTripId || cleanFast[0]?.id || '';
+            if (targetTripId) {
+              await refreshLocalData(targetTripId, true);
+            }
+            runBackgroundCloudSync(targetTripId, true);
           } else if (event === 'SIGNED_OUT') {
             clearSyncMemoryCaches();
             lastHandledSignInUserId = null;
@@ -2732,7 +2773,7 @@ export default function YatraApp() {
     setPendingLogoutGuard(null);
     const uidToLogout = cloudUser?.id || getActiveUserId();
     if (uidToLogout) {
-      await recordDeviceLogout(uidToLogout).catch(() => {});
+      await recordDeviceLogout(uidToLogout).catch(() => { });
     }
     stopRealtimeSync();
     clearSyncMemoryCaches();
@@ -2823,7 +2864,11 @@ export default function YatraApp() {
     return (
       <>
         <MyTripsLandingView
-          trips={!cloudUser && isCloudConfigured() ? GUEST_SAMPLE_TRIPS : allTrips}
+          trips={
+            !cloudUser && isCloudConfigured()
+              ? GUEST_SAMPLE_TRIPS
+              : allTrips.filter((t) => !isGuestSampleTripId(t.id))
+          }
           isGuestMode={!cloudUser && isCloudConfigured()}
           activeTripId={trip.id}
           onSelectTrip={handleSwitchTrip}
@@ -2975,7 +3020,7 @@ export default function YatraApp() {
                       showToast(`Trip archive queued (${arch.lastError})`);
                     }
                   })
-                  .catch(() => {});
+                  .catch(() => { });
               }
               showToast(
                 `Trip progress updated to ${newStatus === 'completed'
@@ -3331,7 +3376,7 @@ export default function YatraApp() {
                               showToast(`Trip archive queued (${arch.lastError})`);
                             }
                           })
-                          .catch(() => {});
+                          .catch(() => { });
                       }
                       showToast(
                         `Trip progress updated to ${newStatus === 'completed'
@@ -3809,11 +3854,11 @@ export default function YatraApp() {
                       setPendingLogoutGuard((prev) =>
                         prev
                           ? {
-                              ...prev,
-                              syncing: false,
-                              pendingCount: remaining,
-                              error: res.error || 'Some changes could not sync yet.',
-                            }
+                            ...prev,
+                            syncing: false,
+                            pendingCount: remaining,
+                            error: res.error || 'Some changes could not sync yet.',
+                          }
                           : prev
                       );
                     }

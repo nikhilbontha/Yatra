@@ -1,7 +1,10 @@
 package com.nikdhara.app;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.media.MediaScannerConnection;
@@ -42,6 +45,72 @@ public class MainActivity extends BridgeActivity {
             } catch (Exception e) {
                 return false;
             }
+        }
+
+        @JavascriptInterface
+        public String getInstallationId() {
+            try {
+                android.content.SharedPreferences prefs =
+                    getSharedPreferences("nikdhara_install_prefs", Context.MODE_PRIVATE);
+                String existing = prefs.getString("installation_id", null);
+                if (existing != null && !existing.trim().isEmpty()) {
+                    return existing;
+                }
+                String generated = java.util.UUID.randomUUID().toString();
+                prefs.edit().putString("installation_id", generated).apply();
+                return generated;
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public String readClipboardText() {
+            final String[] result = new String[]{""};
+            final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+            runOnUiThread(() -> {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null && cm.hasPrimaryClip()) {
+                        ClipData clip = cm.getPrimaryClip();
+                        if (clip != null && clip.getItemCount() > 0) {
+                            CharSequence cs = clip.getItemAt(0).coerceToText(MainActivity.this);
+                            if (cs != null) result[0] = cs.toString();
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    latch.countDown();
+                }
+            });
+            try {
+                latch.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (InterruptedException ignored) {
+            }
+            return result[0] != null ? result[0] : "";
+        }
+
+        @JavascriptInterface
+        public boolean writeClipboardText(String text) {
+            final boolean[] ok = new boolean[]{false};
+            final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+            runOnUiThread(() -> {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("NIKDHARA", text != null ? text : ""));
+                        ok[0] = true;
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    latch.countDown();
+                }
+            });
+            try {
+                latch.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (InterruptedException ignored) {
+            }
+            return ok[0];
         }
 
         @JavascriptInterface

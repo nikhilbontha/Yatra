@@ -33,6 +33,7 @@ describe('NIKDHARA 2.0 — Phase 5: Camera, 3D India Map & Community', () => {
     const html = renderToStaticMarkup(<CommunityView currentUserName="Aarav" />);
     expect(html).toContain('NIKDHARA Community');
     expect(html).toContain('Public Travel Stories Across Bharat');
-    expect(html).toContain('22 Sacred Theerthams at Dawn');
+    expect(html).toContain('Your travel community starts here.');
+    expect(html).not.toContain('22 Sacred Theerthams at Dawn');
   });
 });

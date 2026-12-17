@@ -215,305 +215,39 @@ function getDefaultDestinationPhoto(namePart: string, fallback: string): string 
   return match ? getEffectiveDestinationImageUrl(match) : fallback;
 }
 
+const DEMO_POST_IDS = new Set(['comm-1', 'comm-2', 'comm-3', 'comm-4']);
+const DEMO_STORY_IDS = new Set(['st-1', 'st-2', 'st-3', 'st-4']);
+const DEMO_HIGHLIGHT_IDS = new Set(['hl-1', 'hl-2', 'hl-3', 'hl-4']);
+const DEMO_REEL_IDS = new Set(['reel-1', 'reel-2']);
+const DEMO_THREAD_IDS = new Set(['dm-group-1', 'dm-1', 'dm-2']);
+const DEMO_NOTIF_IDS = new Set(['n1', 'n2', 'n3']);
+const DEMO_COLLECTION_IDS = new Set(['col-1', 'col-2']);
+const DEMO_CHALLENGE_IDS = new Set(['ch-1', 'ch-2']);
+
 export function createInitialCommunityState(currentUserName = 'Traveler'): CommunityState {
-  const rameswaramImg = '/images/covers/india-temples.jpg';
-  const valleyImg = getDefaultDestinationPhoto('valley of flowers', '/images/covers/india-himalayas.jpg');
-  const varkalaImg = getDefaultDestinationPhoto('varkala', '/images/covers/india-beaches.jpg');
-  const hampiImg = getDefaultDestinationPhoto('hampi', '/images/covers/india-heritage.jpg');
-  const kedarnathImg = getDefaultDestinationPhoto('kedarnath', '/images/covers/india-temples.jpg');
-
-  const nowIso = new Date().toISOString();
-  const in24h = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
-
   return {
-    stories: [
-      {
-        id: 'comm-1',
-        author: 'Meera Venkatesh',
-        username: 'traveller_meera',
-        verified: true,
-        region: 'temples',
-        postType: 'carousel',
-        location: 'Rameswaram, Tamil Nadu',
-        title: '22 Sacred Theerthams at Dawn',
-        summary:
-          'Started at 4:30 AM at Agni Theertham before entering the majestic Ramanathaswamy corridor. A truly divine experience!',
-        cover: rameswaramImg,
-        mediaUrls: [rameswaramImg, hampiImg, kedarnathImg],
-        hashtags: ['#Rameswaram', '#Pilgrimage', '#TamilNadu', '#TempleTrails', '#NIKDHARA'],
-        likes: 1240,
-        repostsCount: 143,
-        audience: 'Public',
-        createdAt: nowIso,
-        timeLabel: '3h ago',
-        comments: [
-          {
-            id: 'c1',
-            author: 'Karthik R.',
-            body: 'Helpful timing tip, thank you!',
-            createdAt: nowIso,
-            replies: [
-              { id: 'c1-r1', author: 'Meera Venkatesh', body: 'Carry a dry towel for the 22 theertham bath!', createdAt: nowIso },
-            ],
-          },
-        ],
-      },
-      {
-        id: 'comm-2',
-        author: 'Ravi Travellers',
-        username: 'himalaya_ravi',
-        verified: true,
-        region: 'mountains',
-        postType: 'video',
-        location: 'Valley of Flowers, Uttarakhand',
-        title: 'Alpine Blooms & Misty Trails',
-        summary: 'Crisp mountain air, glacial streams, and wildflowers stretching across the Himalayan valley.',
-        cover: valleyImg,
-        hashtags: ['#ChardhamYatra', '#Uttarakhand', '#Himalayas', '#Trekking'],
-        likes: 498,
-        repostsCount: 62,
-        audience: 'Public',
-        createdAt: nowIso,
-        timeLabel: '6h ago',
-        comments: [],
-      },
-      {
-        id: 'comm-3',
-        author: 'Coastal Rohit',
-        username: 'coastal_rohit',
-        verified: false,
-        region: 'beaches',
-        postType: 'photo',
-        location: 'Varkala, Kerala',
-        title: 'Golden Sunset from Varkala Cliffs',
-        summary: 'Peaceful coastal walk overlooking the Arabian Sea with fresh filter coffee.',
-        cover: varkalaImg,
-        hashtags: ['#Varkala', '#Kerala', '#Sunset', '#BeachVibes'],
-        likes: 315,
-        repostsCount: 28,
-        audience: 'Public',
-        createdAt: nowIso,
-        timeLabel: '9h ago',
-        comments: [],
-      },
-      {
-        id: 'comm-4',
-        author: 'Heritage Pooja',
-        username: 'heritage.pooja',
-        verified: true,
-        region: 'heritage',
-        postType: 'guide',
-        location: 'Hampi, Karnataka',
-        title: 'Complete 2-Day Hampi Stone Chariot Guide',
-        summary: 'Start at Virupaksha Temple at sunrise, cross the Tungabhadra coracle, and end at Matanga Hill.',
-        cover: hampiImg,
-        hashtags: ['#Hampi', '#Heritage', '#SouthIndiaTrip', '#TravelGuide'],
-        likes: 620,
-        repostsCount: 94,
-        audience: 'Public',
-        createdAt: nowIso,
-        timeLabel: '1d ago',
-        comments: [],
-      },
-    ],
+    stories: [],
     drafts: [],
-    ephemeralStories: [
-      {
-        id: 'st-1',
-        author: 'Meera Venkatesh',
-        username: 'traveller_meera',
-        avatarLabel: 'MV',
-        location: 'Rameswaram, TN',
-        caption: 'Sunrise at Agni Theertham before morning darshan!',
-        cover: rameswaramImg,
-        audience: 'Public',
-        pollQuestion: 'Best time for Ramanathaswamy darshan?',
-        pollOptions: [
-          { label: '05:00 AM Dawn', votes: 34 },
-          { label: '07:00 PM Evening', votes: 12 },
-        ],
-        seenBy: [],
-        reactions: [],
-        viewersCount: 186,
-        replies: [],
-        highlight: true,
-        createdAt: nowIso,
-        expiresAt: in24h,
-      },
-      {
-        id: 'st-2',
-        author: 'Ravi Travellers',
-        username: 'himalaya_ravi',
-        avatarLabel: 'HR',
-        location: 'Kedarnath Trail',
-        caption: 'Morning mist clearing over the peaks',
-        cover: kedarnathImg,
-        isVideo: true,
-        audience: 'Public',
-        seenBy: [],
-        reactions: [],
-        viewersCount: 142,
-        replies: [],
-        createdAt: nowIso,
-        expiresAt: in24h,
-      },
-      {
-        id: 'st-3',
-        author: 'Coastal Rohit',
-        username: 'coastal_rohit',
-        avatarLabel: 'CR',
-        location: 'Varkala Cliff',
-        caption: 'Arabian Sea sunset breeze',
-        cover: varkalaImg,
-        audience: 'Public',
-        seenBy: [],
-        reactions: [],
-        viewersCount: 95,
-        replies: [],
-        createdAt: nowIso,
-        expiresAt: in24h,
-      },
-      {
-        id: 'st-4',
-        author: 'Heritage Pooja',
-        username: 'heritage.pooja',
-        avatarLabel: 'HP',
-        location: 'Hampi Vittala',
-        caption: 'Musical pillars at Vittala Temple',
-        cover: hampiImg,
-        audience: 'Public',
-        seenBy: [],
-        reactions: [],
-        viewersCount: 118,
-        replies: [],
-        createdAt: nowIso,
-        expiresAt: in24h,
-      },
-    ],
+    ephemeralStories: [],
     archivedStories: [],
-    highlights: [
-      { id: 'hl-1', title: 'Trips', cover: rameswaramImg, storyIds: [] },
-      { id: 'hl-2', title: 'Temples', cover: kedarnathImg, storyIds: ['st-1'] },
-      { id: 'hl-3', title: 'Mountains', cover: valleyImg, storyIds: ['st-2'] },
-      { id: 'hl-4', title: 'Beaches', cover: varkalaImg, storyIds: ['st-3'] },
-    ],
-    reels: [
-      {
-        id: 'reel-1',
-        author: 'Ravi Travellers',
-        username: 'himalaya_ravi',
-        verified: true,
-        location: 'Kedarnath, Uttarakhand',
-        caption: '16 km Gaurikund to Kedarnath dawn trek in 45 seconds!',
-        audioAttribution: 'Original Audio · Mountain Bells & Flute',
-        cover: kedarnathImg,
-        durationLabel: '0:45',
-        hashtags: ['#Kedarnath', '#ChardhamYatra', '#TempleTrails'],
-        views: 12400,
-        likes: 1840,
-        comments: [{ id: 'rc-1', author: 'Ananya V.', body: 'Booked my yatra for May after seeing this!' }],
-      },
-      {
-        id: 'reel-2',
-        author: 'Meera Venkatesh',
-        username: 'traveller_meera',
-        verified: true,
-        location: 'Rameswaram, Tamil Nadu',
-        caption: 'Walking through the longest temple corridor in the world',
-        audioAttribution: 'Carnatic Flute · Ambient Temple Sound',
-        cover: rameswaramImg,
-        durationLabel: '0:32',
-        hashtags: ['#Rameswaram', '#TamilNadu', '#Pilgrimage'],
-        views: 9800,
-        likes: 1420,
-        comments: [],
-      },
-    ],
-    following: ['Meera Venkatesh'],
+    highlights: [],
+    reels: [],
+    following: [],
     blockedAuthors: [],
     reportedIds: [],
     searchHistory: [],
-    threads: [
-      {
-        id: 'dm-group-1',
-        participantName: 'South India Yatra Group',
-        participantUsername: 'south_india_crew',
-        unreadCount: 2,
-        isGroup: true,
-        messages: [
-          {
-            id: 'mg1',
-            sender: 'Meera Venkatesh',
-            body: 'Tickets confirmed! Meet at Secunderabad Gate 2 at 05:30 AM.',
-            time: '10m',
-          },
-        ],
-      },
-      {
-        id: 'dm-1',
-        participantName: 'Meera Venkatesh',
-        participantUsername: 'traveller_meera',
-        unreadCount: 1,
-        messages: [
-          {
-            id: 'm1',
-            sender: 'Meera Venkatesh',
-            body: 'Namaste! Happy to share the 4:30 AM Agni Theertham schedule if you are planning Rameswaram.',
-            time: '10:15 AM',
-          },
-        ],
-      },
-      {
-        id: 'dm-2',
-        participantName: 'Ravi Travellers',
-        participantUsername: 'himalaya_ravi',
-        unreadCount: 0,
-        isRequest: true,
-        messages: [
-          {
-            id: 'm2',
-            sender: 'Ravi Travellers',
-            body: 'Hey! Would you like to collaborate on a Uttarakhand Monsoon Trail guide?',
-            time: 'Yesterday',
-          },
-        ],
-      },
-    ],
-    notifications: [
-      { id: 'n1', type: 'like', text: 'Ananya V. liked your travel note on Rameswaram', time: '12m ago', read: false, targetPostId: 'comm-1' },
-      { id: 'n2', type: 'follow', text: 'Srihari K. started following your travel profile', time: '1h ago', read: false },
-      { id: 'n3', type: 'announcement', text: 'New Community Challenge: #TempleJourney is live!', time: '3h ago', read: true },
-    ],
-    collections: [
-      { id: 'col-1', name: 'Sacred Temples of Bharat', isPublic: true, postIds: ['comm-1'], notes: 'Early morning darshan spots' },
-      { id: 'col-2', name: 'Weekend Nature Escapes', isPublic: false, postIds: ['comm-2', 'comm-3'] },
-    ],
-    challenges: [
-      {
-        id: 'ch-1',
-        hashtag: '#TempleJourney',
-        title: 'Sacred Temple Trails Challenge',
-        description: 'Share your temple travel stories & win a NIKDHARA Traveller badge!',
-        participantsCount: 1420,
-        joined: false,
-      },
-      {
-        id: 'ch-2',
-        hashtag: '#GreenTravelBharat',
-        title: 'Plastic-Free Yatra Pledge',
-        description: 'Document eco-friendly rail & reusable travel tips across India.',
-        participantsCount: 860,
-        joined: false,
-      },
-    ],
+    threads: [],
+    notifications: [],
+    collections: [],
+    challenges: [],
     profile: {
       username: currentUserName.toLowerCase().replace(/\s+/g, '_') || 'nikdhara_traveller',
       displayName: currentUserName,
-      bio: 'Exploring temples, heritage & scenic landscapes across Bharat.',
-      homeRegion: 'Hyderabad, Telangana',
-      interests: ['Pilgrimage', 'Heritage', 'Nature', 'Photography'],
-      followersCount: 128,
-      followingCount: 42,
+      bio: '',
+      homeRegion: '',
+      interests: [],
+      followersCount: 0,
+      followingCount: 0,
       visitedCount: 0,
       isPrivate: false,
       verified: false,
@@ -927,14 +661,40 @@ export function loadCommunityState(currentUserName = 'Traveler'): CommunityState
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<CommunityState>;
         if (parsed && Array.isArray(parsed.stories)) {
+          const cleanStories = parsed.stories.filter((s) => s && !DEMO_POST_IDS.has(s.id));
+          const cleanEphem = (parsed.ephemeralStories || []).filter(
+            (s) => s && !DEMO_STORY_IDS.has(s.id)
+          ) as EphemeralStory[];
+          const cleanHighlights = (parsed.highlights || []).filter(
+            (h) => h && !DEMO_HIGHLIGHT_IDS.has(h.id)
+          );
+          const cleanReels = (parsed.reels || []).filter((r) => r && !DEMO_REEL_IDS.has(r.id));
+          const cleanThreads = (parsed.threads || []).filter((t) => t && !DEMO_THREAD_IDS.has(t.id));
+          const cleanNotifs = (parsed.notifications || []).filter(
+            (n) => n && !DEMO_NOTIF_IDS.has(n.id)
+          );
+          const cleanCollections = (parsed.collections || []).filter(
+            (c) => c && !DEMO_COLLECTION_IDS.has(c.id)
+          );
+          const cleanChallenges = (parsed.challenges || []).filter(
+            (c) => c && !DEMO_CHALLENGE_IDS.has(c.id)
+          );
           const merged: CommunityState = {
             ...defaults,
             ...parsed,
+            stories: cleanStories,
             drafts: parsed.drafts || [],
-            archivedStories: parsed.archivedStories || [],
-            highlights: parsed.highlights || defaults.highlights,
+            archivedStories: (parsed.archivedStories || []).filter(
+              (s) => s && !DEMO_STORY_IDS.has(s.id)
+            ),
+            highlights: cleanHighlights,
+            reels: cleanReels,
+            threads: cleanThreads,
+            notifications: cleanNotifs,
+            collections: cleanCollections,
+            challenges: cleanChallenges,
             searchHistory: parsed.searchHistory || [],
-            ephemeralStories: getActiveStories((parsed.ephemeralStories || defaults.ephemeralStories) as EphemeralStory[]),
+            ephemeralStories: getActiveStories(cleanEphem),
           };
           return expireAndArchiveStories(merged);
         }

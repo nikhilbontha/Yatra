@@ -115,6 +115,7 @@ export const AiTripImportView: React.FC<AiTripImportViewProps> = ({
   existingTrips = [],
 }) => {
   const [step, setStep] = useState<'paste' | 'analyzing' | 'review' | 'creating'>('paste');
+  const pasteTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
   const [rawText, setRawText] = useState('');
   const [draft, setDraft] = useState<AiTripImportDraft | null>(null);
   const [activeImportId, setActiveImportId] = useState<string | undefined>(undefined);
@@ -175,6 +176,7 @@ export const AiTripImportView: React.FC<AiTripImportViewProps> = ({
   const handleCopyMasterPrompt = async () => {
     setErrorMsg(null);
     try {
+      const nativeBridge = typeof window !== 'undefined' ? (window as any).NikdharaNativeDownloader : null;
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(NIKDHARA_MASTER_PROMPT);
         setCopiedPrompt(true);
@@ -182,8 +184,21 @@ export const AiTripImportView: React.FC<AiTripImportViewProps> = ({
         setTimeout(() => setCopiedPrompt(false), 4000);
         return;
       }
+      if (nativeBridge?.writeClipboardText?.(NIKDHARA_MASTER_PROMPT)) {
+        setCopiedPrompt(true);
+        setShowPromptFallback(false);
+        setTimeout(() => setCopiedPrompt(false), 4000);
+        return;
+      }
       setShowPromptFallback(true);
     } catch {
+      const nativeBridge = typeof window !== 'undefined' ? (window as any).NikdharaNativeDownloader : null;
+      if (nativeBridge?.writeClipboardText?.(NIKDHARA_MASTER_PROMPT)) {
+        setCopiedPrompt(true);
+        setShowPromptFallback(false);
+        setTimeout(() => setCopiedPrompt(false), 4000);
+        return;
+      }
       setShowPromptFallback(true);
     }
   };
@@ -197,16 +212,39 @@ export const AiTripImportView: React.FC<AiTripImportViewProps> = ({
   const handlePasteClipboard = async () => {
     setErrorMsg(null);
     try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
-        const txt = await navigator.clipboard.readText();
-        if (txt) {
-          setRawText(txt.slice(0, 30000));
+      // 1. Android APK native ClipboardManager bridge (bypasses WebView clipboard-read restriction)
+      const nativeBridge = typeof window !== 'undefined' ? (window as any).NikdharaNativeDownloader : null;
+      if (nativeBridge && typeof nativeBridge.readClipboardText === 'function') {
+        const nativeTxt = String(nativeBridge.readClipboardText() || '');
+        if (nativeTxt.trim()) {
+          setRawText(nativeTxt.slice(0, 60000));
           return;
         }
       }
-      setErrorMsg('Clipboard read is unavailable here. Please long-press or Ctrl+V inside the box.');
+      // 2. Standard Web Clipboard API
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+        const txt = await navigator.clipboard.readText();
+        if (txt) {
+          setRawText(txt.slice(0, 60000));
+          return;
+        }
+      }
+      // 3. Focus textarea and attempt execCommand('paste') fallback
+      if (pasteTextareaRef.current) {
+        pasteTextareaRef.current.focus();
+        try {
+          if (document.execCommand?.('paste') && pasteTextareaRef.current.value) {
+            setRawText(pasteTextareaRef.current.value.slice(0, 60000));
+            return;
+          }
+        } catch {}
+      }
+      setErrorMsg('Clipboard is empty or blocked. Long-press inside the text box above and tap Paste.');
     } catch {
-      setErrorMsg('Clipboard permission denied. Please paste directly into the text box.');
+      if (pasteTextareaRef.current) {
+        pasteTextareaRef.current.focus();
+      }
+      setErrorMsg('Clipboard permission denied. Long-press inside the text box above and tap Paste.');
     }
   };
 
@@ -716,14 +754,18 @@ export const AiTripImportView: React.FC<AiTripImportViewProps> = ({
 
               <div className="relative">
                 <textarea
+                  ref={pasteTextareaRef}
                   value={rawText}
-                  onChange={(e) => setRawText(e.target.value.slice(0, 30000))}
+                  onChange={(e) => setRawText(e.target.value.slice(0, 60000))}
                   placeholder={'Paste your travel plan here...\ne.g., "15-day Jyotirlinga trip from Hyderabad..."'}
                   rows={6}
-                  className="w-full rounded-2xl bg-[#FCFBF7] border border-[#E5DEC9] p-3 text-xs text-[#0B3528] placeholder:italic placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#0F5B44]/30 resize-y"
+                  autoComplete="off"
+                  spellCheck={false}
+                  style={{ userSelect: 'text', WebkitUserSelect: 'text', WebkitTouchCallout: 'default' }}
+                  className="w-full select-text rounded-2xl bg-[#FCFBF7] border border-[#E5DEC9] p-3 text-xs text-[#0B3528] placeholder:italic placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#0F5B44]/30 resize-y"
                 />
-                <span className="absolute bottom-2.5 right-3 text-[10px] font-bold text-gray-400">
-                  {rawText.length.toLocaleString('en-IN')} / 30,000
+                <span className="absolute bottom-2.5 right-3 text-[10px] font-bold text-gray-400 pointer-events-none">
+                  {rawText.length.toLocaleString('en-IN')} / 60,000
                 </span>
               </div>
 
