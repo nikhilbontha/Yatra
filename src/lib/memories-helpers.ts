@@ -189,6 +189,15 @@ export interface MemoryCountsBreakdown {
 
 export function isEmptyOrOrphanedMemoryNote(note: TripNote): boolean {
   if (hasActualMediaAttachment(note)) return false;
+  // If this record was a photo/video memory whose media attachment was deleted/purged, it is an orphaned stub
+  if (
+    note.mediaType === 'photo' ||
+    note.mediaType === 'video' ||
+    note.tags?.includes('photo') ||
+    note.tags?.includes('video')
+  ) {
+    return true;
+  }
   const { cleanContent } = parseMemoryMeta(note);
   const hasText = Boolean(cleanContent.trim() || (note.title || '').trim());
   return !hasText;
@@ -308,15 +317,21 @@ export interface DayMemorySummary {
 }
 
 export function groupMemoriesByDay(notes: TripNote[], days: ItineraryDay[]): DayMemorySummary[] {
-  const activeNotes = notes.filter((n) => !n.localDeleted && !parseMemoryMeta(n).meta.deletedAt);
+  const activeNotes = notes.filter(
+    (n) => !n.localDeleted && !parseMemoryMeta(n).meta.deletedAt && !isEmptyOrOrphanedMemoryNote(n)
+  );
   return [...days]
-    .sort((a, b) => a.dayNumber - b.dayNumber)
-    .map((day) => {
+    .sort((a, b) => (a.dayNumber || 0) - (b.dayNumber || 0))
+    .map((day, idx) => {
+      const effectiveDayNum =
+        typeof day.dayNumber === 'number' && Number.isFinite(day.dayNumber) && day.dayNumber > 0
+          ? day.dayNumber
+          : idx + 1;
       const dayMems = activeNotes.filter(
         (n) =>
-          n.dayId === day.id ||
-          n.dayNumber === day.dayNumber ||
-          (day.date && n.date === day.date)
+          (Boolean(day.id) && n.dayId === day.id) ||
+          (typeof n.dayNumber === 'number' && Number.isFinite(n.dayNumber) && n.dayNumber === effectiveDayNum) ||
+          (Boolean(day.date) && Boolean(n.date) && n.date === day.date)
       );
       const photosCount = dayMems.filter((n) => inferMediaType(n) === 'photo').length;
       const videosCount = dayMems.filter((n) => inferMediaType(n) === 'video').length;

@@ -1,8 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { computeMemoryStats, hasActualMediaAttachment, inferMediaType } from '@/lib/memories-helpers';
+import {
+  computeMemoryStats,
+  groupMemoriesByDay,
+  hasActualMediaAttachment,
+  inferMediaType,
+} from '@/lib/memories-helpers';
 import { applyRealtimeChangeToLocal } from '@/lib/realtime';
 import { scopeStorageKey, setActiveUserId } from '@/lib/user-isolation';
-import type { TripNote } from '@/types/trip';
+import type { ItineraryDay, TripNote } from '@/types/trip';
 
 describe('Stage 5 — Memories Accurate Counting & Deleted Media Anti-Resurrection', () => {
   const userId = 'c1fa11ad-f348-45bb-a8bd-d7660a9f2118';
@@ -105,13 +110,38 @@ describe('Stage 5 — Memories Accurate Counting & Deleted Media Anti-Resurrecti
 
     const stats = computeMemoryStats(notes);
     expect(stats).toEqual({
-      total: 5,
+      total: 3,
       photos: 1,
       videos: 1,
       withMedia: 2,
-      textOnly: 3,
+      textOnly: 1,
       trashed: 1,
     });
+  });
+
+  it('does not match every note to every day when dayNumber is undefined', () => {
+    const days = [
+      { id: 'd1', tripId: 't1', date: '2026-06-01', title: 'Day 1', tasks: [] },
+      { id: 'd2', tripId: 't1', date: '2026-06-02', title: 'Day 2', tasks: [] },
+    ] as unknown as ItineraryDay[];
+    const notes: TripNote[] = [
+      {
+        id: 'n-day1',
+        tripId: 't1',
+        dayId: 'd1',
+        title: 'Day 1 Photo',
+        content: '',
+        category: 'General',
+        mediaType: 'photo',
+        originalMediaUrl: 'gdrive:abc123',
+        date: '2026-06-01',
+        createdAt: '2026-06-01T00:00:00Z',
+        updatedAt: '2026-06-01T00:00:00Z',
+      },
+    ];
+    const grouped = groupMemoriesByDay(notes, days);
+    expect(grouped[0].memories).toHaveLength(1);
+    expect(grouped[1].memories).toHaveLength(0);
   });
 
   it('blocks stale Realtime trip_notes updates from resurrecting permanently deleted media', async () => {

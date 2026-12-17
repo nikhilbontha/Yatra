@@ -240,6 +240,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
   const [albumFilter, setAlbumFilter] = useState<'all' | MemoryAlbumId>('all');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'trip' | 'personal'>('all');
   const [selectedDayNum, setSelectedDayNum] = useState<number>(days[0]?.dayNumber || 1);
+  const [selectedDayId, setSelectedDayId] = useState<string>(days[0]?.id || '');
   const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
   const [customCollections, setCustomCollections] = useState<string[]>([]);
   const [newCollectionName, setNewCollectionName] = useState('');
@@ -1826,7 +1827,13 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
       {/* ================================================================= */}
       {activeTab === 'overview' && (() => {
         const activeDaySummary =
-          daySummaries.find(d => d.day.dayNumber === selectedDayNum) || daySummaries[0] || null;
+          daySummaries.find(
+            (d) =>
+              (selectedDayId && d.day.id === selectedDayId) ||
+              (Number.isFinite(d.day.dayNumber) && d.day.dayNumber === selectedDayNum)
+          ) ||
+          daySummaries[0] ||
+          null;
         const selectedDayObj = activeDaySummary?.day || null;
         const selectedDayMemories = activeDaySummary?.memories || [];
         const dayMediaMemories = selectedDayMemories.filter(
@@ -1912,8 +1919,16 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                     ref={overviewDayScrollRef}
                     className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 flex-1 scroll-smooth"
                   >
-                    {daySummaries.map(ds => {
-                      const isSelected = ds.day.dayNumber === (selectedDayObj?.dayNumber || selectedDayNum);
+                    {daySummaries.map((ds, dsIdx) => {
+                      const displayDayNum =
+                        typeof ds.day.dayNumber === 'number' &&
+                        Number.isFinite(ds.day.dayNumber) &&
+                        ds.day.dayNumber > 0
+                          ? ds.day.dayNumber
+                          : dsIdx + 1;
+                      const isSelected = selectedDayObj
+                        ? ds.day.id === selectedDayObj.id
+                        : displayDayNum === selectedDayNum;
                       const dObj = new Date(ds.day.date + (ds.day.date?.includes('T') ? '' : 'T12:00:00'));
                       const shortDate = isNaN(dObj.getTime())
                         ? ds.day.date || 'Day'
@@ -1927,7 +1942,8 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                           key={ds.day.id}
                           type="button"
                           onClick={() => {
-                            setSelectedDayNum(ds.day.dayNumber);
+                            setSelectedDayNum(displayDayNum);
+                            setSelectedDayId(ds.day.id);
                             setIsEditingDayJournal(false);
                           }}
                           className={`shrink-0 w-16 py-2 px-1 rounded-2xl flex flex-col items-center justify-between text-center transition-all cursor-pointer ${
@@ -1937,7 +1953,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                           }`}
                         >
                           <span className={`text-[10.5px] font-black ${isSelected ? 'text-amber-200' : 'text-[#0B3528]'}`}>
-                            Day {ds.day.dayNumber}
+                            Day {displayDayNum}
                           </span>
                           <span className={`text-[9.5px] font-semibold ${isSelected ? 'text-white' : 'text-[#556960]'}`}>
                             {shortDate}
@@ -1974,7 +1990,7 @@ export const TripMemoriesView: React.FC<TripMemoriesViewProps> = ({
                     <h4 className="text-sm font-black text-[#0B3528] flex items-center gap-1.5 truncate">
                       <Calendar className="w-4 h-4 text-[#D97706] shrink-0" />
                       <span className="truncate">
-                        Day {selectedDayObj.dayNumber} – {selectedDayObj.title} ({selectedDayMemories.length} Memories)
+                        Day {selectedDayObj.dayNumber || daySummaries.findIndex((d) => d.day.id === selectedDayObj.id) + 1} – {selectedDayObj.title} ({selectedDayMemories.length} Memories)
                       </span>
                     </h4>
                     <p className="text-[11px] text-[#556960] font-semibold mt-0.5 flex items-center gap-2 flex-wrap">
